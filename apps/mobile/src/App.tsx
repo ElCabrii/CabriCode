@@ -32,11 +32,8 @@ import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLi
 import { environmentCatalog } from "./connection/catalog";
 import { AccountSheetHost, openAccount } from "./features/layout/account-presentation";
 import { useAuth } from "./features/cloud/cabricodeAuth";
-import { cloudAddress } from "./features/cloud/cabricodeCloudAddress";
-import {
-  offeredCloudAddressAtom,
-  takeCloudAddressLink,
-} from "./features/cloud/cabricodeCloudAddressLink";
+import { cloudAddress, offeredCloudAddressAtom } from "./features/cloud/cabricodeCloudAddress";
+import { takeCloudAddressLink } from "./features/cloud/cabricodeCloudAddressLink";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
 import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";

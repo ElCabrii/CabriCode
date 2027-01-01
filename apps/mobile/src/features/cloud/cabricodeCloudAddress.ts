@@ -1,4 +1,5 @@
 import { createCloudAddressStore } from "@t3tools/shared/cabricodeCloudAddress";
+import * as Atom from "effect/reactivity/Atom";
 import * as SecureStore from "expo-secure-store";
 
 export const MANAGED_RELAY_TOKEN_CACHE_KEY = "t3code.cloud.relay-access-tokens";
@@ -18,6 +19,12 @@ export const cloudAddress = createCloudAddressStore({
   write: (json) => SecureStore.setItem(ADDRESS_KEY, json, options()),
   readOlderTokens: () => SecureStore.getItem(MANAGED_RELAY_TOKEN_CACHE_KEY),
 });
+
+/** The cloud a link named. The account view asks the person about it; nothing connects before. */
+export const offeredCloudAddressAtom = Atom.make<string | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:offered-cloud-address"),
+);
 
 /** Drops a session whose cloud may be unknown, so the next cloud never receives it. */
 export const clearStoredSession = () =>

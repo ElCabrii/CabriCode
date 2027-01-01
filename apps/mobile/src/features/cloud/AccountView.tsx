@@ -22,7 +22,7 @@ import {
   useRequest,
 } from "./cabricodeAccount";
 import { signInInBrowser, useAuth, useUser } from "./cabricodeAuth";
-import { offeredCloudAddressAtom } from "./cabricodeCloudAddressLink";
+import { offeredCloudAddressAtom } from "./cabricodeCloudAddress";
 import { changeOrganization, signOutOfCloud } from "./cloudAccountService";
 import { CloudAddressForm, currentCloudHost } from "./CloudAddressForm";
 import { resolveCloudPublicConfig } from "./publicConfig";

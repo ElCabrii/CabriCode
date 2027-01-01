@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { issueEventSentence, issueWriteAccess } from "@t3tools/client-runtime/issue-presentation";
+import { mayDeleteFromIssue } from "@t3tools/client-runtime/state/cabricodeIssueAutomation";
 import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
 import { workflowRunsAboutIssue } from "@t3tools/client-runtime/workflows";
 import {
@@ -85,6 +86,12 @@ import {
   PullRequestMetaLine,
   PullRequestStateGlyph,
 } from "../pullRequest/pullRequestPresentation";
+import {
+  CabriCodeIssueAgents,
+  DeleteIssueButton,
+  DeleteIssueCommentButton,
+  useIssueAutomation,
+} from "./CabriCodeIssueAutomation";
 import { IssueCommentComposer } from "./IssueCommentComposer";
 import { IssueDetailGhost } from "./IssueDetailGhost";
 import { IssueThreadLinks } from "./IssueThreadLinks";
@@ -490,6 +497,8 @@ export function IssueDetailPanel({
   const [pager] = useState(() => createIssueCommentPager(detailAtom));
   const { comments, nextCursor, loadingOlder, canLoadOlder } = useAtomValue(pager.view);
   const detail = detailQuery.data;
+  const automation = useIssueAutomation(detail?.url ?? "");
+  const [deleted, setDeleted] = useState(false);
   const canWrite = useAtomValue(issueEnvironment.comment.permissionAtom(environmentId));
   const projects = useProjects();
   const cwd =
@@ -533,6 +542,13 @@ export function IssueDetailPanel({
     });
   }, [scrollKey]);
 
+  if (deleted) {
+    return (
+      <p className="p-4 text-sm text-muted-foreground">
+        <T>This issue was deleted.</T>
+      </p>
+    );
+  }
   if (detail === null) {
     const hostUrl = url ?? listEntry?.url;
     if (detailQuery.error !== null && !detailQuery.isPending) {
@@ -621,6 +637,12 @@ export function IssueDetailPanel({
       toastManager.add({ type: "error", title: messages(msg("Older comments could not be read")) });
     }
   };
+
+  const refresh = () =>
+    pager.refresh(registry, () => {
+      issueEnvironment.oweDetailRefresh(registry, detailAtom);
+      return executeAtomQuery(registry, detailAtom, { refresh: true, reportFailure: false });
+    });
 
   const cancelEditing = (target: "title" | "body") => {
     flushSync(() => setEditing((current) => ({ ...current, [target]: false })));
@@ -777,18 +799,20 @@ export function IssueDetailPanel({
               variant="ghost"
               aria-label={gt`Refresh issue`}
               disabled={detailQuery.isPending}
-              onClick={() =>
-                void pager.refresh(registry, () => {
-                  issueEnvironment.oweDetailRefresh(registry, detailAtom);
-                  return executeAtomQuery(registry, detailAtom, {
-                    refresh: true,
-                    reportFailure: false,
-                  });
-                })
-              }
+              onClick={() => void refresh()}
             >
               <RefreshIcon size="sm" refreshing={detailQuery.isPending} />
             </Button>
+            {mayDeleteFromIssue(automation, detail) ? (
+              <DeleteIssueButton
+                issueUrl={detail.url}
+                displayKey={detail.displayKey}
+                onDeleted={() => {
+                  setDeleted(true);
+                  refreshIssueLists(environmentId);
+                }}
+              />
+            ) : null}
           </PullRequestDetailTitleRow>
 
           {detailQuery.error !== null && !detailQuery.isPending ? (
@@ -990,6 +1014,16 @@ export function IssueDetailPanel({
           </PullRequestMetaRow>
         </div>
 
+        {automation === null ? null : (
+          <CabriCodeIssueAgents
+            key={`agents:${detail.url}`}
+            automation={automation}
+            issueUrl={detail.url}
+            openKey={`${scrollKey}:agents`}
+            openLink={openLink}
+          />
+        )}
+
         {detail.linkedPullRequests.length > 0 ? (
           <PullRequestSection
             key={`linked:${detail.url}`}
@@ -1086,6 +1120,16 @@ export function IssueDetailPanel({
                           <RelativeTime timestamp={item.comment.createdAt} />
                         </span>
                       )}
+                      {mayDeleteFromIssue(automation, item.comment) ? (
+                        <DeleteIssueCommentButton
+                          issueUrl={detail.url}
+                          commentId={item.comment.id}
+                          onDeleted={() => {
+                            void refresh();
+                            refreshIssueLists(environmentId);
+                          }}
+                        />
+                      ) : null}
                     </PullRequestMetaLine>
                   </h3>
                   <PullRequestMarkdownContext value={markdownContext}>

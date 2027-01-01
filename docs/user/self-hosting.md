@@ -111,10 +111,10 @@ Every app is the same for every organization, and asks for your cloud's address 
 
 - **Web app**: open `https://cloud.example.com`. The web app that `cabricode` opens on `localhost` has no cloud sign-in: use it only for that one machine.
 - **`cabricode` command**: `cabricode connect --cloud cloud.example.com`. `cabricode connect status` shows the address. To move to another cloud, run `cabricode connect logout` first. `T3CODE_RELAY_URL` still works, and wins over an address that you entered.
-- **Desktop app**: enter the address on the first page, or later under **Settings → Sharing & access → CabriCode Cloud address**.
+- **Desktop app**: enter the address on the first page, or later under **Settings → Environments → This app → CabriCode Cloud address**.
 - **Mobile app**: choose **Sign in** and enter the address.
 
-**Change** or **Change the address** in the account view moves an app to another cloud. It signs you out of the old one, and its environments, themes, and defaults leave the app. A link such as `cabricode://connect?cloud=cloud.example.com` fills the address in. The app shows it and asks before it uses it.
+**Change** or **Change the address** in the account view moves an app to another cloud. It signs you out of the old one, and its environments, themes, and defaults leave the app. The desktop app also unlinks its computer from the old cloud, so your other devices can't reach it there any more: turn CabriCode Cloud on again after you sign in to the new one. If you were signed out, or the old cloud didn't answer, it still lists the computer, and you remove it there. A link such as `cabricode://connect?cloud=cloud.example.com` fills the address in. The app shows it and asks before it uses it.
 
 Update your cloud before the apps. An older cloud can't confirm its address, so the apps refuse it.
 

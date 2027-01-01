@@ -720,19 +720,18 @@ describe("the admin API", () => {
     expect(await stateOf(ours)).toEqual(before);
   });
 
-  it("refuses whoever manages no org, on every route", async () => {
+  it.each(["member", "viewer"] as const)("refuses a %s, on every route", async (role) => {
     const before = await stateOf(ours);
-    for (const who of [member, viewer]) {
-      expect(await statusesOf(who.api, everyRoute(), ours), who.email).toEqual(
-        all(everyRoute(), 403),
-      );
-    }
+    const who = { member, viewer }[role];
+    expect(await statusesOf(who.api, everyRoute(), ours)).toEqual(all(everyRoute(), 403));
     expect(await stateOf(ours)).toEqual(before);
   });
 
-  it("shows an org's owner and admin that org alone, and hides the rest", async () => {
-    const [ourState, theirState] = [await stateOf(ours), await stateOf(theirs)];
-    for (const who of [owner, admin]) {
+  it.each(["owner", "admin"] as const)(
+    "shows an org's %s that org alone, and hides the rest",
+    async (role) => {
+      const [ourState, theirState] = [await stateOf(ours), await stateOf(theirs)];
+      const who = { owner, admin }[role];
       const read = async (path: string) => (await done(who.api("GET", `/v1/admin${path}`))).json;
       const org = `/orgs/${ours.orgId}`;
       expect((await read("/orgs")).orgs).toMatchObject([{ id: ours.orgId }]);
@@ -798,101 +797,117 @@ describe("the admin API", () => {
       expect(await statusesOf(who.api, inScope, { ...ours, labelId, templateId })).toEqual(
         all(inScope, 404),
       );
-    }
-    expect(await stateOf(theirs)).toEqual(theirState);
-    expect(await stateOf(ours)).toEqual(ourState);
-  });
+      expect(await stateOf(theirs)).toEqual(theirState);
+      expect(await stateOf(ours)).toEqual(ourState);
+    },
+  );
 
-  it("lets an org's managers set up its teams, issues, automation, policy, MCP servers, budgets, themes, skills, sandboxes and integrations, and a superadmin run the instance", async () => {
+  describe("setting things up", () => {
     const refusals = async (by: CloudUser, routes: typeof ORG_ROUTES, target: Target) =>
       Object.entries(await statusesOf(by.api, Object.entries(routes), target)).filter(
         ([, status]) => status >= 300,
       );
-    // Or only the owner's rules could send it work.
-    const ownership = `/v1/admin/orgs/${ours.orgId}/environments/${ours.environmentId}/ownership`;
-    await done(owner.api("PATCH", ownership, { ownershipMode: "org" }));
-    // It is an owner's still, which is not every admin's to use.
-    await done(
-      owner.api("POST", `/v1/admin/orgs/${ours.orgId}/environments/${ours.environmentId}/grants`, {
-        subjectType: "user",
-        subjectId: admin.id,
-        accessLevel: "operate",
-      }),
+    beforeAll(async () => {
+      // Or only the owner's rules could send it work.
+      const ownership = `/v1/admin/orgs/${ours.orgId}/environments/${ours.environmentId}/ownership`;
+      await done(owner.api("PATCH", ownership, { ownershipMode: "org" }));
+      // It is an owner's still, which is not every admin's to use.
+      await done(
+        owner.api(
+          "POST",
+          `/v1/admin/orgs/${ours.orgId}/environments/${ours.environmentId}/grants`,
+          {
+            subjectType: "user",
+            subjectId: admin.id,
+            accessLevel: "operate",
+          },
+        ),
+      );
+    });
+
+    it.each(["owner", "admin", "superadmin"] as const)(
+      "lets an %s set up an org's teams, issues, automation, policy, MCP servers, budgets, themes, skills, sandboxes and integrations",
+      async (role) => {
+        const who = { owner, admin, superadmin: root }[role];
+        const scope = await newScope(who, ours.orgId);
+        const target = {
+          ...ours,
+          teamId: await newTeam(who, ours.orgId),
+          ...scope,
+          ...(await newAutomation(who, { ...ours, ...scope }, owner)),
+          keyId: await newRetiringKey(who, ours.orgId),
+          serverId: await newMcpServer(who, ours.orgId),
+          budgetId: await newBudget(who, ours.orgId),
+          themeId: await newTheme(who, ours.orgId),
+          skillId: await newSkill(who, ours.orgId),
+          ...(await newSandbox(who, ours.orgId)),
+          ...(await newIntegrations(who, ours.orgId, who === admin ? owner : who)),
+        };
+        const routes = {
+          ...TEAM_ROUTES,
+          ...AUTOMATION_ROUTES,
+          ...ISSUE_ROUTES,
+          ...POLICY_ROUTES,
+          ...MCP_ROUTES,
+          ...BUDGET_ROUTES,
+          ...THEME_ROUTES,
+          ...SKILL_ROUTES,
+          ...SANDBOX_ROUTES,
+          ...INTEGRATION_ROUTES,
+        };
+        // Past the role check: this cloud has no https address, which managed-policy.test.ts gives it.
+        expect(await refusals(who, routes, target), who.email).toEqual([
+          ["GET /v1/admin/orgs/:orgId/policy/bootstrap", 409],
+          // A SCIM token decides who is in the org, its owners included.
+          ...(who === admin
+            ? [
+                ["POST /v1/admin/scim-tokens", 403],
+                ["DELETE /v1/admin/scim-tokens/:tokenId", 403],
+              ]
+            : []),
+        ]);
+        const own = `where org_id = '${ours.orgId}' and key`;
+        expect(await rows(`select name from cabricode_issue_scopes ${own} = 'MINE'`)).toHaveLength(
+          1,
+        );
+        // The next one makes them again.
+        await cloud.db.execute(
+          `delete from cabricode_teams where org_id = '${ours.orgId}' and slug = 'mine'`,
+        );
+        await cloud.db.execute(
+          `delete from cabricode_org_budgets where org_id = '${ours.orgId}' and scope_type = 'user'`,
+        );
+        await cloud.db.execute(
+          `delete from cabricode_org_skills where org_id = '${ours.orgId}' and slug = 'mine'`,
+        );
+        await cloud.db.execute(
+          `delete from cabricode_org_mcp_servers where org_id = '${ours.orgId}' and name = 'mine'`,
+        );
+        await cloud.db.execute(
+          `delete from cabricode_org_themes where org_id = '${ours.orgId}' and theme_id = 'mine'`,
+        );
+        await cloud.db.execute(
+          `delete from cabricode_sandbox_templates where org_id = '${ours.orgId}' and slug = 'mine'`,
+        );
+        await cloud.db.execute(
+          `delete from cabricode_issue_scopes ${own} in ('MINE', '${target.scopeKey}')`,
+        );
+      },
     );
-    for (const who of [owner, admin, root]) {
-      const scope = await newScope(who, ours.orgId);
-      const target = {
-        ...ours,
-        teamId: await newTeam(who, ours.orgId),
-        ...scope,
-        ...(await newAutomation(who, { ...ours, ...scope }, owner)),
-        keyId: await newRetiringKey(who, ours.orgId),
-        serverId: await newMcpServer(who, ours.orgId),
-        budgetId: await newBudget(who, ours.orgId),
-        themeId: await newTheme(who, ours.orgId),
-        skillId: await newSkill(who, ours.orgId),
-        ...(await newSandbox(who, ours.orgId)),
-        ...(await newIntegrations(who, ours.orgId, who === admin ? owner : who)),
-      };
-      const routes = {
-        ...TEAM_ROUTES,
-        ...AUTOMATION_ROUTES,
-        ...ISSUE_ROUTES,
-        ...POLICY_ROUTES,
-        ...MCP_ROUTES,
-        ...BUDGET_ROUTES,
-        ...THEME_ROUTES,
-        ...SKILL_ROUTES,
-        ...SANDBOX_ROUTES,
-        ...INTEGRATION_ROUTES,
-      };
-      // Past the role check: this cloud has no https address, which managed-policy.test.ts gives it.
-      expect(await refusals(who, routes, target), who.email).toEqual([
-        ["GET /v1/admin/orgs/:orgId/policy/bootstrap", 409],
-        // A SCIM token decides who is in the org, its owners included.
-        ...(who === admin
-          ? [
-              ["POST /v1/admin/scim-tokens", 403],
-              ["DELETE /v1/admin/scim-tokens/:tokenId", 403],
-            ]
-          : []),
+
+    it("lets a superadmin run the instance", async () => {
+      const [boss, clerk] = [await cloud.signUp("Boss-1"), await cloud.signUp("Clerk-1")];
+      await cloud.join(boss, clerk, "member");
+      const target = await furnish(boss, clerk);
+      expect(await refusals(root, SUPERADMIN_ROUTES, target)).toEqual([]);
+      const left = await stateOf(target);
+      expect(left).toMatchObject({ user: [], sessions: [], passwords: [] });
+      expect(left.providers.map(({ provider_id }) => provider_id)).toEqual([
+        "acme-1",
+        "acme-2",
+        "mine",
       ]);
-      const own = `where org_id = '${ours.orgId}' and key`;
-      expect(await rows(`select name from cabricode_issue_scopes ${own} = 'MINE'`)).toHaveLength(1);
-      // The next one makes them again.
-      await cloud.db.execute(
-        `delete from cabricode_teams where org_id = '${ours.orgId}' and slug = 'mine'`,
-      );
-      await cloud.db.execute(
-        `delete from cabricode_org_budgets where org_id = '${ours.orgId}' and scope_type = 'user'`,
-      );
-      await cloud.db.execute(
-        `delete from cabricode_org_skills where org_id = '${ours.orgId}' and slug = 'mine'`,
-      );
-      await cloud.db.execute(
-        `delete from cabricode_org_mcp_servers where org_id = '${ours.orgId}' and name = 'mine'`,
-      );
-      await cloud.db.execute(
-        `delete from cabricode_org_themes where org_id = '${ours.orgId}' and theme_id = 'mine'`,
-      );
-      await cloud.db.execute(
-        `delete from cabricode_sandbox_templates where org_id = '${ours.orgId}' and slug = 'mine'`,
-      );
-      await cloud.db.execute(
-        `delete from cabricode_issue_scopes ${own} in ('MINE', '${target.scopeKey}')`,
-      );
-    }
-    const [boss, clerk] = [await cloud.signUp("Boss-1"), await cloud.signUp("Clerk-1")];
-    await cloud.join(boss, clerk, "member");
-    const target = await furnish(boss, clerk);
-    expect(await refusals(root, SUPERADMIN_ROUTES, target)).toEqual([]);
-    const left = await stateOf(target);
-    expect(left).toMatchObject({ user: [], sessions: [], passwords: [] });
-    expect(left.providers.map(({ provider_id }) => provider_id)).toEqual([
-      "acme-1",
-      "acme-2",
-      "mine",
-    ]);
+    });
   });
 
   it("keeps SCIM tokens of an org from an admin who owns another", async () => {

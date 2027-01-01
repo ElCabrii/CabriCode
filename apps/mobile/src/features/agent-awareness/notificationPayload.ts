@@ -1,3 +1,5 @@
+import { isCabriCodePath } from "@t3tools/shared/cabricodeNotificationPaths";
+
 import { parseActiveThreadPath } from "../keyboard/hardwareKeyboardCommands";
 
 function dataFromNotificationResponse(response: unknown): Record<string, unknown> | null {
@@ -85,6 +87,7 @@ export function extractAgentNotificationDeepLink(response: unknown): string | nu
   const data = dataFromNotificationResponse(response);
   const deepLink = data?.deepLink;
   if (typeof deepLink === "string") {
+    if (isCabriCodePath(deepLink)) return deepLink;
     const normalizedDeepLink = normalizeThreadDeepLink(deepLink);
     if (normalizedDeepLink) {
       return normalizedDeepLink;

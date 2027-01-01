@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts/relay";
 import { findErrorTraceId } from "@t3tools/client-runtime/errors";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
+import { CLOUD_SENDS_LIVE_ACTIVITIES } from "@t3tools/client-runtime/state/cabricodeNotifications";
 import { liveActivityEnvironmentId } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import {
   isAtomCommandInterrupted,
@@ -571,7 +572,7 @@ export function armAgentAwarenessLiveActivityForLocalWork(input: {
   readonly threadTitle: string;
   readonly projectTitle: string;
 }): void {
-  if (!canRegisterRemoteLiveActivities() || !relayTokenProvider) {
+  if (!CLOUD_SENDS_LIVE_ACTIVITIES || !canRegisterRemoteLiveActivities() || !relayTokenProvider) {
     return;
   }
   if (!environmentPublishesAgentActivity(input.environmentId)) {

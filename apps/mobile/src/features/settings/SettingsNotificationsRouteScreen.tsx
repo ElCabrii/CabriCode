@@ -12,6 +12,7 @@ import {
   phoneAlertHoldTargets,
 } from "@t3tools/client-runtime/phone-alert-hold";
 import { scopedSwitch } from "@t3tools/client-runtime/scoped-switch";
+import { CLOUD_SENDS_LIVE_ACTIVITIES } from "@t3tools/client-runtime/state/cabricodeNotifications";
 import {
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
@@ -68,12 +69,14 @@ import {
 } from "../cloud/linkEnvironment";
 import { refreshManagedRelayEnvironments } from "../cloud/managedRelayState";
 import { getJwt, useAuth } from "../cloud/cabricodeAuth";
+import { reachesThisAppAtom } from "../cloud/cabricodeNotifications";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { CabriCodeNotificationChoices } from "./components/CabriCodeNotificationChoices";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -111,7 +114,7 @@ const updateEnvironmentPreference = Effect.fn("updateEnvironmentPreference")(fun
   if (Exit.isSuccess(exit)) return exit.value;
   return yield* toCloudEnvironmentLinkError(
     Cause.squash(exit.cause),
-    resolveMessage(msg("Could not update the environment's Live Activity preference.")),
+    resolveMessage(msg("Could not change whether the environment publishes agent activity.")),
   );
 });
 
@@ -263,6 +266,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       ? gt`Install a newer app build to enable notifications`
       : agentAwarenessPlatform.subtitle;
   const insets = useSafeAreaInsets();
+  const reachesThisApp = useAtomValue(reachesThisAppAtom);
   const { isLoaded, isSignedIn } = useAuth();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const notificationStatus = useAtomValue(notificationStatusAtom);
@@ -377,7 +381,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const promptSignIn = () => {
     Dialog.alert(
       gt`Sign in to ${{ product: "CabriCode Cloud" }}`,
-      gt`Live Activity updates require ${{ product: "CabriCode Cloud" }} so relay can deliver updates to this device.`,
+      gt`Notifications require ${{ product: "CabriCode Cloud" }} so the relay can deliver them to this device.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         {
@@ -395,7 +399,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     }
 
     setLiveActivityStatus("linking");
-    if (Platform.OS === "android") {
+    if (CLOUD_SENDS_LIVE_ACTIVITIES && Platform.OS === "android") {
       const permission = await settleAsyncResult(() =>
         runtime.runPromiseExit(requestAgentNotificationPermission),
       );
@@ -403,7 +407,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
         setLiveActivityStatus("disabled");
         const error = squashAtomCommandFailure(permission);
         Dialog.alert(
-          gt`Ongoing activity unavailable`,
+          gt`Agent activity unavailable`,
           error instanceof Error
             ? (errorDisplayMessage(error, m) ?? error.message)
             : gt`Could not enable agent notifications.`,
@@ -429,9 +433,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       setLiveActivityStatus("disabled");
       const error = squashAtomCommandFailure(tokenResult);
       Dialog.alert(
-        Platform.OS === "android"
-          ? gt`Ongoing activity unavailable`
-          : gt`Live Activities unavailable`,
+        gt`Agent activity unavailable`,
         error instanceof Error
           ? (errorDisplayMessage(error, m) ?? error.message)
           : gt`Could not enable agent activity updates.`,
@@ -467,9 +469,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
         const error = squashAtomCommandFailure(updateResult);
         if (reportPartialEnvironmentUpdate(error)) return;
         Dialog.alert(
-          Platform.OS === "android"
-            ? gt`Ongoing activity unavailable`
-            : gt`Live Activities unavailable`,
+          gt`Agent activity unavailable`,
           error instanceof Error
             ? (errorDisplayMessage(error, m) ?? error.message)
             : gt`Could not enable agent activity updates.`,
@@ -480,7 +480,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
 
     refreshManagedRelayEnvironments();
     setLiveActivityStatus("enabled");
-    // Environment linking can precede device registration; only registered devices can receive Live Activities.
+    // Environment linking can precede device registration; only registered devices can be notified.
     if (updateResult.value) {
       Dialog.alert(
         gt`Some environments need an update`,
@@ -488,7 +488,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       );
     } else if (getAgentAwarenessRegistrationStatus() === "registered") {
       Dialog.alert(
-        Platform.OS === "android" ? gt`Ongoing activity enabled` : gt`Live Activities enabled`,
+        gt`Agent activity enabled`,
         environmentCount > 0
           ? gt`Agent activity updates are enabled for eligible environments.`
           : gt`Agent activity updates are enabled. Add an environment to start receiving updates.`,
@@ -559,9 +559,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       if (reportPartialEnvironmentUpdate(error)) return;
       reportAtomCommandResult(updateResult, { label: "live activity disable" });
       Dialog.alert(
-        Platform.OS === "android"
-          ? gt`Ongoing activity unavailable`
-          : gt`Live Activities unavailable`,
+        gt`Agent activity unavailable`,
         error instanceof Error
           ? (errorDisplayMessage(error, m) ?? error.message)
           : gt`Could not turn off agent activity updates.`,
@@ -620,35 +618,51 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           paddingBottom: Math.max(insets.bottom, 18) + 18,
         }}
       >
-        <SettingsSection title={gt`Agent activity`}>
-          <SettingsSwitchRow
-            icon="bell.badge"
-            label={gt`Device Notifications`}
-            disabled={
-              !agentAwarenessPlatform.supported ||
-              !agentAwarenessPushAvailable ||
-              notificationStatus === "checking" ||
-              notificationStatus === "unsupported"
-            }
-            subtitle={agentAwarenessSubtitle}
-            value={
-              agentAwarenessPushAvailable && notificationStatus === "enabled" && notificationsReady
-            }
-            onValueChange={handleDeviceNotificationsChange}
-          />
-          <SettingsSwitchRow
-            icon="person.badge.clock"
-            label={gt`Only when a thread needs you`}
-            subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
-            disabled={
-              !agentAwarenessPlatform.supported ||
-              !agentAwarenessPushAvailable ||
-              !preferencesReady ||
-              savingOnlyWhenNeeded
-            }
-            value={notificationsOnlyWhenNeeded}
-            onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
-          />
+        <SettingsSection
+          title={gt`Agent activity`}
+          footer={
+            reachesThisApp === false
+              ? Platform.OS === "android"
+                ? gt`This CabriCode Cloud cannot send push notifications to this app. Its administrator has to set up Google's push service for it.`
+                : gt`This CabriCode Cloud cannot send push notifications to this app. Its administrator has to set up Apple's push service for it.`
+              : undefined
+          }
+        >
+          {reachesThisApp === false ? null : (
+            <>
+              <SettingsSwitchRow
+                icon="bell.badge"
+                label={gt`Device Notifications`}
+                disabled={
+                  !agentAwarenessPlatform.supported ||
+                  !agentAwarenessPushAvailable ||
+                  (isSignedIn && reachesThisApp === null) ||
+                  notificationStatus === "checking" ||
+                  notificationStatus === "unsupported"
+                }
+                subtitle={agentAwarenessSubtitle}
+                value={
+                  agentAwarenessPushAvailable &&
+                  notificationStatus === "enabled" &&
+                  notificationsReady
+                }
+                onValueChange={handleDeviceNotificationsChange}
+              />
+              <SettingsSwitchRow
+                icon="person.badge.clock"
+                label={gt`Only when a thread needs you`}
+                subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
+                disabled={
+                  !agentAwarenessPlatform.supported ||
+                  !agentAwarenessPushAvailable ||
+                  !preferencesReady ||
+                  savingOnlyWhenNeeded
+                }
+                value={notificationsOnlyWhenNeeded}
+                onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
+              />
+            </>
+          )}
           <PhoneAlertHoldRow />
           <SettingsSwitchRow
             disabled={
@@ -659,14 +673,11 @@ function ConfiguredSettingsNotificationsRouteScreen() {
               liveActivityStatus === "linking"
             }
             icon="bolt.circle"
-            label={
-              Platform.OS === "android"
-                ? supportsAndroidLiveUpdateSettings()
-                  ? gt`Agent Live Updates`
-                  : gt`Ongoing Agent Activity`
-                : gt`Live Activity Updates`
+            label={gt`Publish agent activity`}
+            subtitle={
+              agentAwarenessSubtitle ??
+              gt`Your environments tell CabriCode Cloud when an agent needs you, finishes or fails.`
             }
-            subtitle={agentAwarenessSubtitle}
             value={
               agentAwarenessPushAvailable &&
               (liveActivityStatus === "enabled" || liveActivityStatus === "linking") &&
@@ -680,11 +691,11 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             (liveActivityStatus === "enabled" && !deviceRegistered)) ? (
             <SettingsRow
               icon="bolt.circle"
-              label={gt`Turn off Live Activity preference`}
+              label={gt`Stop publishing agent activity`}
               onPress={() => void handleLiveActivitiesChange(false)}
             />
           ) : null}
-          {supportsAndroidLiveUpdateSettings() ? (
+          {CLOUD_SENDS_LIVE_ACTIVITIES && supportsAndroidLiveUpdateSettings() ? (
             <SettingsRow
               icon="bolt.circle"
               label={gt`Live Update Settings`}
@@ -699,6 +710,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             />
           ) : null}
         </SettingsSection>
+        {isSignedIn ? <CabriCodeNotificationChoices /> : null}
       </ScrollView>
     </SettingsScreen>
   );

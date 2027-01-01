@@ -42,6 +42,7 @@ import { PullRequestEditScreen } from "./features/pull-requests/PullRequestEditS
 import { PullRequestFilterSearchScreen } from "./features/pull-requests/PullRequestFilterSearchScreen";
 import { IssueAssigneesScreen } from "./features/issues/IssueAssigneesScreen";
 import { IssueEditScreen } from "./features/issues/IssueEditScreen";
+import { CabriCodeIssueLinkScreen } from "./features/issues/CabriCodeIssueLinkScreen";
 import { NewIssueScreen } from "./features/issues/NewIssueScreen";
 import { IssueLabelsScreen } from "./features/issues/IssueLabelsScreen";
 import { IssueFilterSearchScreen } from "./features/issues/IssueFilterSearchScreen";
@@ -816,6 +817,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: "issues/:environmentId/:projectId/:tracker/:scope/:issueKey",
       options: pageRoute({ duoMinimize: "never" }),
     }),
+    CabriCodeIssueLink: createNativeStackScreen({
+      screen: CabriCodeIssueLinkScreen,
+      linking: "cabricode/issue/:issueKey",
+      options: sheetRoute({ detent: 0.5, androidFit: true }),
+    }),
     NewIssue: createNativeStackScreen({
       screen: NewIssueScreen,
       options: sheetRoute({ detent: 0.75, android: "fullScreen" }),
@@ -1013,6 +1019,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     Handoffs: createNativeStackScreen({
       screen: CabriCodeHandoffsSheet,
+      linking: "cabricode/handoffs",
       options: sheetRoute({ detent: 0.9, android: "fullScreen" }),
     }),
     ThreadWorkspaceFolder: createNativeStackScreen({

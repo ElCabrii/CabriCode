@@ -293,6 +293,8 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly url?: string;
     readonly initialSummary?: IssueListEntry;
   };
+  /** Finds the issue of a notification and opens it in its own place. */
+  CabriCodeIssueLink: { readonly issueKey: string };
   NewIssue: undefined;
   IssueEdit: Omit<DetailRoutes["Issue"], "title"> & { readonly field: "title" | "body" };
   IssueLabels: Omit<DetailRoutes["Issue"], "title">;

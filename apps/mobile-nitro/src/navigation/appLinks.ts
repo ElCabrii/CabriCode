@@ -1,5 +1,6 @@
 import { promptLinkSearchFromQuery } from "../features/prompt-links/prompt-link-model.ts";
 import { hostedAppUrl } from "@t3tools/shared/connectAuth";
+import { isCabriCodePath, readNotificationPath } from "@t3tools/shared/cabricodeNotificationPaths";
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 
 import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
@@ -84,6 +85,9 @@ export type AppLink =
       readonly issueKey: string;
       readonly host?: string;
     }
+  /** An issue of the cloud that a notification names by its key alone. */
+  | { readonly kind: "cabricode-issue"; readonly issueKey: string }
+  | { readonly kind: "handoffs" }
   | { readonly kind: "settings"; readonly screen: SettingsLinkScreen };
 
 export type SettingsLinkScreen =
@@ -273,6 +277,11 @@ export function parseAppLink(href: string): AppLink | null {
   const queryStart = rest.indexOf("?");
   const path = (queryStart === -1 ? rest : rest.slice(0, queryStart)).replace(/\/+$/, "");
   const query = new URLSearchParams(queryStart === -1 ? "" : rest.slice(queryStart + 1));
+  const own = readNotificationPath(`/${path}`);
+  if (isCabriCodePath(own)) {
+    const issueKey = own.split("/")[3];
+    return issueKey === undefined ? { kind: "handoffs" } : { kind: "cabricode-issue", issueKey };
+  }
   const segments = path === "" ? [] : path.split("/");
   const host = query.get("host");
 

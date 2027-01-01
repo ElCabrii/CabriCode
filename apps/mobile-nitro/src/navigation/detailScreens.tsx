@@ -12,6 +12,7 @@ import { ThreadFileScreen } from "../features/files/FileScreen.tsx";
 import { ThreadFilesScreen } from "../features/files/FilesScreen.tsx";
 import { VideoPreviewScreen } from "../features/files/VideoFilePreview.tsx";
 import { IssueEditScreen } from "../features/issues/IssueEditScreen.tsx";
+import { CabriCodeIssueLinkScreen } from "../features/issues/CabriCodeIssueLinkScreen.tsx";
 import { NewIssueScreen } from "../features/issues/NewIssueScreen.tsx";
 import { IssueFilterSearchScreen } from "../features/issues/IssueFilterSearchScreen.tsx";
 import { IssueAssigneesScreen, IssueLabelsScreen } from "../features/issues/IssuePickerScreens.tsx";
@@ -383,6 +384,11 @@ export function detailScreens(m: MessageResolver) {
           `${params.environmentId}:${params.projectId}:${params.tracker}:${params.host ?? ""}:${params.scope}:${params.issueKey}`
         }
         options={({ route }) => ({ title: route.params.title })}
+      />
+      <DetailStack.Screen
+        name="CabriCodeIssueLink"
+        component={CabriCodeIssueLinkScreen}
+        options={({ route }) => ({ title: route.params.issueKey })}
       />
       <DetailStack.Screen
         name="NewIssue"

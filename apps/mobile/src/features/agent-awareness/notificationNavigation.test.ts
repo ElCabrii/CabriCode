@@ -75,6 +75,15 @@ describe("extractAgentNotificationDeepLink", () => {
     ).toBe("/threads/env%201/thread%2F2");
   });
 
+  it("opens handoffs and issues of the cloud, and nothing else beside them", () => {
+    for (const deepLink of ["/cabricode/handoffs", "/cabricode/issue/OPS-12"]) {
+      expect(extractAgentNotificationDeepLink(responseWithData({ deepLink }))).toBe(deepLink);
+    }
+    for (const deepLink of ["/cabricode/admin", "/cabricode/issue/../../settings"]) {
+      expect(extractAgentNotificationDeepLink(responseWithData({ deepLink }))).toBeNull();
+    }
+  });
+
   it("ignores malformed or external links", () => {
     expect(
       extractAgentNotificationDeepLink(responseWithData({ deepLink: "https://example.com" })),

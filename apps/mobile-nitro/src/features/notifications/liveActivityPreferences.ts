@@ -163,9 +163,9 @@ const updateLinkedEnvironmentLiveActivityPreference = Effect.fn(
     ),
     Effect.mapError(
       cloudEnvironmentLinkError(
-        m(msg("Could not update the environment's Live Activity preference.")),
+        m(msg("Could not change whether the environment publishes agent activity.")),
         (detail) =>
-          m(msg`Could not update the environment's Live Activity preference: ${{ detail }}`),
+          m(msg`Could not change whether the environment publishes agent activity: ${{ detail }}`),
       ),
     ),
   );
@@ -355,7 +355,7 @@ export async function applyLiveActivityUpdatesPreference(input: {
               if (Exit.isFailure(exit)) {
                 throw toCloudEnvironmentLinkError(
                   Cause.squash(exit.cause),
-                  m(msg("Could not update the environment's Live Activity preference.")),
+                  m(msg("Could not change whether the environment publishes agent activity.")),
                 );
               }
               status = exit.value;

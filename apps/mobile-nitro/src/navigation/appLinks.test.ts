@@ -256,6 +256,21 @@ describe("notificationLinkFromBody", () => {
       notificationLinkFromBody('{"deepLink":"/settings","environmentId":"e","threadId":"t"}'),
     ).toEqual({ kind: "thread", environmentId: "e", threadId: "t" });
   });
+
+  it("opens handoffs and the cloud's issues, also as Android's native code passes them on", () => {
+    for (const path of ["/cabricode/issue/OPS-12", "/threads/cabricode/issue%2FOPS-12"]) {
+      expect(notificationLinkFromBody(JSON.stringify({ deepLink: path }))).toEqual({
+        kind: "cabricode-issue",
+        issueKey: "OPS-12",
+      });
+    }
+    for (const path of ["/cabricode/handoffs", "/threads/cabricode/handoffs"]) {
+      expect(notificationLinkFromBody(JSON.stringify({ deepLink: path }))).toEqual({
+        kind: "handoffs",
+      });
+    }
+    expect(notificationLinkFromBody('{"deepLink":"/cabricode/admin"}')).toBeNull();
+  });
 });
 
 describe("threadDeepLinkOnScreen", () => {

@@ -20,6 +20,7 @@ import {
   type NavigationState,
 } from "@react-navigation/native";
 import * as Function from "effect/Function";
+import { readNotificationPath } from "@t3tools/shared/cabricodeNotificationPaths";
 import { configureHostedAppUrl, hostedAppUrl } from "@t3tools/shared/connectAuth";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -168,7 +169,8 @@ const linkingConfig = {
   screens: createPathConfigForStaticNavigation(RootStack, { initialRouteName: "Home" }) ?? {},
 } as const;
 
-function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
+function getAppStateFromPath(linked: string, options: Parameters<typeof getStateFromPath>[1]) {
+  const path = readNotificationPath(linked);
   return Function.pipe(
     getStateFromPath(path, options),
     (state) => restoreDraftLinkState(state, path),

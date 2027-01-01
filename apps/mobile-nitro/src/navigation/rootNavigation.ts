@@ -619,6 +619,12 @@ export function openAppLink(link: AppLink): void {
       );
       return;
     }
+    case "cabricode-issue":
+      openTabDetail(issuesTab(), "CabriCodeIssueLink", { issueKey: link.issueKey });
+      return;
+    case "handoffs":
+      openTabDetail("Chats", "Handoffs");
+      return;
     case "settings": {
       if (link.screen.name === "ScheduledTaskNew") {
         const environmentId = resolveScheduledTaskEnvironmentId(link.screen.environmentId);

@@ -53,11 +53,20 @@ const HttpsUrl = TrimmedNonEmptyString.check(
   }),
 );
 
-/** Compared as a whole, so it may not carry a path: that would match no cloud. */
+/**
+ * Compared as a whole, so it may not carry a path: that would match no cloud. Accepts only what
+ * `normalizeSecureRelayUrl` reads, because a limit that could not be read would limit nothing.
+ */
+const isHttpsOrigin = (value: string) => {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" && url.href === `${url.origin}/`;
+  } catch {
+    return false;
+  }
+};
 const HttpsOrigin = TrimmedNonEmptyString.check(
-  Schema.makeFilter((value: string) => /^https:\/\/[^\s/?#@]+\/?$/i.test(value.trim()), {
-    expected: "an https URL without a path",
-  }),
+  Schema.makeFilter(isHttpsOrigin, { expected: "an https URL without a path" }),
 );
 
 export const ManagedUpdatesPolicy = Schema.Struct({

@@ -273,7 +273,7 @@ export function PolicyEditor({
           </Section>
           <Section
             title="CabriCode Cloud address"
-            hint="The only cloud these machines may use. The desktop app and the cabricode command then ask nobody for it, and a machine linked to another cloud is unlinked. Empty lets people enter an address."
+            hint="The only cloud these machines may use. The desktop app and the cabricode command then ask nobody for it, and a machine linked to another cloud is unlinked. Empty lets people enter an address. Update every machine before you fill this in: older CabriCode versions refuse to start with it."
           >
             <Field label="Address (optional)">
               <Input

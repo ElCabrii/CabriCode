@@ -396,7 +396,7 @@ A machine belongs to whoever linked it, and stops working in the organization wh
 
 - Linked machines then report counts per day and model, starting with the last 7 days. They never report prompts, code, file paths, or thread titles.
 - Only agents that have [**Show in Usage**](./usage.md) turned on are counted, including sessions run outside CabriCode. Tell your team before you turn this on.
-- All usage of a machine counts for its owner, also when someone else uses it through a grant.
+- All usage of a machine counts for its owner, also when someone else uses it through a grant. Someone who works only on other people's machines therefore looks dormant under **Seat adoption**.
 - A machine can take an hour to notice that you turned it on. It reports every 15 minutes while it is connected.
 - Costs are estimates at list prices, not what your provider bills you.
 
@@ -409,7 +409,9 @@ Turning it off stops new reports and keeps what is there. **Export CSV** and **E
 Under **Analytics → Budgets & Alerts**, an owner or admin sets what the organization, a team, or a person may spend in a month, in dollars, tokens, or both. Budgets need usage analytics turned on.
 
 - Prefer dollars. A token budget counts everything: input, output, and what agents read from and write to the provider's cache. Cached tokens are cheap and often most of the total, so a limit in tokens is reached long before it costs much.
-- A budget never blocks work. With **Soft wall** on, the people it covers see a banner in the app once it is nearly used up, and again when it is used up. They can dismiss it.
+- A budget never blocks what people do. With **Soft wall** on, the people it covers see a banner in the app once it is nearly used up, and again when it is used up. They can dismiss it.
+- With **Pause automation** on, [rules](#hand-issues-to-agents) start no more agents on the machines of the people it covers once it is used up. They start again when the month ends or you raise the limit. Agents that already work go on, and so does everything people start themselves. It is off at first.
+- Usage of a shared machine counts for its owner. So a budget for a person or a team misses what they do on someone else's machine.
 - Everyone in the organization sees the banner of a budget for the whole organization, with its total. Nobody sees the spending of another team or person.
 - Months start and end in UTC. A team counts what its current members used in the month.
 - Each budget sends two alerts a month at most: `analytics.budget_warning` and `analytics.budget_exceeded`. Raising a limit doesn't send them again before the next month.
@@ -424,17 +426,35 @@ A dispatch rule gives an issue to an agent on one of your machines. Owners and a
 2. In CabriCode on that machine, [connect the project](./issues.md#connect-a-project) the agent should work in to the scope.
 3. In the dashboard, choose **Create rule**. Pick when it runs, the machine, and the prompt. Leave the provider and model empty to use the project's defaults.
 
-The agent works in a new worktree, and its thread is linked to the issue. **Recent dispatches** shows what was handed over and why something failed. You can cancel work that no machine has taken yet; after that, stop the thread on the machine.
+A rule can run:
+
+- **By hand.** People choose [**Hand to an agent**](./issues.md#hand-an-issue-to-an-agent) on an issue.
+- **When an issue is created.**
+- **When a label is added.** Labels that an issue has from the start count too.
+- **On a schedule.** Choose the time, the days, and the time zone. Each run works on an issue with the rule's name. The next run uses that issue again while it is open, and files a new one once it is closed. If the machine is offline, the agent starts when it is back. If the cloud was down at that time, the rule runs once when it is back.
+
+The agent works in a new worktree, and its thread is linked to the issue. **Recent dispatches** shows how each run goes, its result and pull requests, and why one failed. You can cancel work that no machine has taken yet; after that, stop the thread on the machine.
 
 - For a machine that belongs to one person, only they and people with operate access can make or start a rule. To let everyone's rules use it, make it [org-owned](#keep-shared-machines-when-people-leave). **Enforce sandbox-only sharing** undoes that: then only whoever the machine belongs to can make and start a rule for it, and messages from Slack or a script start none.
 - The issue's text becomes part of the prompt. Be careful with rules that run on every new issue if people you don't trust can file them.
-- A rule starts at most 60 agents an hour, and one at a time on the same issue.
+- A rule has at most 3 agents at work at once, and a machine 4. The rest waits in order. Change the first in the rule, and the second under **Environments → Agents**. An agent that waits for a person keeps its place.
+- A rule works on an issue with one agent at a time. By itself, it starts at most 60 agents an hour.
+- The result is the last message of the agent, cut to 2,000 characters, without home folders and the secrets we recognize. Everyone who can read the issue sees it, so tell agents in the prompt what not to write.
+
+If no agent comes:
+
+- **Recent dispatches** lists each time a rule was skipped and why, for 30 days.
+- **Machine has not opted in** on a rule means that step 1 is missing on its machine.
+- **Machine went silent** means that nobody has heard from the machine for a day, or that it was unlinked. The rule can then run on the issue again. If the machine comes back, so does the run.
+- A machine with an older CabriCode only reports that it started. Update it to see how its runs end.
 
 ### File issues from Slack or a script
 
 Under **ChatOps webhooks**, choose **Add webhook**. It can also run a dispatch rule on each issue it files.
 
 **Slack:** create a Slack app, copy its **Signing Secret** from **Basic Information**, and enter it when you add the webhook. Then paste the webhook's address into the app as the Request URL of a slash command, or of **Event Subscriptions** with the `app_mention` event. The first line of a message becomes the title, and the rest the description.
+
+If an agent starts, whoever sent the slash command gets its result in Slack. Slack allows that for only 30 minutes: when the agent still works after 25, they are told so, and the result is on the issue alone. Mentions of the app get no answer.
 
 **Generic HMAC:** copy the signing secret, which is shown only once. Sign the time, a dot, and the body:
 
@@ -470,6 +490,8 @@ Your receiver should check each request before it trusts it:
 
 - `X-CabriCode-Signature-256` is `sha256=` and the hex HMAC-SHA256 of the `X-CabriCode-Timestamp` header, a dot, and the unchanged body. The key is the whole secret, `whsec_` included. Refuse a timestamp that is more than a few minutes old.
 - `X-CabriCode-Delivery` stays the same when a delivery is repeated. Ignore one you already have.
+
+Issues have events of their own, which are not in the audit log: `issue.created`, `issue.state_changed`, `issue.commented`, and `issue.dispatch_waiting`. A webhook for all events doesn't get them. Choose **Issues and agents**, or name them or `issue.*`. They hold the key of the issue, never its text. `issue.dispatch_finished` and `issue.dispatch_failed` are in the audit log as well.
 
 A delivery that fails is tried five times in about 13 minutes. After that, choose **Replay** within 30 days.
 

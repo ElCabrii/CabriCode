@@ -1,6 +1,11 @@
 import type { CabriCodeSignInFacts } from "@t3tools/contracts/cabricodeCloud";
 import {
   RelayAccessTokenType,
+  RelayAgentActivityPublishProofExpiredError,
+  RelayAgentActivityPublishProofInvalidError,
+  RelayAgentActivityPublishProofPayload,
+  RelayAgentActivityPublishRateLimitedError,
+  type RelayAgentActivityPublishRequest,
   RelayApi,
   RelayAuthInvalidError,
   type RelayAuthInvalidReason,
@@ -29,7 +34,13 @@ import {
   RelayMobileRegistrationScope,
 } from "@t3tools/contracts/relay";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
-import { RELAY_MANAGED_TUNNEL_RECOVERY_TYP, verifyRelayJwt } from "@t3tools/shared/relayJwt";
+import {
+  decodeRelayJwt,
+  RELAY_ACTIVITY_PUBLISH_TYP,
+  RELAY_MANAGED_TUNNEL_RECOVERY_TYP,
+  verifyRelayJwt,
+} from "@t3tools/shared/relayJwt";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import { sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -61,6 +72,8 @@ import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HostRequests from "../environments/HostRequests.ts";
 import { managedEndpoint } from "../environments/TunnelAllocations.ts";
+import * as Notifications from "../notifications/Notifications.ts";
+import { consumeRateLimit } from "../rateLimits.ts";
 import * as HeldWebhooks from "../tunnel/HeldWebhooks.ts";
 
 // Errors
@@ -477,21 +490,38 @@ const layerMetadata = HttpApiBuilder.group(
   }),
 );
 
-/** Mobile push is not self-hosted. Registering succeeds, so apps do not retry it forever. */
 const layerMobile = HttpApiBuilder.group(
   RelayApi,
   "mobile",
   Effect.fnUntraced(function* (handlers) {
     const dpop = yield* makeDpop;
+    const notifications = yield* Notifications.Notifications;
+    /** Live Activities are not built here. Accepting them keeps apps from trying forever. */
     const accept = <A>(result: A) =>
       dpop
         .requireScope(RelayMobileRegistrationScope)
         .pipe(Effect.as(result), mapCommonErrors("invalid_dpop"));
     return handlers
-      .handle("registerDevice", () => accept({ ok: true }))
+      .handle(
+        "registerDevice",
+        Effect.fn("RelayApi.registerDevice")(function* ({ payload }) {
+          const { userId } = yield* dpop.requireScope(RelayMobileRegistrationScope);
+          const sessionId = yield* SessionId;
+          if (sessionId === null) return yield* new HttpApiError.Unauthorized({});
+          yield* notifications.registerPhone({ userId, sessionId }, payload);
+          return { ok: true };
+        }, mapCommonErrors("invalid_dpop")),
+      )
       .handle("registerLiveActivity", () => accept({ ok: true }))
       .handle("getAgentActivitySnapshot", () => accept({ aggregate: null }))
-      .handle("unregisterDevice", () => accept({ ok: true }));
+      .handle(
+        "unregisterDevice",
+        Effect.fn("RelayApi.unregisterDevice")(function* ({ params }) {
+          const { userId } = yield* dpop.requireScope(RelayMobileRegistrationScope);
+          yield* notifications.unregisterPhone(userId, params.deviceId);
+          return { ok: true };
+        }, mapCommonErrors("invalid_dpop")),
+      );
   }),
 );
 
@@ -508,6 +538,7 @@ const layerClient = HttpApiBuilder.group(
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const grants = yield* EnvironmentGrants.EnvironmentGrants;
     const hostRequests = yield* HostRequests.HostRequests;
+    const notifications = yield* Notifications.Notifications;
     return (
       handlers
         .handle(
@@ -544,8 +575,28 @@ const layerClient = HttpApiBuilder.group(
             };
           }, mapCommonErrors("not_authorized")),
         )
-        .handle("listDevices", () => Effect.succeed({ devices: [] }))
-        .handle("listDevicesV2", () => Effect.succeed({ devices: [] }))
+        // Apps of before Android read iPhones alone.
+        .handle(
+          "listDevices",
+          Effect.fn("RelayApi.listDevices")(function* () {
+            const { userId } = yield* RelayClientPrincipal;
+            const devices = yield* notifications.listPhones(userId);
+            return {
+              devices: devices.flatMap(({ platform, iosMajorVersion, ...device }) =>
+                platform === "ios" && iosMajorVersion !== null
+                  ? [{ ...device, platform, iosMajorVersion }]
+                  : [],
+              ),
+            };
+          }, mapCommonErrors("not_authorized")),
+        )
+        .handle(
+          "listDevicesV2",
+          Effect.fn("RelayApi.listDevicesV2")(function* () {
+            const { userId } = yield* RelayClientPrincipal;
+            return { devices: yield* notifications.listPhones(userId) };
+          }, mapCommonErrors("not_authorized")),
+        )
         .handle(
           "linkEnvironment",
           Effect.fn("RelayApi.linkEnvironment")(
@@ -776,8 +827,10 @@ const layerServer = HttpApiBuilder.group(
   RelayApi,
   "server",
   Effect.fnUntraced(function* (handlers) {
+    const db = yield* CloudDb.CloudDb;
     const config = yield* CloudConfig.CloudConfig;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
+    const notifications = yield* Notifications.Notifications;
     const heldWebhooks = yield* HeldWebhooks.HeldWebhooks;
     const mint = yield* CloudMintSigner.CloudMintSigner;
     const signature = yield* Signature.Signature;
@@ -837,6 +890,79 @@ const layerServer = HttpApiBuilder.group(
       return link;
     });
 
+    const limitPublishes = Effect.fn("RelayApi.limitPublishes")(function* (environmentId: string) {
+      const { allowed, retryAfterSeconds } = yield* db.run("consume-rate-limit", (tx) =>
+        consumeRateLimit(tx, {
+          bucket: "agent-activity",
+          subject: environmentId,
+          max: 120,
+          windowSeconds: 60,
+        }),
+      );
+      if (allowed) return;
+      yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+        Effect.succeed(
+          HttpServerResponse.setHeader(response, "retry-after", String(retryAfterSeconds)),
+        ),
+      );
+      return yield* failWith(
+        (traceId) =>
+          new RelayAgentActivityPublishRateLimitedError({
+            code: "agent_activity_publish_rate_limited",
+            retryAfterSeconds,
+            traceId,
+          }),
+      );
+    });
+
+    /** The machine's key has to cover the very state: its credential alone proves no such thing. */
+    const verifyPublish = Effect.fn("RelayApi.verifyPublish")(function* (input: {
+      readonly environmentId: string;
+      readonly threadId: string;
+      readonly environmentPublicKey: string;
+      readonly payload: RelayAgentActivityPublishRequest;
+    }) {
+      const { environmentId, threadId, environmentPublicKey, payload } = input;
+      const { state } = payload;
+      const invalid = () =>
+        failWith(
+          (traceId) =>
+            new RelayAgentActivityPublishProofInvalidError({
+              code: "agent_activity_publish_proof_invalid",
+              reason: "invalid_signature_or_payload",
+              traceId,
+            }),
+        );
+      const now = yield* DateTime.now;
+      const { exp } = yield* decodeRelayJwt(payload.proof).pipe(Effect.catch(invalid));
+      if (typeof exp === "number" && exp <= Math.floor(now.epochMilliseconds / 1_000)) {
+        return yield* failWith(
+          (traceId) =>
+            new RelayAgentActivityPublishProofExpiredError({
+              code: "agent_activity_publish_proof_expired",
+              traceId,
+            }),
+        );
+      }
+      const proof = yield* verifyRelayJwt(RelayAgentActivityPublishProofPayload, {
+        publicKey: environmentPublicKey,
+        token: payload.proof,
+        typ: RELAY_ACTIVITY_PUBLISH_TYP,
+        issuer: `t3-env:${environmentId}`,
+        audience: config.publicOrigin,
+      }).pipe(Effect.provideService(Signature.Signature, signature), Effect.catch(invalid));
+      const isAboutThread = [proof, ...(state ? [state] : [])].every(
+        (claimed) => claimed.environmentId === environmentId && claimed.threadId === threadId,
+      );
+      if (
+        !isAboutThread ||
+        proof.sub !== environmentId ||
+        stableStringify(proof.state) !== stableStringify(state)
+      ) {
+        return yield* invalid();
+      }
+    });
+
     const accept = <A>(environmentId: string, result: A) =>
       requireOwnEnvironment(environmentId).pipe(
         Effect.as(result),
@@ -867,9 +993,23 @@ const layerServer = HttpApiBuilder.group(
             return { endpoint: managedEndpoint(config, link.endpointKey), endpointRuntime };
           }, mapCommonErrors("not_authorized")),
         )
-        // Nothing receives agent activity here; hosts keep working without.
-        .handle("publishAgentActivity", ({ params }) =>
-          accept(params.environmentId, { ok: true, deliveries: [] }),
+        .handle(
+          "publishAgentActivity",
+          Effect.fn("RelayApi.publishAgentActivity")(function* ({ params, payload }) {
+            const { environmentId, threadId } = params;
+            const { environmentPublicKey } = yield* requireOwnEnvironment(environmentId);
+            yield* limitPublishes(environmentId);
+            yield* verifyPublish({ environmentId, threadId, environmentPublicKey, payload });
+            const { state } = payload;
+            yield* notifications.publishActivity({
+              environmentId,
+              environmentPublicKey,
+              threadId,
+              state,
+            });
+            // They go out from a queue, so nothing is delivered yet.
+            return { ok: true, deliveries: [] };
+          }, mapCommonErrors("not_authorized")),
         )
         .handle(
           "updateLinkPreferences",

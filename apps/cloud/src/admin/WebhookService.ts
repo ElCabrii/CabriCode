@@ -7,6 +7,7 @@ import type {
   CabriCodeWebhookCreateInput,
   CabriCodeWebhookDelivery,
   CabriCodeWebhookDeliveryPage,
+  CabriCodeWebhookFormat,
   CabriCodeWebhookTestResult,
   CabriCodeWebhookUpdateInput,
 } from "@t3tools/contracts/cabricodeAdmin";
@@ -48,7 +49,8 @@ import {
   requireSuperadmin,
   within,
 } from "./guards.ts";
-import { type Attempt, sendWebhook, webhookUrlProblem } from "./webhookRequest.ts";
+import { slackTextOf } from "./slackMessage.ts";
+import { type Attempt, sendToSlack, sendWebhook, webhookUrlProblem } from "./webhookRequest.ts";
 
 const DEFAULT_PAGE_SIZE = 50;
 /** The wait after each failed attempt. The one after the last of these is the final one. */
@@ -137,6 +139,7 @@ const toWebhook = (row: typeof webhooks.$inferSelect): CabriCodeWebhook => ({
   name: row.name,
   url: row.url,
   events: row.events,
+  format: row.format,
   enabled: row.enabled,
   failureCount: row.failureCount,
   lastDeliveredAt: row.lastDeliveredAt?.toISOString() ?? null,
@@ -240,6 +243,7 @@ export const layer = Layer.effect(
       readonly attemptCount: number;
       readonly payload: unknown;
       readonly url: string;
+      readonly format: CabriCodeWebhookFormat;
       readonly secretEncrypted: string;
     }
 
@@ -266,6 +270,7 @@ export const layer = Layer.effect(
             attemptCount: webhookDeliveries.attemptCount,
             payload: webhookDeliveries.payload,
             url: webhooks.url,
+            format: webhooks.format,
             secretEncrypted: webhooks.secretEncrypted,
           });
         return claimed;
@@ -304,7 +309,12 @@ export const layer = Layer.effect(
           );
       });
 
-    const attempt = (claimed: Claimed) =>
+    const attemptSlack = ({ url, payload }: Claimed) =>
+      db
+        .run("describe-webhook-delivery", (tx) => slackTextOf(tx, payload))
+        .pipe(Effect.flatMap((text) => sendToSlack({ url, text, reach })));
+
+    const attemptSigned = (claimed: Claimed) =>
       Effect.try({
         try: () =>
           decryptSecretWithFallback(
@@ -326,6 +336,9 @@ export const layer = Layer.effect(
         ),
         Effect.catch(Effect.succeed),
       );
+
+    const attempt = (claimed: Claimed) =>
+      claimed.format === "slack" ? attemptSlack(claimed) : attemptSigned(claimed);
 
     /** Stops at a failure: what else waits for that receiver would likely fail too. */
     const deliverDue = Effect.fn("WebhookService.deliverDue")(function* (webhookId: string) {
@@ -363,7 +376,7 @@ export const layer = Layer.effect(
       }),
 
       create: Effect.fn("WebhookService.create")(function* (caller, input) {
-        const { orgId, name, url, enabled = true } = input;
+        const { orgId, name, url, format = "json", enabled = true } = input;
         yield* orgId === null ? requireSuperadmin(caller) : requireOrg(caller, orgId);
         yield* requireUrl(url);
         const events = [...new Set(input.events)];
@@ -382,6 +395,7 @@ export const layer = Layer.effect(
               name,
               host: hostOf(url),
               events,
+              format,
               enabled,
             },
           );
@@ -398,6 +412,7 @@ export const layer = Layer.effect(
                 Redacted.make(secret),
               ),
               events,
+              format,
               enabled,
               createdByUserId: caller.principal.userId,
             })
@@ -421,12 +436,13 @@ export const layer = Layer.effect(
             })
             .where(eq(webhooks.id, webhookId))
             .returning();
-          const { name, events, enabled, url } = updated!;
+          const { name, events, format, enabled, url } = updated!;
           await audit(tx, caller, "updated", updated!, {
             changed: fields.map(([field]) => field),
             name,
             host: hostOf(url),
             events,
+            format,
             enabled,
           });
           return toWebhook(updated!);
@@ -455,7 +471,7 @@ export const layer = Layer.effect(
         const claimed = yield* transaction("test-webhook", async (tx) => {
           const locked = await lockWebhook(tx, caller, webhookId);
           if (isRefusal(locked)) return locked;
-          const { url, secretEncrypted, orgId, name } = locked;
+          const { url, format, secretEncrypted, orgId, name } = locked;
           const [delivery] = await tx
             .insert(webhookDeliveries)
             .values({
@@ -482,7 +498,7 @@ export const layer = Layer.effect(
             .returning();
           await audit(tx, caller, "tested", locked, { name, deliveryId: delivery!.id });
           const { id, payload, attemptCount } = delivery!;
-          return { id, webhookId, payload, attemptCount, url, secretEncrypted };
+          return { id, webhookId, payload, attemptCount, url, format, secretEncrypted };
         });
         const { status, error } = yield* attempt(claimed).pipe(
           Effect.tap((result) => settle(claimed, result, undefined)),

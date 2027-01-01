@@ -1352,6 +1352,10 @@ export const CabriCodeWebhookEvent = Schema.String.check(
   Schema.isPattern(/^(?:\*|[a-z0-9_]+(?:\.[a-z0-9_]+)*(?:\.\*)?)$/),
 );
 
+/** `json` is the signed audit log entry. `slack` is one line for a Slack incoming webhook. */
+export const CabriCodeWebhookFormat = Schema.Literals(["json", "slack"]);
+export type CabriCodeWebhookFormat = typeof CabriCodeWebhookFormat.Type;
+
 export const CabriCodeWebhook = Schema.Struct({
   id: TrimmedNonEmptyString,
   /** Null gets what happens in every org and to the instance itself. */
@@ -1359,6 +1363,7 @@ export const CabriCodeWebhook = Schema.Struct({
   name: Schema.String,
   url: Schema.String,
   events: Schema.Array(Schema.String),
+  format: CabriCodeWebhookFormat,
   enabled: Schema.Boolean,
   /** Failed attempts since the last one that worked. */
   failureCount: NonNegativeInt,
@@ -1388,6 +1393,8 @@ export const CabriCodeWebhookCreateInput = Schema.Struct({
   /** Null is for a superadmin alone. */
   orgId: Schema.NullOr(CabriCodeOrgId),
   ...WebhookFields,
+  /** `json` when it is left out. */
+  format: Schema.optional(CabriCodeWebhookFormat),
   /** On unless it is false. */
   enabled: Schema.optional(Schema.Boolean),
 });
@@ -1398,6 +1405,7 @@ export const CabriCodeWebhookUpdateInput = Schema.Struct({
   name: Schema.optional(WebhookFields.name),
   url: Schema.optional(WebhookFields.url),
   events: Schema.optional(WebhookFields.events),
+  format: Schema.optional(CabriCodeWebhookFormat),
   enabled: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeWebhookUpdateInput = typeof CabriCodeWebhookUpdateInput.Type;

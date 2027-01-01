@@ -16,6 +16,7 @@ import * as ScimRouter from "../scim/router.ts";
 import * as AdminApi from "./adminApi.ts";
 import * as ChatOpsRoute from "./chatOps.ts";
 import * as CloudApi from "./cloudApi.ts";
+import * as NotificationsApi from "./notificationsApi.ts";
 import * as PolicyJwt from "./policyJwt.ts";
 import * as RelayApi from "./relayApi.ts";
 import * as SignInApi from "./signInApi.ts";
@@ -105,6 +106,7 @@ export const layer = Layer.mergeAll(
   CloudApi.layer,
   AdminApi.layer,
   SignInApi.layer,
+  NotificationsApi.layer,
   PolicyJwt.layer,
   ChatOpsRoute.layer,
   ScimRouter.layer,

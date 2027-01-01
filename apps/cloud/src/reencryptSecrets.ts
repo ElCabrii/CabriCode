@@ -14,6 +14,7 @@ import { clientSecretUse } from "./auth/ssoCrypto.ts";
 import * as CloudConfig from "./config.ts";
 import * as CloudDb from "./db.ts";
 import { chatOpsSecretUse } from "./issues/ChatOps.ts";
+import { vapidKeyUse } from "./notifications/Notifications.ts";
 import { account, jwks } from "./persistence/auth-schema.ts";
 import {
   accountProviderCredentials,
@@ -24,6 +25,7 @@ import {
   sandboxTemplates,
   ssoProviders,
   userMfa,
+  vapidKeys,
   webhooks,
 } from "./persistence/schema.ts";
 import { policyKeyUse } from "./policy/policyKeys.ts";
@@ -162,6 +164,11 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
     .select({ row: webhooks.id, encrypted: webhooks.secretEncrypted })
     .from(webhooks)
     .orderBy(webhooks.id)
+    .for(LOCK);
+  const pushKeys = await tx
+    .select({ row: vapidKeys.id, encrypted: vapidKeys.privateKeyEncrypted })
+    .from(vapidKeys)
+    .orderBy(vapidKeys.id)
     .for(LOCK);
   const held = await tx
     .select({ row: heldWebhooks.id })
@@ -308,6 +315,15 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
           tx.update(webhooks).set({ secretEncrypted }).where(eq(webhooks.id, stored.row)),
       })),
       ours(webhookSecretUse),
+    ),
+    cabricode_vapid_keys: await move(
+      "cabricode_vapid_keys",
+      pushKeys.map((stored) => ({
+        ...stored,
+        write: (privateKeyEncrypted) =>
+          tx.update(vapidKeys).set({ privateKeyEncrypted }).where(eq(vapidKeys.id, stored.row)),
+      })),
+      ours(vapidKeyUse),
     ),
     cabricode_held_webhooks: { total: held.length, reencrypted: heldReencrypted },
   };

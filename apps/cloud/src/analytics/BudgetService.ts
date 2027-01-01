@@ -36,8 +36,11 @@ import {
   notFound,
 } from "../admin/guards.ts";
 import { recordAudit } from "../auth/audit.ts";
+import { holdsRole } from "../auth/organizations.ts";
 import * as CloudDb from "../db.ts";
 import * as IssueAccess from "../issues/IssueAccess.ts";
+import { displayNameOf } from "../multiplayer/displayName.ts";
+import { enqueueNotification } from "../notifications/enqueue.ts";
 import { member, organization, user } from "../persistence/auth-schema.ts";
 import { orgBudgets, teamMembers, teams, usageRollups } from "../persistence/schema.ts";
 import { currentDay } from "./utcDays.ts";
@@ -146,6 +149,20 @@ const teamsWith = (tx: CloudDb.CloudDatabase, orgId: string, userIds: ReadonlyAr
       ),
     )
     .orderBy(asc(teams.id));
+
+/** Who hears of it: the same people who may change a budget in the dashboard of their org. */
+const managersOf = async (tx: CloudDb.CloudDatabase, orgId: string) => {
+  const managers = await tx
+    .select({ id: member.userId })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, orgId),
+        or(holdsRole(member.role, "owner"), holdsRole(member.role, "admin")),
+      ),
+    );
+  return managers.map(({ id }) => id);
+};
 
 /** Reads the org's month once, however many budgets there are, and adds it up for each. */
 const measure = async (
@@ -483,7 +500,7 @@ export const layer = Layer.effect(
             { orgId, month },
             due.map(({ budget }) => budget),
           );
-          for (const { budget, scopeLabel } of due) {
+          for (const { budget, scopeLabel, personName } of due) {
             const spend = spent(budget);
             const { percentUsed, status } = utilization(budget, spend);
             const events = dueAlerts(budget, status, month);
@@ -505,6 +522,17 @@ export const layer = Layer.effect(
                 metadata: { ...described(budget), scopeLabel, month, percentUsed, ...spend },
               });
             }
+            const isOver = events.includes("analytics.budget_exceeded");
+            await enqueueNotification(tx, {
+              type: "budget",
+              orgId,
+              key: `budget:${budget.id}:${month}:${isOver ? "exceeded" : "warning"}`,
+              userIds: await managersOf(tx, orgId),
+              title: isOver ? "A budget is used up" : `A budget is ${percentUsed}% used`,
+              body: personName === null ? scopeLabel : displayNameOf(personName),
+              path: "/",
+              subject: { kind: "budget", budgetId: budget.id },
+            });
           }
         });
       }),

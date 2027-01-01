@@ -28,6 +28,7 @@
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "catalog:",
     "jose": "catalog:",
+    "nodemailer": "catalog:",
     "pg": "catalog:",
     "ws": "catalog:"
   },

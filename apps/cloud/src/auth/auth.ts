@@ -40,6 +40,7 @@ import { expo } from "./expo.ts";
 import { isMfaEnabled, mfaSignIn, type SecondFactor, withholdSession } from "./mfa.ts";
 import { findRefusingOrgs, findSignIn, orgPolicyError } from "./orgAccessPolicy.ts";
 import { findDefaultOrg, holdsRole, isActiveUser, parseRoles } from "./organizations.ts";
+import { enqueueInvitation } from "../notifications/invitations.ts";
 import { API_KEYS_DISABLED } from "./orgSettings.ts";
 import { samlSso } from "./samlSso.ts";
 import {
@@ -723,15 +724,22 @@ export const makeAuth = (
               targetId: member.userId,
               metadata: { from: previousRole, to: member.role },
             }),
-          afterCreateInvitation: ({ invitation, inviter, organization: org }) =>
-            audit({
+          afterCreateInvitation: async ({ invitation, inviter, organization: org }) => {
+            await audit({
               action: "invitation.created",
               orgId: org.id,
               actorUserId: inviter.id,
               targetType: "invitation",
               targetId: invitationRef(invitation.id),
               metadata: { email: invitation.email, role: invitation.role },
-            }),
+            });
+            await enqueueInvitation(db, {
+              id: invitation.id,
+              orgId: org.id,
+              email: invitation.email,
+              inviterId: inviter.id,
+            });
+          },
           beforeAcceptInvitation: async ({ invitation, user }) => {
             if (!(await findPendingInvitation(db, invitation.id))) {
               throw new APIError("BAD_REQUEST", {

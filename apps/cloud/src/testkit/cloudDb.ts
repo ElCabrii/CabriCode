@@ -22,6 +22,9 @@ export const TEST_CONFIG = CloudConfig.CloudConfig.of({
   allowPublicSignup: false,
   auditRetentionDays: 365,
   trustProxy: false,
+  smtp: null,
+  apns: null,
+  fcm: null,
 });
 
 // Migrating takes about a second, so each test file does it once and then loads the snapshot.

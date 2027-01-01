@@ -13,6 +13,7 @@ import type {
   CabriCodeSsoProviderKind,
   CabriCodeTeamRole,
   CabriCodeWebhookDeliveryStatus,
+  CabriCodeWebhookFormat,
   CabriCodeWorkflowStateKind,
 } from "@t3tools/contracts/cabricodeAdmin";
 import type {
@@ -33,6 +34,10 @@ import type {
 } from "@t3tools/contracts/cabricodeCloud";
 import type { CabriCodeGrantAccessLevel } from "@t3tools/contracts/cabricodeEnvironment";
 import type {
+  CabriCodeNotificationChannel,
+  CabriCodeNotificationType,
+} from "@t3tools/contracts/cabricodeNotifications";
+import type {
   IssueEventKind,
   IssueReactionContent,
   IssueState,
@@ -41,6 +46,7 @@ import type {
 } from "@t3tools/contracts/issue";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import type {
+  RelayDeviceRegistrationRequest,
   RelayHostRequestReported,
   RelayHostRequestStatus,
   RelayManagedEndpointOrigin,
@@ -65,7 +71,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-import { organization, user } from "./auth-schema.ts";
+import { organization, session, user } from "./auth-schema.ts";
 
 // Milliseconds, so a cursor built from a JavaScript date names exactly one stored instant.
 const instant = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
@@ -1288,6 +1294,7 @@ export const webhooks = pgTable(
     url: text("url").notNull(),
     secretEncrypted: text("secret_encrypted").notNull(),
     events: jsonb("events_json").notNull().$type<ReadonlyArray<string>>(),
+    format: text("format").notNull().default("json").$type<CabriCodeWebhookFormat>(),
     enabled: boolean("enabled").notNull().default(true),
     /** Since the last attempt that worked. */
     failureCount: integer("failure_count").notNull().default(0),
@@ -1297,7 +1304,10 @@ export const webhooks = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [index("cabricode_webhooks_org").on(table.orgId)],
+  (table) => [
+    index("cabricode_webhooks_org").on(table.orgId),
+    check("cabricode_webhooks_format", sql`${table.format} in ('json', 'slack')`),
+  ],
 );
 
 export const webhookDeliveries = pgTable(
@@ -1674,3 +1684,111 @@ export const chatOpsEndpoints = pgTable(
     check("cabricode_chatops_endpoints_name", sql`length(${table.name}) between 1 and 120`),
   ],
 );
+
+// Notifications
+
+/** A browser or a phone that takes pushes. Goes with the session that registered it. */
+export const notificationDevices = pgTable(
+  "cabricode_notification_devices",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => session.id, { onDelete: "cascade" }),
+    /** What the app calls itself, or a hash of the browser's endpoint. */
+    deviceId: text("device_id").notNull(),
+    kind: text("kind").notNull().$type<"web" | "ios" | "android">(),
+    /** The browser's endpoint or the phone's push token. Null until the phone has one. */
+    address: text("address").unique(),
+    webKeys: jsonb("web_keys_json").$type<{ readonly p256dh: string; readonly auth: string }>(),
+    registration:
+      jsonb("registration_json").$type<
+        Omit<RelayDeviceRegistrationRequest, "pushToken" | "pushToStartToken">
+      >(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    unique("cabricode_notification_devices_device").on(table.userId, table.deviceId),
+    index("cabricode_notification_devices_session").on(table.sessionId),
+    check("cabricode_notification_devices_kind", sql`${table.kind} in ('web', 'ios', 'android')`),
+  ],
+);
+
+/** Only what someone changed. `notifications/preferences.ts` has the defaults. */
+export const notificationPreferences = pgTable(
+  "cabricode_notification_preferences",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: text("type").notNull().$type<CabriCodeNotificationType>(),
+    channel: text("channel").notNull().$type<CabriCodeNotificationChannel>(),
+    enabled: boolean("enabled").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.type, table.channel] })],
+);
+
+/**
+ * One message to one device or mailbox. References nothing, so that queueing one locks no row an
+ * event does not hold anyway: whether it may still go out is read when it does.
+ */
+export const notifications = pgTable(
+  "cabricode_notifications",
+  {
+    id: id(),
+    type: text("type").notNull().$type<CabriCodeNotificationType>(),
+    channel: text("channel").notNull().$type<CabriCodeNotificationChannel>(),
+    /** Null for someone who was invited and may have no account. */
+    userId: text("user_id"),
+    /** Of `notification_devices`, for a push. */
+    deviceId: uuid("device_id"),
+    /** Of someone without a `userId`. */
+    email: text("email"),
+    orgId: text("org_id").notNull(),
+    /** A hash of the event, the channel and who gets it. */
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    /** These two are emptied once it is settled. */
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    path: text("path").notNull(),
+    subject: jsonb("subject_json").notNull().$type<NotificationSubject>(),
+    status: text("status")
+      .notNull()
+      .default("pending")
+      .$type<"pending" | "delivered" | "failed" | "dropped">(),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    lastError: text("last_error"),
+    nextAttemptAt: instant("next_attempt_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("cabricode_notifications_due").on(table.status, table.nextAttemptAt),
+    index("cabricode_notifications_created").on(table.createdAt),
+    check("cabricode_notifications_channel", sql`${table.channel} in ('push', 'email')`),
+    check(
+      "cabricode_notifications_status",
+      sql`${table.status} in ('pending', 'delivered', 'failed', 'dropped')`,
+    ),
+  ],
+);
+
+/** What a notification is about, to read again whether its recipient may still hear of it. */
+export type NotificationSubject =
+  | { readonly kind: "thread"; readonly environmentId: string; readonly threadId: string }
+  | { readonly kind: "handoff"; readonly handoffId: string }
+  | { readonly kind: "issue"; readonly issueId: string }
+  | { readonly kind: "budget"; readonly budgetId: string }
+  | { readonly kind: "invitation"; readonly invitationId: string };
+
+/** One row, made when it is first needed. Another key pair would end every browser's subscription. */
+export const vapidKeys = pgTable("cabricode_vapid_keys", {
+  id: text("id").primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKeyEncrypted: text("private_key_encrypted").notNull(),
+  createdAt: createdAt(),
+});

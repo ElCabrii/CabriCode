@@ -6,6 +6,7 @@ import { lt, sql } from "drizzle-orm";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
+import { SLACK_ACTIONS } from "../admin/slackMessage.ts";
 import type { CloudDatabase } from "../db.ts";
 import { auditLogs } from "../persistence/schema.ts";
 
@@ -70,6 +71,7 @@ const queueDeliveries = async (db: CloudDatabase, entry: WebhookPayload) => {
     where webhook.enabled
       and (webhook.org_id is null or webhook.org_id = ${entry.orgId}::text)
       and organization.suspended_at is null
+      and (webhook.format = 'json' or ${SLACK_ACTIONS.has(entry.action)}::boolean)
       and webhook.events_json ?| array[${filters}]
     for key share of webhook`);
 };

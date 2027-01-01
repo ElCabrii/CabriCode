@@ -58,6 +58,9 @@ import * as Issues from "./issues/Issues.ts";
 import * as IssueStream from "./issues/IssueStream.ts";
 import * as Handoffs from "./multiplayer/Handoffs.ts";
 import * as PresenceHub from "./multiplayer/PresenceHub.ts";
+import * as Mailer from "./notifications/Mailer.ts";
+import * as Notifications from "./notifications/Notifications.ts";
+import * as PhonePush from "./notifications/PhonePush.ts";
 import { pruneRateLimits } from "./rateLimits.ts";
 import * as Sandboxes from "./sandboxes/Sandboxes.ts";
 import * as SandboxTemplates from "./sandboxes/SandboxTemplates.ts";
@@ -110,6 +113,7 @@ export const layerServices = Layer.mergeAll(
   SandboxTemplates.layer,
   TunnelServer.layer,
   TunnelProxy.layer,
+  Notifications.layer,
 ).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
@@ -117,6 +121,8 @@ export const layerServices = Layer.mergeAll(
       IssueStream.layer,
       BudgetService.layer,
       HeldWebhooks.layer,
+      Mailer.layer,
+      PhonePush.layer,
     ),
   ),
   Layer.provideMerge(
@@ -155,6 +161,7 @@ const prune = Effect.gen(function* () {
     db.run("prune-webhook-deliveries", (tx) =>
       WebhookService.pruneWebhookDeliveries(tx, auditRetentionDays),
     ),
+    db.run("prune-notifications", Notifications.pruneNotifications),
     db.run("prune-rate-limits", pruneRateLimits),
     db.run("prune-mfa-challenges", pruneMfaChallenges),
     db.run("prune-saml-assertions", pruneSamlAssertions),
@@ -186,6 +193,11 @@ const deliverWebhooks = WebhookService.deliverPendingWebhooks.pipe(
   Effect.catchCause((cause) => Effect.logWarning("Delivering webhooks failed", cause)),
   Effect.forkScoped,
   Effect.repeat(Schedule.spaced("5 seconds")),
+);
+
+const deliverNotifications = Notifications.deliverPendingNotifications.pipe(
+  Effect.catchCause((cause) => Effect.logWarning("Delivering notifications failed", cause)),
+  Effect.repeat(Schedule.spaced("3 seconds")),
 );
 
 const deliverHeldWebhooks = Effect.gen(function* () {
@@ -255,6 +267,7 @@ export const serve = Effect.gen(function* () {
   yield* Effect.forkScoped(sweepPresence);
   yield* Effect.forkScoped(deliverWebhooks);
   yield* Effect.forkScoped(deliverHeldWebhooks);
+  yield* Effect.forkScoped(deliverNotifications);
   yield* Effect.forkScoped(reapSandboxes);
   const address = server.address();
   return typeof address === "object" && address ? address.port : config.port;

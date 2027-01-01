@@ -36,6 +36,8 @@ import { highestOrgRole, isActiveUser } from "../auth/organizations.ts";
 import * as CloudDb from "../db.ts";
 import { findOrgEnvironmentAccess } from "../environments/EnvironmentGrants.ts";
 import * as IssueAccess from "../issues/IssueAccess.ts";
+import { enqueueNotification } from "../notifications/enqueue.ts";
+import { HANDOFFS_PATH } from "../notifications/paths.ts";
 import { member, user } from "../persistence/auth-schema.ts";
 import { decodeCursor, encodeCursor, InstantCursor } from "../persistence/paging.ts";
 import { teamMembers, teams, threadHandoffs } from "../persistence/schema.ts";
@@ -141,7 +143,8 @@ const toHandoff = ({
   resolvedAt: handoff.resolvedAt?.toISOString() ?? null,
 });
 
-const sentTo = (db: CloudDb.CloudDatabase, userId: string) =>
+/** To someone themselves, or to a team they are in now. */
+export const sentTo = (db: CloudDb.CloudDatabase, userId: string) =>
   or(
     eq(threadHandoffs.toUserId, userId),
     exists(
@@ -330,7 +333,25 @@ export const layer = Layer.effect(
             metadata: { environmentId, threadId, toUserId, toTeamId },
             headers,
           });
-          return toHandoff(row!);
+          const handoff = toHandoff(row!);
+          const recipients = toTeamId
+            ? await tx
+                .select({ id: teamMembers.userId })
+                .from(teamMembers)
+                .where(eq(teamMembers.teamId, toTeamId))
+            : [{ id: toUserId! }];
+          await enqueueNotification(tx, {
+            type: "handoff",
+            orgId,
+            key: `handoff:${handoff.id}`,
+            userIds: recipients.map(({ id }) => id),
+            actorUserId: userId,
+            title: `${handoff.fromName} handed you a conversation`,
+            body: title,
+            path: HANDOFFS_PATH,
+            subject: { kind: "handoff", handoffId: handoff.id },
+          });
+          return handoff;
         });
       }),
 

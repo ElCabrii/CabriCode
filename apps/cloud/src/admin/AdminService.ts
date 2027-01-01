@@ -147,6 +147,7 @@ import {
   userMfa,
   webhooks,
 } from "../persistence/schema.ts";
+import { enqueueInvitation } from "../notifications/invitations.ts";
 import { enforceRateLimit } from "../rateLimits.ts";
 import * as Handoffs from "../multiplayer/Handoffs.ts";
 import { isActiveSandbox } from "../sandboxes/SandboxTemplates.ts";
@@ -1078,10 +1079,9 @@ export const layer = Layer.effect(
             headers: caller.headers,
           });
           const [created] = await selectInvitations(tx, eq(invitation.id, id));
-          return {
-            invitation: created!,
-            invitePath: `/accept-invitation?id=${id}`,
-          };
+          const invitePath = `/accept-invitation?id=${id}`;
+          await enqueueInvitation(tx, { id, orgId, email: address, inviterId: userId });
+          return { invitation: created!, invitePath };
         });
       }),
       cancelInvitation: Effect.fn("AdminService.cancelInvitation")(function* (caller, input) {

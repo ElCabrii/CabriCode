@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { mayDeleteFromIssue } from "@t3tools/client-runtime/state/cabricodeIssueAutomation";
 import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
@@ -53,6 +54,12 @@ import { ReactionPills } from "../forge/ReactionPills.tsx";
 import { closedAgo, openedAgo } from "@t3tools/client-runtime/relative-time";
 import { pullRequestStatus, toneColor } from "../pull-requests/pullRequestPresentation.ts";
 import {
+  askDeleteIssue,
+  askDeleteIssueComment,
+  CabriCodeIssueAgents,
+  useIssueAutomation,
+} from "./CabriCodeIssueAgents.tsx";
+import {
   type IssueParams,
   issueIdentity,
   issueTarget,
@@ -76,13 +83,18 @@ type Rows = {
   error: { readonly message: string };
   loading: { readonly identified: boolean };
   description: { readonly detail: IssueDetail; readonly canReact: boolean };
+  agents: { readonly issueUrl: string };
   linkedPullRequests: { readonly detail: IssueDetail };
   linkedThreads: { readonly detail: IssueDetail };
   workflowRuns: { readonly detail: IssueDetail };
   heading: { readonly title: string };
   older: { readonly loading: boolean; readonly disabled: boolean };
   empty: Record<string, never>;
-  comment: { readonly comment: IssueComment; readonly canReact: boolean };
+  comment: {
+    readonly comment: IssueComment;
+    readonly canReact: boolean;
+    readonly canDelete: boolean;
+  };
   event: { readonly event: IssueEvent; readonly sentence: string };
   message: { readonly icon: string; readonly title: string; readonly detail: string };
 };
@@ -91,6 +103,7 @@ const IssueContext = createContext<{
   readonly params: IssueParams;
   readonly moveTo: (state: string) => void;
   readonly loadOlder: () => void;
+  readonly deleteComment: (commentId: string) => void;
 } | null>(null);
 
 function useIssueContext() {
@@ -616,6 +629,7 @@ function CommentRow(props: Rows["comment"]) {
   const m = useMessages();
   const theme = useTheme();
   const { comment } = props;
+  const { deleteComment } = useIssueContext();
   return (
     <View layout={{ paddingBottom: 12 }}>
       <View
@@ -635,6 +649,15 @@ function CommentRow(props: Rows["comment"]) {
             {comment.author?.login ?? m(msg("Unknown author"))}
           </Text>
           <RelativeTimeText timestamp={comment.createdAt} fontSize={11} color={theme.tertiary} />
+          {props.canDelete ? (
+            <Pressable
+              accessibilityTitle={m(msg("Delete comment"))}
+              onPress={() => deleteComment(comment.id)}
+              layout={{ paddingLeft: 8, paddingTop: 6, paddingBottom: 6 }}
+            >
+              <Icon name="trash" size={13} color={theme.iconMuted} />
+            </Pressable>
+          ) : null}
         </View>
         {comment.body.trim() === "" ? null : <ForgeMarkdown text={comment.body} />}
         {comment.reactions !== undefined ? (
@@ -719,13 +742,20 @@ const renderers: ListRenderers<Rows> = {
   description: ({ item }) => (
     <Description detail={item.data.detail} canReact={item.data.canReact} />
   ),
+  agents: ({ item }) => <CabriCodeIssueAgents issueUrl={item.data.issueUrl} />,
   linkedPullRequests: ({ item }) => <LinkedPullRequests detail={item.data.detail} />,
   linkedThreads: ({ item }) => <LinkedThreadsRow detail={item.data.detail} />,
   workflowRuns: ({ item }) => <WorkflowRunsRow detail={item.data.detail} />,
   heading: ({ item }) => <Heading title={item.data.title} />,
   older: ({ item }) => <OlderRow loading={item.data.loading} disabled={item.data.disabled} />,
   empty: () => <EmptyRow />,
-  comment: ({ item }) => <CommentRow comment={item.data.comment} canReact={item.data.canReact} />,
+  comment: ({ item }) => (
+    <CommentRow
+      comment={item.data.comment}
+      canReact={item.data.canReact}
+      canDelete={item.data.canDelete}
+    />
+  ),
   event: ({ item }) => <EventRow event={item.data.event} sentence={item.data.sentence} />,
   message: ({ item }) => (
     <ListMessage icon={item.data.icon} title={item.data.title} detail={item.data.detail} />
@@ -743,13 +773,19 @@ function IssueDetailsInspectorPane(props: {
   readonly params: IssueParams;
   readonly moveTo: (state: string) => void;
   readonly loadOlder: () => void;
+  readonly deleteComment: (commentId: string) => void;
 }) {
   const m = useMessages();
   const theme = useTheme();
   const { detail } = props;
   return (
     <IssueContext.Provider
-      value={{ params: props.params, moveTo: props.moveTo, loadOlder: props.loadOlder }}
+      value={{
+        params: props.params,
+        moveTo: props.moveTo,
+        loadOlder: props.loadOlder,
+        deleteComment: props.deleteComment,
+      }}
     >
       <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
         <NavigationBar
@@ -791,6 +827,7 @@ function IssueRoute(props: {
   const detail = AsyncResult.getOrElse(detailResult, () => null);
   const detailError = detailResult._tag === "Failure" ? formatQueryError(detailResult.cause) : null;
   const access = useIssueAccess(params, detail);
+  const automation = useIssueAutomation(detail?.url ?? "");
   const [pager] = useState(() => createIssueCommentPager(detailAtom));
   const { comments, nextCursor, loadingOlder, canLoadOlder } = useAtomValue(pager.view);
   const [busy, setBusy] = useState<"comment" | "state" | null>(null);
@@ -873,6 +910,7 @@ function IssueRoute(props: {
         ? []
         : [{ type: "error" as const, key: "error", data: { message: shownError } }]),
       { type: "description", key: "description", data: { detail, canReact } },
+      { type: "agents", key: "agents", data: { issueUrl: detail.url } },
       ...(detail.linkedPullRequests.length > 0
         ? [{ type: "linkedPullRequests" as const, key: "linked-prs", data: { detail } }]
         : []),
@@ -905,7 +943,11 @@ function IssueRoute(props: {
           ? {
               type: "comment" as const,
               key: `comment:${entry.comment.id}`,
-              data: { comment: entry.comment, canReact },
+              data: {
+                comment: entry.comment,
+                canReact,
+                canDelete: mayDeleteFromIssue(automation, entry.comment),
+              },
             }
           : {
               type: "event" as const,
@@ -916,6 +958,7 @@ function IssueRoute(props: {
     ]);
   }, [
     access,
+    automation,
     busy,
     canLoadOlder,
     canReact,
@@ -931,19 +974,27 @@ function IssueRoute(props: {
     shownError,
   ]);
 
+  const reload = () =>
+    pager.refresh(appAtomRegistry, () => {
+      issues.oweDetailRefresh(appAtomRegistry, detailAtom);
+      return executeAtomQuery(appAtomRegistry, detailAtom, {
+        refresh: true,
+        reportFailure: false,
+        reportDefect: false,
+      });
+    });
   const refresh = () => {
     if (refreshing) return;
     setRefreshing(true);
-    void pager
-      .refresh(appAtomRegistry, () => {
-        issues.oweDetailRefresh(appAtomRegistry, detailAtom);
-        return executeAtomQuery(appAtomRegistry, detailAtom, {
-          refresh: true,
-          reportFailure: false,
-          reportDefect: false,
-        });
-      })
-      .finally(() => setRefreshing(false));
+    void reload().finally(() => setRefreshing(false));
+  };
+  const deleteComment = (commentId: string) => {
+    if (detail === null) return;
+    void askDeleteIssueComment(detail.url, commentId).then((gone) => {
+      if (!gone) return;
+      void reload();
+      refreshIssueLists(target.environmentId);
+    });
   };
 
   const sendComment = async (body: string) => {
@@ -1002,6 +1053,22 @@ function IssueRoute(props: {
           },
         ]
       : []),
+    ...(detail !== null && mayDeleteFromIssue(automation, detail)
+      ? [
+          {
+            id: "delete",
+            title: m(msg("Delete issue")),
+            icon: "trash",
+            destructive: true,
+            onPress: () =>
+              void askDeleteIssue(detail.url, detail.displayKey).then((gone) => {
+                if (!gone) return;
+                refreshIssueLists(target.environmentId);
+                navigation.goBack();
+              }),
+          },
+        ]
+      : []),
   ];
 
   const canUseInspector = useCanUseSplitInspector();
@@ -1024,6 +1091,7 @@ function IssueRoute(props: {
                   params={params}
                   moveTo={moveTo}
                   loadOlder={loadOlder}
+                  deleteComment={deleteComment}
                 />
               ),
             },
@@ -1054,7 +1122,7 @@ function IssueRoute(props: {
   );
   return (
     <ForgeChangeRequest changeRequest={detail && { provider: detail.tracker, url: detail.url }}>
-      <IssueContext.Provider value={{ params, moveTo, loadOlder }}>
+      <IssueContext.Provider value={{ params, moveTo, loadOlder, deleteComment }}>
         {canUseInspector ? <SplitInspector config={inspectorConfig} /> : null}
         <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
           <NavigationBar

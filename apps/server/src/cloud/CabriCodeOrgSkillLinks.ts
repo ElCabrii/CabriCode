@@ -6,8 +6,11 @@
 import * as NodeFSP from "node:fs/promises";
 
 import type { CabriCodeEnvironmentOrgSkills } from "@t3tools/contracts/cabricodeEnvironment";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { ServerSettingsError } from "@t3tools/contracts/settings";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -18,6 +21,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { applyEdits, modify, parse as parseJsonc } from "jsonc-parser";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -45,10 +49,34 @@ const notFoundAs =
       ),
     );
 
-/** Makes the links what `enabled` and the synced files say, and reports what is there now. */
+/**
+ * `"syncOrgSkills": false` in the harness's config.json was the off switch before the setting.
+ * Null without it, or else what removes it, once the setting is off in its place.
+ */
+export const findOldOptOut = Effect.fn("CabriCodeOrgSkillLinks.findOldOptOut")(function* (
+  baseDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const configPath = path.join(baseDir, "harness", "config.json");
+  const text = yield* fs.readFileString(configPath).pipe(notFoundAs(""));
+  if (parseJsonc(text)?.syncOrgSkills !== false) return null;
+  return Effect.gen(function* () {
+    yield* writeFileStringAtomically({
+      filePath: yield* resolveSymlinkTarget(configPath),
+      contents: applyEdits(text, modify(text, ["syncOrgSkills"], undefined, {})),
+    });
+  });
+});
+
+/**
+ * Makes the links what `enabled` and the synced files say, and reports what is there now.
+ * `readOnly` only reports.
+ */
 export const linkOrgSkills = Effect.fn("CabriCodeOrgSkillLinks.link")(function* (input: {
   readonly stateDir: string;
   readonly enabled: boolean;
+  readonly readOnly?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -89,17 +117,18 @@ export const linkOrgSkills = Effect.fn("CabriCodeOrgSkillLinks.link")(function* 
   });
 
   const linkInto = Effect.fnUntraced(function* (skillsDir: string, agent: string) {
-    for (const name of yield* list(skillsDir)) {
+    for (const name of input.readOnly ? [] : yield* list(skillsDir)) {
       const linkPath = path.join(skillsDir, name);
       const target = yield* ownTarget(linkPath);
       if (target !== null && (!input.enabled || skills.get(name) !== target)) {
         yield* fs.remove(linkPath).pipe(notFoundAs(undefined));
       }
     }
-    if (!input.enabled) return;
+    if (!input.enabled && !input.readOnly) return;
     for (const [slug, folder] of skills) {
       const linkPath = path.join(skillsDir, slug);
       if ((yield* typeOf(linkPath)) === null) {
+        if (input.readOnly) continue;
         yield* fs.makeDirectory(skillsDir, { recursive: true });
         yield* Effect.tryPromise({
           try: () => NodeFSP.symlink(folder, linkPath, "junction"),
@@ -150,17 +179,32 @@ export class CabriCodeOrgSkillLinks extends Context.Service<
 export const layer = Layer.effect(
   CabriCodeOrgSkillLinks,
   Effect.gen(function* () {
-    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const { baseDir, stateDir } = yield* ServerConfig.ServerConfig;
     const settings = yield* ServerSettings.ServerSettingsService;
     const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     const lock = yield* Semaphore.make(1);
-    const reconcile = settings.getSettings.pipe(
-      Effect.flatMap(({ loadOrganizationSkills }) =>
-        linkOrgSkills({ stateDir, enabled: loadOrganizationSkills }),
-      ),
-      Effect.provideContext(context),
-      lock.withPermits(1),
-    );
+    const moveOldOptOut = Effect.gen(function* () {
+      if (isManagedSettingPath(settings.managedPolicy, "loadOrganizationSkills")) return;
+      const forget = yield* findOldOptOut(baseDir);
+      if (forget === null) return;
+      yield* settings.updateSettings({ loadOrganizationSkills: false });
+      yield* forget;
+    });
+    const reconcile = Effect.gen(function* () {
+      // Until the old switch has moved, it counts: nothing loads that someone had refused.
+      const unmoved = yield* moveOldOptOut.pipe(
+        Effect.as([]),
+        Effect.catch((error) =>
+          Effect.succeed([
+            `Could not take over "syncOrgSkills" from harness/config.json: ${error}`,
+          ]),
+        ),
+      );
+      const { loadOrganizationSkills } = yield* settings.getSettings;
+      const enabled = loadOrganizationSkills && unmoved.length === 0;
+      const links = yield* linkOrgSkills({ stateDir, enabled });
+      return { ...links, warnings: [...unmoved, ...links.warnings] };
+    }).pipe(Effect.provideContext(context), lock.withPermits(1));
     const changes = (yield* settings.subscribeChanges).pipe(
       Stream.map(({ loadOrganizationSkills }) => loadOrganizationSkills),
       Stream.changes,

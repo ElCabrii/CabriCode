@@ -68,8 +68,6 @@ const HarnessConfigSchema = Schema.fromJsonString(
     enabled: Schema.optional(Schema.Boolean),
     harnesses: Schema.optional(Schema.Array(HarnessId)),
     replaceExisting: Schema.optional(Schema.Boolean),
-    /** Replaced by the `loadOrganizationSkills` setting; read only to say so. */
-    syncOrgSkills: Schema.optional(Schema.Boolean),
   }),
 );
 const decodeHarnessConfig = Schema.decodeUnknownOption(HarnessConfigSchema);
@@ -717,11 +715,6 @@ const make = Effect.gen(function* () {
     );
     const parsedConfig =
       configText !== null ? Option.getOrUndefined(decodeHarnessConfig(configText)) : undefined;
-    if (parsedConfig?.syncOrgSkills === false) {
-      warnings.push(
-        `"syncOrgSkills" in ${configPath} no longer does anything. Run \`cabricode harness org-skills off\` instead.`,
-      );
-    }
 
     const statePath = path.join(harnessDir, "state.json");
     const stateText = yield* readFileIfExists(statePath).pipe(

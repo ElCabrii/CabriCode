@@ -38,7 +38,9 @@ To stop, set `"enabled": false` in `~/.cabricode/harness/config.json`. What is l
 On a machine linked to your company's CabriCode Cloud, the skills that an admin enabled load into your agents by themselves, also without `cabricode harness init`. They are instructions that your agents follow, so turn them off if you don't trust who writes them.
 
 - **Turn them off or on**: **Settings → Sharing & access → Organization skills**, in any of the apps, or `cabricode harness org-skills off`. Off removes the links at once.
-- **See them**: the same settings page and `cabricode harness org-skills` list each skill and the agents that load it.
+- **See them**: the same settings page and `cabricode harness org-skills` list each skill and the agents that load it. Looking changes nothing.
+- When your organization's policy manages this, neither place can change it, and both say who does.
+- If you had `"syncOrgSkills": false` in `config.json`, it stays off: CabriCode moves it to this setting and removes the line.
 - A skill of yours with the same name stays, and your agent uses yours.
 - A skill goes away within 5 minutes after an admin disables or deletes it, and after you unlink the machine.
 - Prompts and agent profiles stay files in `~/.cabricode/userdata/org-skills/`. No agent loads them by itself.

@@ -20,6 +20,7 @@ import {
   type AccessSettingsEnvironment,
   createAccessSettingsAtom,
   createAccessSettingWriter,
+  organizationSkills,
   tunnelOffQuestion,
   tunnelUse,
 } from "./accessSettings.ts";
@@ -219,6 +220,58 @@ describe("createAccessSettingWriter", () => {
         expect(entry && accessSettingTarget("webhooks", entry)?.on).toBe(false);
       }),
   );
+});
+
+describe("the organization's skills", () => {
+  const settings = (
+    link: Partial<EnvironmentCloudLinkStateResult>,
+    canWrite = true,
+  ): AccessSettingsEnvironment => ({
+    environment: { ...environment("mini"), canWrite },
+    config: { settings: { loadOrganizationSkills: true } } as AccessSettingsEnvironment["config"],
+    link: {
+      linked: true,
+      cloudUserId: "account",
+      relayUrl: null,
+      relayIssuer: null,
+      managedTunnelActive: false,
+      publishAgentActivity: true,
+      ...link,
+    },
+    linkPending: false,
+    linkFailure: null,
+    relayProviderKind: undefined,
+    connection: { throughTunnel: false, needsTunnel: false },
+  });
+
+  it("can be turned off where there are some, by who may change settings", () => {
+    const orgSkills = { skills: [] };
+    expect(accessSettingTarget("orgSkills", settings({ orgSkills }))).toMatchObject({
+      on: true,
+      blocked: { on: null, off: null },
+    });
+    expect(
+      accessSettingTarget("orgSkills", settings({ orgSkills }, false))?.blocked.off,
+    ).not.toBeNull();
+    // An unlinked machine or an older server reports none.
+    expect(accessSettingTarget("orgSkills", settings({}))).toBeNull();
+  });
+
+  it("says which agents load each skill, and where one of your own stays", () => {
+    const skills = [
+      { slug: "deploy", loadedBy: ["claude", "codex"], keptOwnIn: [] },
+      { slug: "review", loadedBy: [], keptOwnIn: ["claude"] },
+    ];
+    expect(organizationSkills([settings({ orgSkills: { skills } })], mSource)).toEqual([
+      {
+        environmentId: "mini",
+        label: "mini",
+        message:
+          "deploy: loaded by claude, codex\nreview: not loaded; your own skill of this name is used in claude",
+      },
+    ]);
+    expect(organizationSkills([settings({ orgSkills: { skills: [] } })], mSource)).toEqual([]);
+  });
 });
 
 describe("the managed tunnel", () => {

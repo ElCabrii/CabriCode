@@ -36,6 +36,9 @@ Paste the backend pairing URL into **Add environment → Address**.
   or the repo's `.env`, are built into the bundle. Without the first the app has no sign-in. Better
   Auth's `bearer` plugin is spoken over plain fetch ([cabricodeAuth.ts](src/cloud/cabricodeAuth.ts)),
   so there is no native auth module.
+- `https://` thread links open in the browser and never in this app, whatever `T3CODE_HOSTED_APP_URL` is.
+  `AndroidManifest.xml` and `ReactNitro.entitlements` name no host, and iOS would need the Associated
+  Domains capability on the app ID. `cabricode://` links work. `apps/mobile` can open `https://` links.
 
 ## Runtime traps
 

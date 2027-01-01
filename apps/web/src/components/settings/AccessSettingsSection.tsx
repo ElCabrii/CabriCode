@@ -13,6 +13,7 @@ import {
   createAccessSettingsAtom,
   createAccessSettingWriter,
   isAccessSettingSaving,
+  organizationSkills,
   tunnelOffQuestion,
   tunnelProblems,
 } from "@t3tools/client-runtime/access-settings";
@@ -97,6 +98,7 @@ const SEARCH_IDS = {
   preview: "preview-tunnel",
   activity: "publish-agent-activity",
   webhooks: "hold-webhooks-while-offline",
+  orgSkills: "organization-skills",
 } as const satisfies Record<AccessSettingId, string>;
 
 /** Switches that write to every environment at once, and what this client may do on each. */
@@ -116,6 +118,7 @@ export function AccessSettingsSection() {
     preview: gt`Lets other devices open an environment's local servers. Off: browser tabs stream from it instead.`,
     activity: gt`Sends activity to mobile notifications and Live Activities. Works without CabriCode Cloud.`,
     webhooks: gt`Keeps webhook requests for up to 24 hours while an environment is offline, then delivers them.`,
+    orgSkills: gt`Skills that your organization's admins publish load into the agents on linked environments. A skill of your own with the same name stays.`,
   };
   return (
     <>
@@ -129,7 +132,7 @@ export function AccessSettingsSection() {
             const { title } = setting(SEARCH_IDS[id]);
             const presence = accessSettingPresence(id, settings);
             if (presence === "hidden") return null;
-            if (id !== "approval" && id !== "preview" && !signedIn) {
+            if (id !== "approval" && id !== "preview" && id !== "orgSkills" && !signedIn) {
               return id === "tunnel" ? (
                 <SettingsRow
                   key={id}
@@ -149,6 +152,14 @@ export function AccessSettingsSection() {
               />
             );
           })}
+          {organizationSkills(settings, m).map(({ environmentId, label, message }) => (
+            <SettingsRow
+              key={`skills:${environmentId}`}
+              title={gt`Skills of your organization`}
+              description={label}
+              status={<span className="block whitespace-pre-line">{message}</span>}
+            />
+          ))}
           {tunnelProblems(settings, m).map(({ environmentId, label, message, helpUrl }) => (
             <SettingsRow
               key={environmentId}

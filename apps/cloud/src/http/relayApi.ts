@@ -61,6 +61,7 @@ import * as EnvironmentLinker from "../environments/EnvironmentLinker.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HostRequests from "../environments/HostRequests.ts";
 import { managedEndpoint } from "../environments/TunnelAllocations.ts";
+import * as HeldWebhooks from "../tunnel/HeldWebhooks.ts";
 
 // Errors
 
@@ -777,6 +778,7 @@ const layerServer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const config = yield* CloudConfig.CloudConfig;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
+    const heldWebhooks = yield* HeldWebhooks.HeldWebhooks;
     const mint = yield* CloudMintSigner.CloudMintSigner;
     const signature = yield* Signature.Signature;
 
@@ -865,14 +867,22 @@ const layerServer = HttpApiBuilder.group(
             return { endpoint: managedEndpoint(config, link.endpointKey), endpointRuntime };
           }, mapCommonErrors("not_authorized")),
         )
-        // Nothing receives agent activity or holds webhooks here; hosts keep working without.
+        // Nothing receives agent activity here; hosts keep working without.
         .handle("publishAgentActivity", ({ params }) =>
           accept(params.environmentId, { ok: true, deliveries: [] }),
         )
-        .handle("updateLinkPreferences", ({ params, payload }) =>
-          payload.holdWebhooksWhileOffline
-            ? internalError("internal_error")
-            : accept(params.environmentId, payload),
+        .handle(
+          "updateLinkPreferences",
+          Effect.fn("RelayApi.updateLinkPreferences")(function* ({ params, payload }) {
+            const { environmentPublicKey } = yield* requireOwnEnvironment(params.environmentId);
+            yield* heldWebhooks.setHolding({
+              environmentId: params.environmentId,
+              publicKey: environmentPublicKey,
+              enabled: payload.holdWebhooksWhileOffline,
+              headers: yield* requestHeaders,
+            });
+            return payload;
+          }, mapCommonErrors("not_authorized")),
         )
         .handle("updateLiveActivityPreference", ({ params }) =>
           accept(params.environmentId, { ok: true }),
@@ -886,7 +896,15 @@ const layerServer = HttpApiBuilder.group(
             return { manifests: yield* mint.manifests(payload.generation) };
           }, mapCommonErrors("not_authorized")),
         )
-        .handle("wakeHeldHooks", ({ params }) => accept(params.environmentId, { pending: false }))
+        // They go out by themselves within seconds of the tunnel, so this only tells the machine.
+        .handle(
+          "wakeHeldHooks",
+          Effect.fn("RelayApi.wakeHeldHooks")(function* ({ params: { environmentId } }) {
+            const { environmentPublicKey } = yield* requireOwnEnvironment(environmentId);
+            const machine = { environmentId, publicKey: environmentPublicKey };
+            return { pending: yield* heldWebhooks.isPending(machine) };
+          }, mapCommonErrors("not_authorized")),
+        )
     );
   }),
 );

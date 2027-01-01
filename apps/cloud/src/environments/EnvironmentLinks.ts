@@ -78,6 +78,7 @@ const selectLinks = (db: CloudDb.CloudDatabase, match: SQL) =>
         providerKind: environmentLinks.providerKind,
       },
       createdAt: environmentLinks.createdAt,
+      holdWebhooksWhileOffline: environmentLinks.holdWebhooksWhileOffline,
       allocation: {
         tunnelId: tunnelAllocations.tunnelId,
         generation: tunnelAllocations.generation,
@@ -433,6 +434,7 @@ export const layer = Layer.effect(
               .returning({
                 ...EnvironmentSessions.sessionHostColumns,
                 managedTunnelsEnabled: environmentLinks.managedTunnelsEnabled,
+                holdWebhooksWhileOffline: environmentLinks.holdWebhooksWhileOffline,
               });
             for (const other of moved) {
               await releaseTunnel(tx, other.endpointKey);
@@ -498,6 +500,10 @@ export const layer = Layer.effect(
               endpointKey,
               ...endpoint,
               managedTunnelsEnabled: input.origin !== null,
+              // The machine keeps its setting when it changes accounts.
+              holdWebhooksWhileOffline: [existing, ...moved].some(
+                (link) => link?.holdWebhooksWhileOffline,
+              ),
               updatedAt: sql`now()`,
             };
             const [link] = existing

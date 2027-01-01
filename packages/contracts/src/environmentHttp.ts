@@ -102,6 +102,7 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
+import { CabriCodeEnvironmentOrgSkills } from "./cabricodeEnvironment.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
@@ -518,6 +519,8 @@ export const EnvironmentCloudLinkStateResult = Schema.Struct({
   tunnelHostname: Schema.optional(Schema.String),
   /** Whether this is the desktop app's own session, which may link from where it is. */
   linkableHere: Schema.optional(Schema.Boolean),
+  /** CabriCode: the organization's skills on a linked environment. */
+  orgSkills: Schema.optional(CabriCodeEnvironmentOrgSkills),
 });
 export type EnvironmentCloudLinkStateResult = typeof EnvironmentCloudLinkStateResult.Type;
 

@@ -237,6 +237,8 @@ import * as CabriCodeGuestPolicy from "./cloud/CabriCodeGuestPolicy.ts";
 import * as CabriCodeDispatchClient from "./cloud/CabriCodeDispatchClient.ts";
 import * as CabriCodePosture from "./cloud/CabriCodePosture.ts";
 import * as CabriCodeHarnessSync from "./cloud/CabriCodeHarnessSync.ts";
+import { cabriCodeHookBaseUrl } from "./cloud/cabricodeHookAddress.ts";
+import * as CabriCodeOrgSkillLinks from "./cloud/CabriCodeOrgSkillLinks.ts";
 import * as CabriCodeSkillSync from "./cloud/CabriCodeSkillSync.ts";
 import * as CabriCodeUsageReporter from "./cloud/CabriCodeUsageReporter.ts";
 import * as CabriCodeTunnelClient from "./cloud/CabriCodeTunnelClient.ts";
@@ -715,12 +717,18 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
       if (Option.isNone(relayUrl) || Option.isNone(tunnelConfig)) {
         return { relayHookBaseUrl: null };
       }
-      const config = decodeRuntimeConfig(new TextDecoder().decode(tunnelConfig.value));
+      const config = Option.getOrUndefined(
+        decodeRuntimeConfig(new TextDecoder().decode(tunnelConfig.value)),
+      );
+      const origin = {
+        relayUrl: new TextDecoder().decode(relayUrl.value),
+        tunnelName: config?.tunnelName,
+      };
       return {
-        relayHookBaseUrl: relayHookBaseUrl({
-          relayUrl: new TextDecoder().decode(relayUrl.value),
-          tunnelName: Option.isSome(config) ? config.value.tunnelName : undefined,
-        }),
+        relayHookBaseUrl:
+          config?.providerKind === "cabricode_tunnel"
+            ? cabriCodeHookBaseUrl(origin)
+            : relayHookBaseUrl(origin),
       };
     });
   }),
@@ -947,7 +955,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretCheck.layer),
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, CabriCodeOrgSkillLinks.layer),
+  ),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),

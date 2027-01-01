@@ -48,7 +48,7 @@ describe("CabriCodeHarnessSync", () => {
   );
 
   it.effect(
-    "symlinks AGENTS.md & skills (local + org) and surgically merges MCPs across Claude, Codex, Antigravity, and OpenCode",
+    "symlinks AGENTS.md & skills and surgically merges MCPs across Claude, Codex, Antigravity, and OpenCode",
     () =>
       Effect.gen(function* () {
         const { homeDir, baseDir, stateDir, env } = yield* makeSandbox;
@@ -86,7 +86,7 @@ describe("CabriCodeHarnessSync", () => {
           JSON.stringify({ theme: "dark" }, null, 2),
         );
 
-        // Initialize canonical sources + local skill + org skill.
+        // Initialize canonical sources + local skill.
         const { harnessDir } = yield* service.init({ baseDir });
         NodeFS.writeFileSync(NodePath.join(harnessDir, "AGENTS.md"), "# Unified rules\n");
         NodeFS.mkdirSync(NodePath.join(harnessDir, "skills", "my-local-skill"), {
@@ -95,14 +95,6 @@ describe("CabriCodeHarnessSync", () => {
         NodeFS.writeFileSync(
           NodePath.join(harnessDir, "skills", "my-local-skill", "SKILL.md"),
           "# Local skill\n",
-        );
-
-        NodeFS.mkdirSync(NodePath.join(stateDir, "org-skills", "acme", "org-review"), {
-          recursive: true,
-        });
-        NodeFS.writeFileSync(
-          NodePath.join(stateDir, "org-skills", "acme", "org-review", "SKILL.md"),
-          "# Org skill\n",
         );
 
         NodeFS.writeFileSync(
@@ -150,16 +142,10 @@ describe("CabriCodeHarnessSync", () => {
           NodeFS.readlinkSync(NodePath.join(homeDir, ".config", "opencode", "AGENTS.md")),
         ).toBe(NodePath.join(harnessDir, "AGENTS.md"));
 
-        // Verify skill symlinks (both local and org-synced).
+        // Verify skill symlinks.
         expect(
           NodeFS.readlinkSync(NodePath.join(homeDir, ".claude", "skills", "my-local-skill")),
         ).toBe(NodePath.join(harnessDir, "skills", "my-local-skill"));
-        expect(NodeFS.readlinkSync(NodePath.join(homeDir, ".claude", "skills", "org-review"))).toBe(
-          NodePath.join(stateDir, "org-skills", "acme", "org-review"),
-        );
-        expect(
-          NodeFS.readlinkSync(NodePath.join(homeDir, ".gemini", "config", "skills", "org-review")),
-        ).toBe(NodePath.join(stateDir, "org-skills", "acme", "org-review"));
 
         // Verify Claude JSON merge preserved oauthAccount and manual MCP.
         const claudeJson = JSON.parse(
@@ -400,6 +386,162 @@ describe("CabriCodeHarnessSync", () => {
         expect(NodeFS.lstatSync(NodePath.join(externalSkills, "shared-skill")).isDirectory()).toBe(
           true,
         );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  /** A machine with Codex and OpenCode, whose shared list is `servers`. */
+  const withServers = Effect.fnUntraced(function* (native: { codex: string; opencode: string }) {
+    const { homeDir, baseDir, stateDir, env } = yield* makeSandbox;
+    const service = yield* CabriCodeHarnessSync.CabriCodeHarnessSync;
+    const codex = NodePath.join(homeDir, ".codex", "config.toml");
+    const opencode = NodePath.join(homeDir, ".config", "opencode", "opencode.json");
+    for (const [file, text] of [
+      [codex, native.codex],
+      [opencode, native.opencode],
+    ] as const) {
+      NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+      NodeFS.writeFileSync(file, text);
+    }
+    const { harnessDir } = yield* service.init({ baseDir });
+    return {
+      codex,
+      opencode,
+      harnessDir,
+      homeDir,
+      read: (file: string) => NodeFS.readFileSync(file, "utf8"),
+      share: (text: string) => NodeFS.writeFileSync(NodePath.join(harnessDir, "mcp.json"), text),
+      sync: (options: { readonly force?: boolean } = {}) =>
+        service.sync({ baseDir, stateDir, homeDir, env, ...options }),
+      status: service.status({ baseDir, stateDir, homeDir, env }),
+    };
+  });
+  const SHARED = JSON.stringify({ mcpServers: { docs: { command: "docs" } } });
+  const CODEX = '# mine\nmodel = "gpt-5"\n';
+  const OPENCODE =
+    '{\n  // mine\n  "theme": "dark",\n  "mcp": {\n    /* local */ "own": { "type": "local", "command": ["own"] },\n  },\n}\n';
+
+  it.effect("keeps every managed server while the shared list cannot be read", () =>
+    Effect.gen(function* () {
+      const machine = yield* withServers({ codex: CODEX, opencode: OPENCODE });
+      machine.share(SHARED);
+      yield* machine.sync();
+      const before = [machine.read(machine.codex), machine.read(machine.opencode)];
+      expect(before.every((text) => text.includes("docs"))).toBe(true);
+      for (const broken of ['{ "mcpServers": { "docs": ', ""]) {
+        machine.share(broken);
+        const { warnings, updated } = yield* machine.sync();
+        expect(updated).toEqual([]);
+        expect(warnings).toEqual([expect.stringContaining("MCP servers were left as they are")]);
+        expect([machine.read(machine.codex), machine.read(machine.opencode)]).toEqual(before);
+        expect((yield* machine.status).warnings).toEqual(warnings);
+      }
+      // Still known as its own, so an emptied list removes it.
+      machine.share(JSON.stringify({ mcpServers: {} }));
+      expect((yield* machine.sync()).updated).toEqual([machine.codex, machine.opencode].toSorted());
+      expect(machine.read(machine.codex)).not.toContain("docs");
+      expect((yield* machine.status).warnings).toEqual([]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("never replaces or deletes a server that someone else added", () =>
+    Effect.gen(function* () {
+      const own = '[mcp_servers.docs]\ncommand = "my-docs"\n';
+      const machine = yield* withServers({ codex: own, opencode: OPENCODE });
+      machine.share(SHARED);
+      for (const force of [false, true]) {
+        const { warnings } = yield* machine.sync({ force });
+        expect(warnings).toEqual([expect.stringContaining('Your own MCP server "docs"')]);
+        expect(machine.read(machine.codex)).toBe(own);
+      }
+      machine.share(JSON.stringify({ mcpServers: {} }));
+      yield* machine.sync();
+      expect(machine.read(machine.codex)).toBe(own);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "backs a file up once, keeps JSON comments, and writes only when a server changes",
+    () =>
+      Effect.gen(function* () {
+        const machine = yield* withServers({ codex: CODEX, opencode: OPENCODE });
+        NodeFS.chmodSync(machine.codex, 0o600);
+        machine.share(JSON.stringify({ mcpServers: {} }));
+        expect((yield* machine.sync()).updated).toEqual([]);
+
+        machine.share(
+          JSON.stringify({
+            mcpServers: { docs: { command: "docs", env: { A: "b" }, disabled: true } },
+          }),
+        );
+        yield* machine.sync();
+        expect(machine.read(machine.opencode)).toContain("  // mine\n");
+        expect(machine.read(machine.opencode)).toContain('/* local */ "own"');
+        expect(machine.read(`${machine.codex}.cabricode-backup`)).toBe(CODEX);
+        expect(NodeFS.statSync(`${machine.codex}.cabricode-backup`).mode & 0o777).toBe(0o600);
+        expect(machine.read(`${machine.opencode}.cabricode-backup`)).toBe(OPENCODE);
+        expect((yield* machine.sync()).updated).toEqual([]);
+
+        machine.share(SHARED);
+        yield* machine.sync();
+        expect(machine.read(`${machine.codex}.cabricode-backup`)).toBe(CODEX);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("leaves a native file with a syntax error alone", () =>
+    Effect.gen(function* () {
+      const broken = '{ "theme": "dark", "mcp": { "own": ';
+      const machine = yield* withServers({ codex: "model = ", opencode: broken });
+      machine.share(SHARED);
+      const { updated, warnings } = yield* machine.sync();
+      expect(updated).toEqual([]);
+      expect(warnings).toHaveLength(2);
+      expect(machine.read(machine.opencode)).toBe(broken);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("replaces someone's own symlink only with --force, and keeps it as the backup", () =>
+    Effect.gen(function* () {
+      const machine = yield* withServers({ codex: CODEX, opencode: OPENCODE });
+      const dotfiles = NodePath.join(machine.homeDir, "dotfiles.md");
+      NodeFS.writeFileSync(dotfiles, "mine");
+      const link = NodePath.join(machine.homeDir, ".codex", "AGENTS.md");
+      NodeFS.symlinkSync(dotfiles, link);
+      const { warnings } = yield* machine.sync();
+      expect(warnings).toEqual([expect.stringContaining(`Existing link at ${link}`)]);
+      expect(NodeFS.readlinkSync(link)).toBe(dotfiles);
+      yield* machine.sync({ force: true });
+      expect(NodeFS.readlinkSync(link)).toBe(NodePath.join(machine.harnessDir, "AGENTS.md"));
+      expect(NodeFS.readlinkSync(`${link}.cabricode-backup`)).toBe(dotfiles);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("finishes the other agents when one cannot be written, and keeps track of both", () =>
+    Effect.gen(function* () {
+      const machine = yield* withServers({ codex: CODEX, opencode: OPENCODE });
+      const state = () => JSON.parse(machine.read(NodePath.join(machine.harnessDir, "state.json")));
+      machine.share(SHARED);
+      yield* machine.sync();
+      const before = state();
+      NodeFS.rmSync(machine.codex);
+      NodeFS.mkdirSync(machine.codex);
+      machine.share(JSON.stringify({ mcpServers: { docs: { command: "moved" } } }));
+      const { warnings, updated } = yield* machine.sync();
+      expect(warnings).toEqual([expect.stringContaining("Could not finish Codex")]);
+      expect(updated).toEqual([machine.opencode]);
+      expect(state()).toEqual({ ...before, warnings });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "touches nothing while config.json, which may name agents to leave alone, is broken",
+    () =>
+      Effect.gen(function* () {
+        const machine = yield* withServers({ codex: CODEX, opencode: OPENCODE });
+        machine.share(SHARED);
+        NodeFS.writeFileSync(NodePath.join(machine.harnessDir, "config.json"), "{");
+        const report = yield* machine.sync();
+        expect(report).toMatchObject({ linked: [], updated: [], harnesses: [] });
+        expect(report.warnings).toEqual([expect.stringContaining("Nothing was synced")]);
       }).pipe(Effect.provide(testLayer)),
   );
 });

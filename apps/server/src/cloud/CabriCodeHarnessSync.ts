@@ -1,18 +1,20 @@
 /**
  * Syncs `<baseDir>/harness` (`AGENTS.md`, `skills/`, `mcp.json`) natively across installed harnesses.
- * `state.json` records owned links and MCP keys so removals prune cleanly without clobbering user config.
+ * `state.json` records the links and MCP servers made here. Nothing else is replaced or removed.
+ * The org's skills are linked by CabriCodeOrgSkillLinks.ts, with or without that folder.
  */
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { parse as parseJsonc } from "jsonc-parser";
+import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 
 import * as ServerConfig from "../config.ts";
@@ -31,8 +33,9 @@ export const HARNESS_IDS = [
 export const HarnessId = Schema.Literals(HARNESS_IDS);
 export type HarnessId = typeof HarnessId.Type;
 
-const SAFE_SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+export const SAFE_SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const SYNC_INTERVAL = Duration.seconds(60);
+const BACKUP_SUFFIX = ".cabricode-backup";
 const GIT_EXCLUDE_START = "# cabricode-harness-start";
 const GIT_EXCLUDE_END = "# cabricode-harness-end";
 
@@ -65,7 +68,6 @@ const HarnessConfigSchema = Schema.fromJsonString(
     enabled: Schema.optional(Schema.Boolean),
     harnesses: Schema.optional(Schema.Array(HarnessId)),
     replaceExisting: Schema.optional(Schema.Boolean),
-    syncOrgSkills: Schema.optional(Schema.Boolean),
   }),
 );
 const decodeHarnessConfig = Schema.decodeUnknownOption(HarnessConfigSchema);
@@ -76,6 +78,8 @@ const HarnessStateSchema = Schema.fromJsonString(
     instructionLinks: Schema.Array(Schema.String),
     skillLinks: Schema.Array(Schema.String),
     mcpServers: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+    /** Of the last run, for `status`. */
+    warnings: Schema.optional(Schema.Array(Schema.String)),
   }),
 );
 const decodeHarnessState = Schema.decodeUnknownOption(HarnessStateSchema);
@@ -170,9 +174,10 @@ export interface HarnessStatusReport {
   readonly hasAgentsMd: boolean;
   readonly hasMcpJson: boolean;
   readonly localSkillCount: number;
-  readonly orgSkillCount: number;
   readonly canonicalMcpCount: number;
   readonly harnesses: ReadonlyArray<HarnessTargetStatus>;
+  /** What the last sync, by hand or in the background, could not do. */
+  readonly warnings: ReadonlyArray<string>;
 }
 
 type McpConfigFormat = "mcpServersJson" | "antigravityJson" | "codexToml" | "opencodeJson";
@@ -185,6 +190,7 @@ interface McpTargetFile {
 
 interface HarnessTarget {
   readonly id: HarnessId;
+  readonly name: string;
   readonly detectDir: string;
   readonly instructionLinks: ReadonlyArray<string>;
   readonly skillsDir: string | null;
@@ -201,7 +207,7 @@ const nonEmptyEnv = (env: Readonly<Record<string, string | undefined>>, key: str
   return value && value.length > 0 ? value : undefined;
 };
 
-const resolveHarnessTargets = (
+export const resolveHarnessTargets = (
   path: Path.Path,
   home: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -222,6 +228,7 @@ const resolveHarnessTargets = (
   return [
     {
       id: "claude",
+      name: "Claude Code",
       detectDir: claudeDir,
       instructionLinks: [path.join(claudeDir, "CLAUDE.md")],
       skillsDir: path.join(claudeDir, "skills"),
@@ -229,6 +236,7 @@ const resolveHarnessTargets = (
     },
     {
       id: "codex",
+      name: "Codex",
       detectDir: codexHome,
       instructionLinks: [path.join(codexHome, "AGENTS.md")],
       skillsDir: path.join(codexHome, "skills"),
@@ -236,6 +244,7 @@ const resolveHarnessTargets = (
     },
     {
       id: "antigravity",
+      name: "Antigravity",
       detectDir: geminiDir,
       instructionLinks: [
         path.join(geminiDir, "AGENTS.md"),
@@ -254,6 +263,7 @@ const resolveHarnessTargets = (
     },
     {
       id: "opencode",
+      name: "OpenCode",
       detectDir: opencodeDir,
       instructionLinks: [path.join(opencodeDir, "AGENTS.md")],
       skillsDir: path.join(opencodeDir, "skills"),
@@ -261,6 +271,7 @@ const resolveHarnessTargets = (
     },
     {
       id: "cursor",
+      name: "Cursor",
       detectDir: cursorDir,
       instructionLinks: [],
       skillsDir: path.join(cursorDir, "skills"),
@@ -268,6 +279,7 @@ const resolveHarnessTargets = (
     },
     {
       id: "copilot",
+      name: "GitHub Copilot",
       detectDir: copilotHome,
       instructionLinks: [path.join(copilotHome, "copilot-instructions.md")],
       skillsDir: path.join(copilotHome, "skills"),
@@ -275,6 +287,7 @@ const resolveHarnessTargets = (
     },
     {
       id: "kiro",
+      name: "Kiro",
       detectDir: kiroDir,
       instructionLinks: [],
       skillsDir: path.join(kiroDir, "skills"),
@@ -282,6 +295,7 @@ const resolveHarnessTargets = (
     },
     {
       id: "fx",
+      name: "fx",
       detectDir: fxHome,
       instructionLinks: [],
       skillsDir: null,
@@ -356,110 +370,129 @@ const toOpenCodeEntry = (server: CanonicalMcpServer) => {
   return undefined;
 };
 
-const mergeJsonMcpFile = (input: {
-  readonly existingText: string | null;
-  readonly format: "mcpServersJson" | "antigravityJson" | "opencodeJson";
-  readonly servers: Readonly<Record<string, CanonicalMcpServer>>;
+type McpMerge =
+  | {
+      readonly ok: true;
+      /** The text it had when no server changed, so that nothing is reformatted for nothing. */
+      readonly nextText: string;
+      readonly managed: ReadonlyArray<string>;
+      /** Servers with a shared name that someone else put there, and that differ. */
+      readonly kept: ReadonlyArray<string>;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/** What to set, or remove where undefined. A server that was not put there from here stays. */
+const planServers = (input: {
+  readonly existing: Readonly<Record<string, unknown>>;
+  readonly desired: Readonly<Record<string, object>>;
   readonly previouslyManaged: ReadonlyArray<string>;
-}):
-  | { readonly ok: true; readonly nextText: string; readonly managed: ReadonlyArray<string> }
-  | { readonly ok: false; readonly reason: string } => {
-  const trimmed = input.existingText?.trim() ?? "";
-  let root: Record<string, unknown>;
-  if (trimmed.length === 0) {
-    root = {};
-  } else {
-    const parsed: unknown = parseJsonc(trimmed);
-    if (!isRecord(parsed)) {
-      return { ok: false, reason: "File is not a JSON object." };
-    }
-    root = { ...parsed };
-  }
-
-  const containerKey = input.format === "opencodeJson" ? "mcp" : "mcpServers";
-  const existingContainer = root[containerKey];
-  if (existingContainer !== undefined && !isRecord(existingContainer)) {
-    return { ok: false, reason: `Expected "${containerKey}" to be a JSON object.` };
-  }
-
-  const nextContainer: Record<string, unknown> = isRecord(existingContainer)
-    ? { ...existingContainer }
-    : {};
-  const desiredNames = new Set(Object.keys(input.servers));
-  for (const prev of input.previouslyManaged) {
-    if (!desiredNames.has(prev)) {
-      delete nextContainer[prev];
-    }
-  }
-
+}) => {
+  const { existing, desired, previouslyManaged } = input;
+  const changes: Array<readonly [name: string, entry: object | undefined]> = [];
   const managed: Array<string> = [];
-  for (const [name, server] of Object.entries(input.servers)) {
-    const entry =
-      input.format === "opencodeJson"
-        ? toOpenCodeEntry(server)
-        : toJsonMcpEntry(server, input.format === "antigravityJson" ? "serverUrl" : "url");
-    if (entry === undefined) continue;
-    nextContainer[name] = entry;
-    managed.push(name);
+  const kept: Array<string> = [];
+  for (const name of previouslyManaged) {
+    if (!Object.hasOwn(desired, name) && Object.hasOwn(existing, name)) {
+      changes.push([name, undefined]);
+    }
   }
-
-  root[containerKey] = nextContainer;
-  return { ok: true, nextText: toJson(root), managed: managed.toSorted() };
+  for (const [name, entry] of Object.entries(desired)) {
+    // Through JSON, because the parsers return objects of their own kinds.
+    const same =
+      Object.hasOwn(existing, name) &&
+      Equal.equals(JSON.parse(JSON.stringify(existing[name])), JSON.parse(JSON.stringify(entry)));
+    if (Object.hasOwn(existing, name) && !previouslyManaged.includes(name)) {
+      if (!same) kept.push(name);
+      continue;
+    }
+    managed.push(name);
+    if (!same) changes.push([name, entry]);
+  }
+  return { changes, managed: managed.toSorted(), kept };
 };
 
-const mergeCodexTomlFile = (input: {
+const renderServers = (
+  servers: Readonly<Record<string, CanonicalMcpServer>>,
+  render: (server: CanonicalMcpServer) => object | undefined,
+): Readonly<Record<string, object>> =>
+  Object.fromEntries(
+    Object.entries(servers).flatMap(([name, server]) => {
+      const entry = render(server);
+      return entry === undefined ? [] : [[name, entry]];
+    }),
+  );
+
+interface McpMergeInput {
   readonly existingText: string | null;
   readonly servers: Readonly<Record<string, CanonicalMcpServer>>;
   readonly previouslyManaged: ReadonlyArray<string>;
-}):
-  | { readonly ok: true; readonly nextText: string; readonly managed: ReadonlyArray<string> }
-  | { readonly ok: false; readonly reason: string } => {
-  const trimmed = input.existingText?.trim() ?? "";
-  let root: Record<string, unknown>;
-  if (trimmed.length === 0) {
-    root = {};
-  } else {
-    try {
-      const parsed: unknown = parseToml(trimmed);
-      if (!isRecord(parsed)) {
-        return { ok: false, reason: "File is not a TOML table." };
-      }
-      root = { ...parsed };
-    } catch {
-      return { ok: false, reason: "Could not parse existing TOML." };
-    }
-  }
+}
 
-  const existingServers = root.mcp_servers;
-  if (existingServers !== undefined && !isRecord(existingServers)) {
+const mergeJsonMcpFile = (
+  input: McpMergeInput & { readonly format: "mcpServersJson" | "antigravityJson" | "opencodeJson" },
+): McpMerge => {
+  const existingText = input.existingText ?? "";
+  let text = existingText.trim().length === 0 ? "{}\n" : existingText;
+  const errors: Array<ParseError> = [];
+  const root: unknown = parseJsonc(text, errors, { allowTrailingComma: true });
+  // It recovers from a syntax error by leaving things out, which must not be written back.
+  if (errors.length > 0) return { ok: false, reason: "Could not parse existing JSON." };
+  if (!isRecord(root)) return { ok: false, reason: "File is not a JSON object." };
+
+  const containerKey = input.format === "opencodeJson" ? "mcp" : "mcpServers";
+  const container = root[containerKey] ?? {};
+  if (!isRecord(container)) {
+    return { ok: false, reason: `Expected "${containerKey}" to be a JSON object.` };
+  }
+  const { changes, managed, kept } = planServers({
+    existing: container,
+    desired: renderServers(input.servers, (server) =>
+      input.format === "opencodeJson"
+        ? toOpenCodeEntry(server)
+        : toJsonMcpEntry(server, input.format === "antigravityJson" ? "serverUrl" : "url"),
+    ),
+    previouslyManaged: input.previouslyManaged,
+  });
+  // Edits the text in place, which keeps comments and the order of everything else.
+  for (const [name, entry] of changes) {
+    text = applyEdits(
+      text,
+      modify(text, [containerKey, name], entry, {
+        formattingOptions: { insertSpaces: !/^\t/mu.test(text), tabSize: 2, eol: "\n" },
+      }),
+    );
+  }
+  return { ok: true, nextText: changes.length === 0 ? existingText : text, managed, kept };
+};
+
+const mergeCodexTomlFile = (input: McpMergeInput): McpMerge => {
+  const existingText = input.existingText ?? "";
+  let root: Record<string, unknown>;
+  try {
+    root = { ...parseToml(existingText) };
+  } catch {
+    return { ok: false, reason: "Could not parse existing TOML." };
+  }
+  const existing = root.mcp_servers ?? {};
+  if (!isRecord(existing)) {
     return { ok: false, reason: 'Expected "mcp_servers" to be a TOML table.' };
   }
-
-  const nextServers: Record<string, unknown> = isRecord(existingServers)
-    ? { ...existingServers }
-    : {};
-  const desiredNames = new Set(Object.keys(input.servers));
-  for (const prev of input.previouslyManaged) {
-    if (!desiredNames.has(prev)) {
-      delete nextServers[prev];
-    }
+  const { changes, managed, kept } = planServers({
+    existing,
+    desired: renderServers(input.servers, toCodexTomlEntry),
+    previouslyManaged: input.previouslyManaged,
+  });
+  if (changes.length === 0) return { ok: true, nextText: existingText, managed, kept };
+  const servers: Record<string, unknown> = { ...existing };
+  for (const [name, entry] of changes) {
+    if (entry === undefined) delete servers[name];
+    else servers[name] = entry;
   }
-
-  const managed: Array<string> = [];
-  for (const [name, server] of Object.entries(input.servers)) {
-    const entry = toCodexTomlEntry(server);
-    if (entry === undefined) continue;
-    nextServers[name] = entry;
-    managed.push(name);
-  }
-
-  if (Object.keys(nextServers).length > 0) {
-    root.mcp_servers = nextServers;
-  } else {
-    delete root.mcp_servers;
-  }
-
-  return { ok: true, nextText: `${stringifyToml(root).trimEnd()}\n`, managed: managed.toSorted() };
+  if (Object.keys(servers).length > 0) root.mcp_servers = servers;
+  else delete root.mcp_servers;
+  // shortcut: smol-toml drops comments, which stay in the backup; edit in place once a TOML
+  // library that keeps them is a dependency.
+  return { ok: true, nextText: `${stringifyToml(root).trimEnd()}\n`, managed, kept };
 };
 
 export class CabriCodeHarnessSync extends Context.Service<
@@ -531,36 +564,19 @@ const make = Effect.gen(function* () {
     return yield* fs.readLink(linkPath).pipe(Effect.orElseSucceed(() => null));
   });
 
+  const isInside = (linkPath: string, target: string, roots: ReadonlyArray<string>) => {
+    const resolved = path.resolve(path.dirname(linkPath), target);
+    return roots.some((root) => {
+      const resolvedRoot = path.resolve(root);
+      return resolved === resolvedRoot || resolved.startsWith(`${resolvedRoot}${path.sep}`);
+    });
+  };
+
   const collectSkillDirs = Effect.fnUntraced(function* (
     harnessDir: string,
-    stateDir: string | undefined,
-    syncOrgSkills: boolean,
+    orgSkillsRoot: string | null,
   ) {
     const skills = new Map<string, string>();
-    let orgCount = 0;
-    let localCount = 0;
-
-    if (syncOrgSkills && stateDir !== undefined) {
-      const orgRoot = path.join(stateDir, "org-skills");
-      if ((yield* lstatType(orgRoot)) === "Directory") {
-        const orgDirs = yield* fs.readDirectory(orgRoot).pipe(Effect.orElseSucceed(() => []));
-        for (const orgSlug of orgDirs.toSorted()) {
-          if (!SAFE_SLUG.test(orgSlug)) continue;
-          const orgPath = path.join(orgRoot, orgSlug);
-          if ((yield* lstatType(orgPath)) !== "Directory") continue;
-          const entries = yield* fs.readDirectory(orgPath).pipe(Effect.orElseSucceed(() => []));
-          for (const slug of entries.toSorted()) {
-            if (!SAFE_SLUG.test(slug)) continue;
-            const skillPath = path.join(orgPath, slug);
-            if ((yield* lstatType(skillPath)) !== "Directory") continue;
-            if ((yield* lstatType(path.join(skillPath, "SKILL.md"))) !== "File") continue;
-            skills.set(slug, skillPath);
-            orgCount += 1;
-          }
-        }
-      }
-    }
-
     const localRoot = path.join(harnessDir, "skills");
     if ((yield* statType(localRoot)) === "Directory") {
       const entries = yield* fs.readDirectory(localRoot).pipe(Effect.orElseSucceed(() => []));
@@ -569,70 +585,66 @@ const make = Effect.gen(function* () {
         const skillPath = path.join(localRoot, slug);
         const type = yield* lstatType(skillPath);
         if (type !== "Directory" && type !== "SymbolicLink") continue;
+        // An agent's skills folder can be this one. The links to the org's skills in it are not ours.
+        const linkTarget = yield* readLinkIfSymlink(skillPath);
+        if (
+          linkTarget !== null &&
+          orgSkillsRoot !== null &&
+          isInside(skillPath, linkTarget, [orgSkillsRoot])
+        ) {
+          continue;
+        }
         skills.set(slug, skillPath);
-        localCount += 1;
       }
     }
-
-    return { skills, localCount, orgCount };
+    return skills;
   });
 
   const ensureSymlink = Effect.fnUntraced(function* (input: {
     readonly target: string;
     readonly linkPath: string;
+    /** A link into one of these was made here, and may be pointed elsewhere. */
+    readonly ownedRoots: ReadonlyArray<string>;
     readonly force: boolean;
     readonly dryRun: boolean;
   }) {
     const existingType = yield* lstatType(input.linkPath);
+    const replace = Effect.suspend(() => fs.symlink(input.target, input.linkPath));
+    if (existingType === null) {
+      if (!input.dryRun) {
+        yield* fs.makeDirectory(path.dirname(input.linkPath), { recursive: true });
+        yield* replace;
+      }
+      return { outcome: "linked" as const };
+    }
     if (existingType === "SymbolicLink") {
       const currentTarget = yield* fs.readLink(input.linkPath).pipe(Effect.orElseSucceed(() => ""));
-      const resolvedCurrent = path.resolve(path.dirname(input.linkPath), currentTarget);
-      const resolvedDesired = path.resolve(path.dirname(input.linkPath), input.target);
-      if (resolvedCurrent === resolvedDesired) {
+      const directory = path.dirname(input.linkPath);
+      if (path.resolve(directory, currentTarget) === path.resolve(directory, input.target)) {
         return { outcome: "unchanged" as const };
       }
-      if (!input.dryRun) {
-        yield* fs.remove(input.linkPath);
-        yield* fs.symlink(input.target, input.linkPath);
+      if (isInside(input.linkPath, currentTarget, input.ownedRoots)) {
+        if (!input.dryRun) yield* fs.remove(input.linkPath).pipe(Effect.andThen(replace));
+        return { outcome: "linked" as const };
       }
-      return { outcome: "linked" as const };
     }
-
-    if (existingType !== null) {
-      if (!input.force) {
-        return {
-          outcome: "skipped" as const,
-          warning: `Existing ${existingType.toLowerCase()} at ${input.linkPath} was not replaced (pass --force to back it up and link).`,
-        };
-      }
-      const backupPath = `${input.linkPath}.cabricode-backup`;
-      if ((yield* lstatType(backupPath)) !== null) {
-        return {
-          outcome: "skipped" as const,
-          warning: `Backup already exists at ${backupPath}; refusing to overwrite ${input.linkPath}.`,
-        };
-      }
-      if (!input.dryRun) {
-        yield* fs.rename(input.linkPath, backupPath);
-        yield* fs.symlink(input.target, input.linkPath);
-      }
-      return { outcome: "linked" as const };
+    if (!input.force) {
+      const what = existingType === "SymbolicLink" ? "link" : existingType.toLowerCase();
+      return {
+        outcome: "skipped" as const,
+        warning: `Existing ${what} at ${input.linkPath} was not replaced (pass --force to back it up and link).`,
+      };
     }
-
-    if (!input.dryRun) {
-      yield* fs.makeDirectory(path.dirname(input.linkPath), { recursive: true });
-      yield* fs.symlink(input.target, input.linkPath);
+    const backupPath = `${input.linkPath}${BACKUP_SUFFIX}`;
+    if ((yield* lstatType(backupPath)) !== null) {
+      return {
+        outcome: "skipped" as const,
+        warning: `Backup already exists at ${backupPath}; refusing to overwrite ${input.linkPath}.`,
+      };
     }
+    if (!input.dryRun) yield* fs.rename(input.linkPath, backupPath).pipe(Effect.andThen(replace));
     return { outcome: "linked" as const };
   });
-
-  const isOwnedTarget = (linkPath: string, target: string, allowedRoots: ReadonlyArray<string>) => {
-    const resolved = path.resolve(path.dirname(linkPath), target);
-    return allowedRoots.some((root) => {
-      const resolvedRoot = path.resolve(root);
-      return resolved === resolvedRoot || resolved.startsWith(`${resolvedRoot}${path.sep}`);
-    });
-  };
 
   const init = Effect.fn("CabriCodeHarnessSync.init")(function* (options: HarnessInitOptions) {
     const harnessDir = path.join(options.baseDir, "harness");
@@ -676,7 +688,6 @@ const make = Effect.gen(function* () {
           ? { harnesses: [...options.harnesses] }
           : {}),
         replaceExisting: false,
-        syncOrgSkills: true,
       };
       yield* writeAtomically(configPath, toJson(config)).pipe(
         Effect.mapError(mapFsError("init", configPath)),
@@ -698,14 +709,12 @@ const make = Effect.gen(function* () {
     const skipped: Array<string> = [];
     const warnings: Array<string> = [];
 
-    const configText = yield* readFileIfExists(path.join(harnessDir, "config.json")).pipe(
+    const configPath = path.join(harnessDir, "config.json");
+    const configText = yield* readFileIfExists(configPath).pipe(
       Effect.mapError(mapFsError("readConfig", harnessDir)),
     );
     const parsedConfig =
       configText !== null ? Option.getOrUndefined(decodeHarnessConfig(configText)) : undefined;
-    if (configText !== null && parsedConfig === undefined) {
-      warnings.push(`Ignoring malformed ${path.join(harnessDir, "config.json")}.`);
-    }
 
     const statePath = path.join(harnessDir, "state.json");
     const stateText = yield* readFileIfExists(statePath).pipe(
@@ -716,8 +725,25 @@ const make = Effect.gen(function* () {
         ? (Option.getOrUndefined(decodeHarnessState(stateText)) ?? EMPTY_STATE)
         : EMPTY_STATE;
 
+    /** Keeps the rest of the state, and records what went wrong for `status`. */
+    const writeState = Effect.fnUntraced(
+      function* (state: HarnessState) {
+        const text = toJson({ ...state, warnings });
+        if (dryRun || text === stateText) return;
+        const inPlace = yield* statType(harnessDir);
+        if (inPlace === "Directory") yield* writeAtomically(statePath, text);
+      },
+      Effect.mapError(mapFsError("writeState", statePath)),
+    );
+
+    // It may say which agents to leave alone, so without it nothing is touched.
+    if (configText !== null && parsedConfig === undefined) {
+      warnings.push(`Nothing was synced: could not read ${configPath}.`);
+      yield* writeState(previousState);
+      return { harnessDir, harnesses: [], linked, updated, removed, skipped, warnings, dryRun };
+    }
+
     const force = options.force ?? parsedConfig?.replaceExisting ?? false;
-    const syncOrgSkills = parsedConfig?.syncOrgSkills ?? true;
     const allTargets = resolveHarnessTargets(path, home, env);
 
     const requestedIds = options.harnesses ?? parsedConfig?.harnesses;
@@ -748,43 +774,45 @@ const make = Effect.gen(function* () {
     const mcpText = yield* readFileIfExists(mcpSource).pipe(
       Effect.mapError(mapFsError("readMcp", mcpSource)),
     );
-    let canonicalServers: Readonly<Record<string, CanonicalMcpServer>> = {};
-    if (mcpText !== null && mcpText.trim().length > 0) {
-      const decoded = decodeCanonicalMcpFile(mcpText);
-      if (Option.isSome(decoded)) {
-        canonicalServers = decoded.value.mcpServers;
-      } else {
-        warnings.push(`Ignoring malformed ${mcpSource}: expected { "mcpServers": { ... } }.`);
-      }
+    /** Null when it cannot be read: a typo must not remove every server. */
+    const canonicalServers =
+      mcpText === null
+        ? {}
+        : (Option.getOrUndefined(decodeCanonicalMcpFile(mcpText))?.mcpServers ?? null);
+    if (canonicalServers === null) {
+      warnings.push(
+        `MCP servers were left as they are: could not read ${mcpSource}. Expected { "mcpServers": { ... } }.`,
+      );
     }
 
-    const { skills } = yield* collectSkillDirs(harnessDir, options.stateDir, syncOrgSkills).pipe(
+    const orgSkillsRoot =
+      options.stateDir === undefined ? null : path.join(options.stateDir, "org-skills");
+    const skills = yield* collectSkillDirs(harnessDir, orgSkillsRoot).pipe(
       Effect.mapError(mapFsError("collectSkills", harnessDir)),
     );
+    // A skill of one's own takes the place of the org's with that name.
+    const ownedRoots = [harnessDir, ...(orgSkillsRoot === null ? [] : [orgSkillsRoot])];
 
     const nextInstructionLinks = new Set<string>();
     const nextSkillLinks = new Set<string>();
     const nextMcpServers: Record<string, ReadonlyArray<string>> = {};
 
-    for (const target of selectedTargets) {
-      if (hasAgentsMd) {
-        for (const linkPath of target.instructionLinks) {
-          const result = yield* ensureSymlink({
-            target: agentsSource,
-            linkPath,
-            force,
-            dryRun,
-          }).pipe(Effect.mapError(mapFsError("linkInstruction", linkPath)));
-          if (result.outcome === "linked") {
-            linked.push(linkPath);
-            nextInstructionLinks.add(linkPath);
-          } else if (result.outcome === "unchanged") {
-            nextInstructionLinks.add(linkPath);
-          } else {
-            skipped.push(linkPath);
-            warnings.push(result.warning);
-          }
+    const syncTarget = Effect.fnUntraced(function* (target: HarnessTarget) {
+      for (const linkPath of hasAgentsMd ? target.instructionLinks : []) {
+        const result = yield* ensureSymlink({
+          target: agentsSource,
+          linkPath,
+          ownedRoots,
+          force,
+          dryRun,
+        }).pipe(Effect.mapError(mapFsError("linkInstruction", linkPath)));
+        if (result.outcome === "skipped") {
+          skipped.push(linkPath);
+          warnings.push(result.warning);
+          continue;
         }
+        if (result.outcome === "linked") linked.push(linkPath);
+        nextInstructionLinks.add(linkPath);
       }
 
       if (target.skillsDir !== null) {
@@ -808,32 +836,31 @@ const make = Effect.gen(function* () {
               .pipe(Effect.mapError(mapFsError("replaceSkillsDirSymlink", target.skillsDir)));
           }
         }
-        if (canLinkSkills) {
-          for (const [slug, skillTarget] of skills) {
-            const linkPath = path.join(target.skillsDir, slug);
-            const result = yield* ensureSymlink({
-              target: skillTarget,
-              linkPath,
-              force,
-              dryRun,
-            }).pipe(Effect.mapError(mapFsError("linkSkill", linkPath)));
-            if (result.outcome === "linked") {
-              linked.push(linkPath);
-              nextSkillLinks.add(linkPath);
-            } else if (result.outcome === "unchanged") {
-              nextSkillLinks.add(linkPath);
-            } else {
-              skipped.push(linkPath);
-              warnings.push(result.warning);
-            }
+        for (const [slug, skillTarget] of canLinkSkills ? skills : []) {
+          const linkPath = path.join(target.skillsDir, slug);
+          const result = yield* ensureSymlink({
+            target: skillTarget,
+            linkPath,
+            ownedRoots,
+            force,
+            dryRun,
+          }).pipe(Effect.mapError(mapFsError("linkSkill", linkPath)));
+          if (result.outcome === "skipped") {
+            skipped.push(linkPath);
+            warnings.push(result.warning);
+            continue;
           }
+          if (result.outcome === "linked") linked.push(linkPath);
+          nextSkillLinks.add(linkPath);
         }
       }
 
-      const hasCanonicalMcp = Object.keys(canonicalServers).length > 0;
       for (const mcpTarget of target.mcpFiles) {
         const previouslyManaged = previousState.mcpServers[mcpTarget.path] ?? [];
-        if (!hasCanonicalMcp && previouslyManaged.length === 0) continue;
+        // Until this file is done, what was managed in it still is.
+        if (previouslyManaged.length > 0) nextMcpServers[mcpTarget.path] = previouslyManaged;
+        if (canonicalServers === null) continue;
+        if (Object.keys(canonicalServers).length === 0 && previouslyManaged.length === 0) continue;
 
         if (mcpTarget.onlyIfParentExists) {
           const parentExists =
@@ -846,58 +873,66 @@ const make = Effect.gen(function* () {
         const existingText = yield* readFileIfExists(mcpTarget.path).pipe(
           Effect.mapError(mapFsError("readNativeMcp", mcpTarget.path)),
         );
+        const input = { existingText, servers: canonicalServers, previouslyManaged };
         const merged =
           mcpTarget.format === "codexToml"
-            ? mergeCodexTomlFile({
-                existingText,
-                servers: canonicalServers,
-                previouslyManaged,
-              })
-            : mergeJsonMcpFile({
-                existingText,
-                format: mcpTarget.format,
-                servers: canonicalServers,
-                previouslyManaged,
-              });
-
+            ? mergeCodexTomlFile(input)
+            : mergeJsonMcpFile({ ...input, format: mcpTarget.format });
         if (!merged.ok) {
           skipped.push(mcpTarget.path);
           warnings.push(`Skipped ${mcpTarget.path}: ${merged.reason}`);
-          if (previouslyManaged.length > 0) {
-            nextMcpServers[mcpTarget.path] = previouslyManaged;
-          }
           continue;
         }
-
-        if (merged.managed.length > 0) {
-          nextMcpServers[mcpTarget.path] = merged.managed;
+        for (const name of merged.kept) {
+          warnings.push(
+            `Your own MCP server "${name}" in ${mcpTarget.path} was kept. Rename one of the two to use both.`,
+          );
         }
 
-        if (existingText !== merged.nextText) {
+        if (merged.nextText !== (existingText ?? "")) {
           if (!dryRun) {
-            yield* fs
-              .makeDirectory(path.dirname(mcpTarget.path), { recursive: true })
-              .pipe(Effect.mapError(mapFsError("mkdirMcp", mcpTarget.path)));
-            yield* writeAtomically(mcpTarget.path, merged.nextText).pipe(
-              Effect.mapError(mapFsError("writeNativeMcp", mcpTarget.path)),
-            );
+            const backupPath = `${mcpTarget.path}${BACKUP_SUFFIX}`;
+            // Once: later ones would hold what was written here.
+            if (existingText !== null && (yield* lstatType(backupPath)) === null) {
+              yield* fs.copyFile(mcpTarget.path, backupPath);
+            }
+            yield* writeAtomically(mcpTarget.path, merged.nextText);
           }
           updated.push(mcpTarget.path);
         }
+        if (merged.managed.length > 0) nextMcpServers[mcpTarget.path] = merged.managed;
+        else delete nextMcpServers[mcpTarget.path];
       }
+    });
+
+    for (const target of selectedTargets) {
+      // One agent's unreadable folder must not hold up the others, nor lose track of its links.
+      yield* syncTarget(target).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            const cause = error._tag === "HarnessSyncError" ? error.cause : error;
+            warnings.push(
+              `Could not finish ${target.name}: ${cause instanceof Error ? cause.message : String(cause)}`,
+            );
+            const { instructionLinks, skillLinks } = previousState;
+            for (const link of instructionLinks) {
+              if (target.instructionLinks.includes(link)) nextInstructionLinks.add(link);
+            }
+            for (const link of skillLinks) {
+              if (path.dirname(link) === target.skillsDir) nextSkillLinks.add(link);
+            }
+          }),
+        ),
+      );
     }
 
-    // Prune stale symlinks that CabriCode previously created and still point into our roots.
-    const ownedRoots = [
-      harnessDir,
-      ...(options.stateDir !== undefined ? [path.join(options.stateDir, "org-skills")] : []),
-    ];
+    // Only links that still point here. Those to the org's skills are for CabriCodeOrgSkillLinks.
     for (const stale of previousState.instructionLinks) {
       if (nextInstructionLinks.has(stale)) continue;
       const target = yield* readLinkIfSymlink(stale).pipe(
         Effect.mapError(mapFsError("pruneInstruction", stale)),
       );
-      if (target !== null && isOwnedTarget(stale, target, ownedRoots)) {
+      if (target !== null && isInside(stale, target, [harnessDir])) {
         if (!dryRun) {
           yield* fs.remove(stale).pipe(Effect.mapError(mapFsError("pruneInstruction", stale)));
         }
@@ -909,7 +944,7 @@ const make = Effect.gen(function* () {
       const target = yield* readLinkIfSymlink(stale).pipe(
         Effect.mapError(mapFsError("pruneSkill", stale)),
       );
-      if (target !== null && isOwnedTarget(stale, target, ownedRoots)) {
+      if (target !== null && isInside(stale, target, [harnessDir])) {
         if (!dryRun) {
           yield* fs.remove(stale).pipe(Effect.mapError(mapFsError("pruneSkill", stale)));
         }
@@ -926,28 +961,12 @@ const make = Effect.gen(function* () {
       nextMcpServers[prevPath] = prevNames;
     }
 
-    const nextState: HarnessState = {
+    yield* writeState({
       version: 1,
       instructionLinks: [...nextInstructionLinks].toSorted(),
       skillLinks: [...nextSkillLinks].toSorted(),
       mcpServers: nextMcpServers,
-    };
-
-    const nextStateText = toJson(nextState);
-    if (
-      !dryRun &&
-      (stateText !== nextStateText || linked.length > 0 || updated.length > 0 || removed.length > 0)
-    ) {
-      if (
-        (yield* lstatType(harnessDir).pipe(
-          Effect.mapError(mapFsError("statHarnessDir", harnessDir)),
-        )) === "Directory"
-      ) {
-        yield* writeAtomically(statePath, nextStateText).pipe(
-          Effect.mapError(mapFsError("writeState", statePath)),
-        );
-      }
-    }
+    });
 
     return {
       harnessDir,
@@ -998,6 +1017,7 @@ const make = Effect.gen(function* () {
         const result = yield* ensureSymlink({
           target: relTarget,
           linkPath,
+          ownedRoots: [cabriDir],
           force,
           dryRun,
         }).pipe(Effect.mapError(mapFsError("linkProject", linkPath)));
@@ -1026,6 +1046,7 @@ const make = Effect.gen(function* () {
       const result = yield* ensureSymlink({
         target: path.relative(projectDir, cabriMcp),
         linkPath,
+        ownedRoots: [cabriDir],
         force,
         dryRun,
       }).pipe(Effect.mapError(mapFsError("linkProject", linkPath)));
@@ -1071,6 +1092,7 @@ const make = Effect.gen(function* () {
           const result = yield* ensureSymlink({
             target: relTarget,
             linkPath,
+            ownedRoots: [cabriDir],
             force,
             dryRun,
           }).pipe(Effect.mapError(mapFsError("linkProject", linkPath)));
@@ -1151,10 +1173,9 @@ const make = Effect.gen(function* () {
       ? Object.keys(decodedMcp.value.mcpServers).length
       : 0;
 
-    const { localCount, orgCount } = yield* collectSkillDirs(
+    const skills = yield* collectSkillDirs(
       harnessDir,
-      options.stateDir,
-      true,
+      options.stateDir === undefined ? null : path.join(options.stateDir, "org-skills"),
     ).pipe(Effect.mapError(mapFsError("status", harnessDir)));
 
     const stateText = yield* readFileIfExists(path.join(harnessDir, "state.json")).pipe(
@@ -1235,10 +1256,10 @@ const make = Effect.gen(function* () {
       initialized,
       hasAgentsMd,
       hasMcpJson: mcpText !== null,
-      localSkillCount: localCount,
-      orgSkillCount: orgCount,
+      localSkillCount: skills.size,
       canonicalMcpCount,
       harnesses,
+      warnings: state.warnings ?? [],
     };
   });
 
@@ -1257,6 +1278,7 @@ export const backgroundLayer = Layer.effectDiscard(
     const harnessDir = path.join(baseDir, "harness");
     const configPath = path.join(harnessDir, "config.json");
 
+    let logged = "";
     const tick = Effect.fnUntraced(function* () {
       const exists = yield* fs.exists(harnessDir).pipe(Effect.orElseSucceed(() => false));
       if (!exists) return;
@@ -1266,19 +1288,23 @@ export const backgroundLayer = Layer.effectDiscard(
       const parsed =
         configText !== null ? Option.getOrUndefined(decodeHarnessConfig(configText)) : undefined;
       if (parsed?.enabled === false) return;
-      yield* harnessSync
-        .sync({ baseDir, stateDir })
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not sync unified harness configuration", { cause }),
-          ),
-        );
+      const { warnings } = yield* harnessSync.sync({ baseDir, stateDir });
+      // The same ones come back every minute.
+      const found = warnings.join("\n");
+      if (found !== logged && found !== "") {
+        yield* Effect.logWarning("The harness sync left something out", { warnings });
+      }
+      logged = found;
     });
 
     yield* Effect.forkScoped(
       Effect.gen(function* () {
         while (true) {
-          yield* tick();
+          yield* tick().pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not sync unified harness configuration", { cause }),
+            ),
+          );
           yield* Effect.sleep(SYNC_INTERVAL);
         }
       }),

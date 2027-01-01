@@ -198,8 +198,10 @@ function SkillLibrary({
           ~/.cabricode/userdata/org-skills/{org.slug}/
         </code>{" "}
         within 5 minutes. A machine gets the org-wide ones and those of its owner&apos;s teams, and
-        an org-owned one also those of the teams it is shared with. Agents do not load them by
-        themselves: point them to a file there.
+        an org-owned one also those of the teams it is shared with. Enabled skills load into the
+        agents of your members by themselves, unless a machine&apos;s owner turns that off in
+        CabriCode under Settings, Sharing &amp; access. Prompts and profiles stay files that an
+        agent can be pointed to.
       </Alert>
       {!CABRICODE_ORG_SKILL_SLUG.test(org.slug) && (
         <Alert role="note" tone="warning">

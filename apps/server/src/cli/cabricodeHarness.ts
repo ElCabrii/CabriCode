@@ -9,8 +9,10 @@ import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 
 import * as CabriCodeHarnessSync from "../cloud/CabriCodeHarnessSync.ts";
+import { linkOrgSkills } from "../cloud/CabriCodeOrgSkillLinks.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { baseDirFlag } from "./serverFlags.ts";
+import { readSettingsObject, resolveSettingsPaths, updateSettingsFile } from "./theme.ts";
 
 const harnessIdSet = new Set<string>(CabriCodeHarnessSync.HARNESS_IDS);
 
@@ -58,7 +60,7 @@ const allFlag = Flag.Boolean("all").pipe(
 
 const forceFlag = Flag.Boolean("force").pipe(
   Flag.withDescription(
-    "Back up existing non-symlink instruction or skill files to *.cabricode-backup before linking.",
+    "Back up your own instruction and skill files, or links to them, to *.cabricode-backup and link anyway. Never replaces MCP servers.",
   ),
   Flag.withDefault(false),
 );
@@ -153,7 +155,7 @@ const statusCommand = Command.make("status", {
         `Harness directory: ${report.harnessDir} (${report.initialized ? "initialized" : "not initialized"})`,
       );
       yield* Console.log(
-        `Sources: AGENTS.md=${report.hasAgentsMd ? "yes" : "no"}, mcp.json=${report.hasMcpJson ? `${report.canonicalMcpCount} servers` : "no"}, skills=${report.localSkillCount} local + ${report.orgSkillCount} org`,
+        `Sources: AGENTS.md=${report.hasAgentsMd ? "yes" : "no"}, mcp.json=${report.hasMcpJson ? `${report.canonicalMcpCount} servers` : "no"}, skills=${report.localSkillCount}`,
       );
       for (const harness of report.harnesses) {
         const mcpCount = harness.mcpFiles.reduce(
@@ -168,6 +170,7 @@ const statusCommand = Command.make("status", {
           `  ${harness.id.padEnd(12)} ${harness.detected ? "detected" : "absent  "}  instructions=${linkSummary}  skills=${harness.managedSkillLinks}  mcps=${mcpCount}`,
         );
       }
+      for (const warning of report.warnings) yield* Console.log(`  warning: ${warning}`);
     }),
   ),
 );
@@ -211,10 +214,62 @@ const linkProjectCommand = Command.make("link-project", {
   ),
 );
 
+/** Writes settings.json, so it works with the server stopped. A running one reads it as it is saved. */
+const orgSkillsCommand = Command.make("org-skills", {
+  baseDir: baseDirFlag,
+  state: Argument.Literals("state", ["on", "off"]).pipe(
+    Argument.withDescription("Leave it out to see which ones your agents load."),
+    Argument.optional,
+  ),
+}).pipe(
+  Command.withDescription(
+    "Show, turn on, or turn off loading your organization's skills into the agents on this machine.",
+  ),
+  Command.withHandler(
+    Effect.fn("cli.harness.orgSkills")(function* (flags) {
+      const path = yield* Path.Path;
+      const { settingsPath } = yield* resolveSettingsPaths(flags.baseDir);
+      if (Option.isSome(flags.state)) {
+        const loadOrganizationSkills = flags.state.value === "on";
+        yield* updateSettingsFile(settingsPath, (settings) => ({
+          ...settings,
+          loadOrganizationSkills,
+        }));
+      }
+      const { settings } = yield* readSettingsObject(settingsPath);
+      const enabled = settings.loadOrganizationSkills !== false;
+      const { skills, warnings } = yield* linkOrgSkills({
+        stateDir: path.dirname(settingsPath),
+        enabled,
+      });
+      yield* Console.log(
+        enabled
+          ? "Your organization's skills load into the agents on this machine."
+          : "Your organization's skills do not load into the agents on this machine.",
+      );
+      if (skills.length === 0) yield* Console.log("  none are here");
+      for (const { slug, loadedBy, keptOwnIn } of skills) {
+        const notes = [
+          ...(loadedBy.length > 0 ? [`loaded by ${loadedBy.join(", ")}`] : ["not loaded"]),
+          ...(keptOwnIn.length > 0 ? [`your own is kept in ${keptOwnIn.join(", ")}`] : []),
+        ];
+        yield* Console.log(`  ${slug}: ${notes.join("; ")}`);
+      }
+      for (const warning of warnings) yield* Console.log(`  warning: ${warning}`);
+    }),
+  ),
+);
+
 export const harnessCommand = Command.make("harness").pipe(
   Command.withDescription(
     "Unify AGENTS.md, skills, and MCP servers natively across installed coding harnesses.",
   ),
-  Command.withSubcommands([initCommand, syncCommand, statusCommand, linkProjectCommand]),
+  Command.withSubcommands([
+    initCommand,
+    syncCommand,
+    statusCommand,
+    linkProjectCommand,
+    orgSkillsCommand,
+  ]),
   Command.provide(CabriCodeHarnessSync.layer),
 );

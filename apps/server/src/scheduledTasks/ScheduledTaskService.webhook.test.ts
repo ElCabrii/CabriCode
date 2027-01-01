@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { cabriCodeHookBaseUrl } from "../cloud/cabricodeHookAddress.ts";
 import type * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import {
   makeScheduledTaskServiceLayer,
@@ -216,6 +217,17 @@ it("builds the relay hook URL from the managed tunnel's key, never the environme
   for (const tunnelName of [undefined, "t3coderelay-managedendpoint", "x-0123456789ABCDEF"]) {
     assert.isNull(ScheduledTaskService.relayHookBaseUrl({ relayUrl, tunnelName }));
   }
+});
+
+it("builds the hook address of a machine linked to CabriCode Cloud from its tunnel", () => {
+  const base = (relayUrl: string, tunnelName: string | undefined) =>
+    cabriCodeHookBaseUrl({ relayUrl, tunnelName });
+  const tunnelName = "0123456789abcdef0123456789abcdef.tunnels.example.com";
+  assert.equal(base("https://cloud.example.com", tunnelName), `https://${tunnelName}/api/hooks`);
+  // Tunnels share the scheme and port of the server.
+  assert.equal(base("http://localhost:8787/", tunnelName), `http://${tunnelName}:8787/api/hooks`);
+  assert.isNull(base("https://cloud.example.com", undefined));
+  assert.isNull(base("not a url", tunnelName));
 });
 
 it.effect("answers not found for a wrong token or unknown hook without logging", () =>

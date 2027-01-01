@@ -127,6 +127,7 @@ import {
   managedEndpointRuntimeConfigsMatch,
   parseManagedEndpointLocalOrigin,
 } from "./linkChecks.ts";
+import * as CabriCodeOrgSkillLinks from "./CabriCodeOrgSkillLinks.ts";
 import * as TurnAttributionStore from "./TurnAttributionStore.ts";
 import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "./updateHandoff.ts";
 
@@ -604,6 +605,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
   const path = yield* Path.Path;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const attribution = yield* Effect.serviceOption(TurnAttributionStore.TurnAttributionStore);
+  const orgSkillLinks = yield* Effect.serviceOption(CabriCodeOrgSkillLinks.CabriCodeOrgSkillLinks);
 
   // Relay-signed text must not name a file directly; a digest is also a fixed, safe length.
   // Untraced: it runs twice per proof inside the health and mint spans.
@@ -1559,6 +1561,10 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
       configured: Option.isSome(endpointRuntimeConfig),
       connectorPid: connector?.pid ?? null,
     });
+    const orgSkills =
+      Option.isSome(cloudUserId) && Option.isSome(orgSkillLinks)
+        ? yield* orgSkillLinks.value.reconcile.pipe(Effect.option)
+        : Option.none();
     return {
       linked: Option.isSome(cloudUserId),
       linkRevoked: Option.isSome(cloudUserId) && Option.isSome(revoked),
@@ -1573,6 +1579,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
         Option.isSome(holdWebhooks) && bytesToString(holdWebhooks.value) === "true",
       ...(Option.isSome(latestReachability) ? { reachability: latestReachability.value } : {}),
       ...(connector?.hostname ? { tunnelHostname: connector.hostname } : {}),
+      ...(Option.isSome(orgSkills) ? { orgSkills: { skills: orgSkills.value.skills } } : {}),
     } satisfies EnvironmentCloudLinkStateResult;
   });
 

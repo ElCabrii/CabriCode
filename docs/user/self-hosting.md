@@ -242,7 +242,9 @@ Under **Skills** in the dashboard, an organization's owners and admins keep skil
 
 Every linked machine copies the enabled ones to `~/.cabricode/userdata/org-skills/<organization>/` within 5 minutes, each in its own folder with a `SKILL.md`, `PROMPT.md`, or `PROFILE.md`. `manifest.json` there lists them all.
 
-- Agents don't load these files by themselves. Mention a file in your prompt, or link its folder to where your agent looks for skills, for example `~/.claude/skills`.
+- Enabled skills load into the agents of each linked machine by themselves. Every person can turn that off for their machine under **Settings → Sharing & access → Organization skills**, and see there which ones are loaded. A skill of their own with the same name stays. See [Skills of your organization](./harness.md#skills-of-your-organization).
+- So whoever may edit this library gives instructions to your members' agents. Make only people you trust owner or admin.
+- Prompts and agent profiles are not loaded. Mention the file in your prompt.
 - A machine gets what is for the whole organization and for its owner's teams. An org-owned machine also gets what is for the teams it is shared with.
 - Edit them in the dashboard only: the next change replaces what you edit on a machine.
 - Don't put secrets in them. They are plain text on every machine that gets them.

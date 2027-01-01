@@ -340,7 +340,19 @@ An org's library holds skills, prompts, and agent profiles as Markdown. Each is 
 - **`version`** goes up with every change to the content, name, description, slug, kind, or model policy, and not with the team or `enabled`. **`digest`** is the SHA-256 of slug, version, kind, and id by slug, so equal digests mean equal files.
 - **On the machine**, `CabriCodeSkillSync` asks as soon as it is linked and every 5 minutes, and waits from 5 seconds up to 5 minutes after a failure. It writes `<stateDir>/org-skills/<orgSlug>/<slug>/` with `SKILL.md`, `PROMPT.md`, or `PROFILE.md` and `metadata.json`, and `manifest.json` last. It removes what the cloud no longer lists, and everything once the machine is unlinked or its org suspended. When the cloud cannot be reached, the files stay.
 - It checks each slug again and never writes or deletes through a symbolic link. What it had to leave out is tried again at the next sync. It refuses an org whose slug is longer than 63 characters.
-- The model policy is advice for whoever uses the entry. Nothing enforces it, and no agent loads these files by itself.
+- **Into the agents:** `CabriCodeOrgSkillLinks` links each synced folder with a `SKILL.md` into the skills folder of every agent that is installed, for example `~/.claude/skills/<slug>`. It needs no `cabricode harness init`. It runs after each sync, when the setting changes, and every minute for agents installed since. Prompts and agent profiles stay files.
+- **A link is its own record:** it is ours when it points to the folder of the same name in `org-skills`. Only those are removed. Anything else with the name stays and is reported as the person's own.
+- **Off switch:** the server setting `loadOrganizationSkills`, on by default, in Settings of all clients and as `cabricode harness org-skills [on|off]`. Changing it takes the same scope as other access settings. Off removes the links at once. When the settings file cannot be read, it counts as off. `GET /api/connect/link-state` reports which agents load which skill.
+- The model policy is advice for whoever uses the entry. Nothing enforces it.
+
+#### Harness sync
+
+`cabricode harness init` turns on `CabriCodeHarnessSync`, which copies the person's own `~/.cabricode/harness` into their agents every minute: links for instructions and skills, and entries for MCP servers. `docs/user/harness.md` lists what it writes.
+
+- It records the name of each MCP server it added to a file, and changes or removes only those. A server of that name that it did not add stays, also with `--force`.
+- A source or target file that does not parse is skipped, so a typo removes nothing. Each target file is copied to `<file>.cabricode-backup` before the first rewrite.
+- JSON files are edited in place and keep their comments. Codex's TOML is written anew and loses them.
+- A link that it did not make is replaced only with `--force`, and is renamed first. Warnings of the background run go to the log once and to `cabricode harness status`.
 
 #### MCP catalog
 
@@ -719,7 +731,7 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 - `2026-12-29` — Clients ask the cloud for their org's defaults themselves — a theme belongs to the person who looks at the screen, not to the machine that runs the agent — rejected sending them through the machine's server, where people of several orgs can meet.
 - `2026-12-29` — The dashboard imports the theme code of `packages/shared` by relative path — it has to check and paint themes exactly as the apps do, and a dependency entry would change `pnpm-lock.yaml` — rejected a copy of that code.
 - `2026-12-29` — An org's skills reach machines through a sync of their own and not the signed policy — a policy is public, and these differ by team and hold up to 128 KiB each — rejected publishing them with the policy.
-- `2026-12-29` — Synced skills are files that no agent loads by itself — the folders that agents read belong to the machine's user — rejected writing into `~/.claude/skills` and its like.
+- `2026-12-29` — Synced skills are files that no agent loads by itself — the folders that agents read belong to the machine's user — rejected writing into `~/.claude/skills` and its like — replaced on `2027-01-01`.
 - `2026-12-29` — They go under the server's state directory, `~/.cabricode/userdata` — a development server beside it has another one, and would delete the copy of the first — rejected `~/.cabricode` itself.
 - `2026-12-29` — Sandboxes are created by the org's own provisioner behind a signed webhook — the cloud then holds no key to a hypervisor or cloud account, and any platform will do — rejected drivers for Docker or a cloud provider inside `apps/cloud`.
 - `2026-12-29` — A sandbox grants no access by the `environmentId` that its provisioner reports — that name is not proven, so a provisioner could open someone else's machine — rejected creating the template's default grant on the callback.
@@ -736,3 +748,6 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 ## Open questions
 
 - Encrypted SAML assertions, signed requests, and single logout, once an identity provider needs them.
+- `2027-01-01` — An org's enabled skills load into the agents of every linked machine by default, and its owner can turn that off — a library that nobody links by hand is not used — risk: whoever may edit the library, or takes over such an account, gives instructions to the agents of all members. What limits it: only owners and admins edit, each change is in the audit log, the person sees what is loaded, their own skill of the same name wins, and the agent's permission mode still applies — rejected asking each person first.
+- `2027-01-01` — The harness sync never takes over an MCP server that it did not add, also with `--force` — an entry can hold a key that exists nowhere else — rejected a backup as the only protection.
+- `2027-01-01` — A machine on the CabriCode tunnel gives out its own tunnel hostname for webhook tasks — the tunnel passes every path on, and the hook route checks the token and signature itself — rejected a second public hook route on the cloud.

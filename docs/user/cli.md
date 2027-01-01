@@ -35,12 +35,13 @@ See [Install CabriCode](./install.md#command-line) for installation.
 
 ## Environments, auth, themes, and policy
 
-| Command                 | Description                                                                                                                                                                                  |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cabricode environment` | Name this environment on every device (`cabricode environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). |
-| `cabricode auth`        | Manage pairing codes, sessions, and CabriCode Cloud device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                                  |
-| `cabricode theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                          |
-| `cabricode policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                                      |
+| Command                 | Description                                                                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cabricode environment` | Name this environment on every device (`cabricode environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`).                       |
+| `cabricode auth`        | Manage pairing codes, sessions, and CabriCode Cloud device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                                                        |
+| `cabricode harness`     | Keep instructions, skills and MCP servers the same in every agent, and turn your organization's skills on or off (`init`, `sync`, `status`, `link-project`, `org-skills`). See [Shared agent files](./harness.md). |
+| `cabricode theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                                                |
+| `cabricode policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                                                            |
 
 ## Diagnostics and maintenance
 

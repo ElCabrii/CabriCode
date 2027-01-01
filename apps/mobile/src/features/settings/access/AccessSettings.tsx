@@ -9,6 +9,7 @@ import {
   createAccessSettingsAtom,
   createAccessSettingWriter,
   isAccessSettingSaving,
+  organizationSkills,
   tunnelOffQuestion,
   tunnelProblems,
 } from "@t3tools/client-runtime/access-settings";
@@ -85,6 +86,7 @@ const ICONS: Record<AccessSettingId, AppSymbolName> = {
   preview: "desktopcomputer",
   activity: "bell.badge",
   webhooks: "tray.and.arrow.down",
+  orgSkills: "wrench.and.screwdriver",
 };
 
 /** The switches of Sharing & access, each written to every environment in view that can take it. */
@@ -128,6 +130,16 @@ export function AccessSettingsSection(props: {
           />
         );
       })}
+      {organizationSkills(settings, messages).map(({ environmentId, label, message }) => (
+        <ListRow
+          key={`skills:${environmentId}`}
+          icon={ICONS.orgSkills}
+          label={gt`Skills of your organization`}
+          description={label}
+          oneLine
+          onPress={() => Dialog.alert(gt`Skills of your organization`, message)}
+        />
+      ))}
       {tunnelProblems(settings, messages).map(({ environmentId, label, message, helpUrl }) => (
         <ListRow
           key={environmentId}

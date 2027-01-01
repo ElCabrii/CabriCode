@@ -1789,6 +1789,14 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "organization-skills",
+    title: msg("Organization skills"),
+    to: "/settings/access",
+    targetId: "access-settings",
+    searchTerms: [msg("agents load company team shared instructions SKILL.md CabriCode Cloud")],
+    cloudOnly: true,
+  },
+  {
     id: "connections-environment",
     title: msg("This machine"),
     to: "/settings/access",

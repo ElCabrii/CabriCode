@@ -34,7 +34,7 @@ import { findPendingInvitation, opensSignUp } from "../auth/auth.ts";
 import * as Bootstrap from "../auth/Bootstrap.ts";
 import * as IdentityProvider from "../auth/IdentityProvider.ts";
 import { loadOrgSettings } from "../auth/orgSettings.ts";
-import { listEnabledProviders, requiresSso } from "../auth/sso.ts";
+import { listEnabledProviders, provisionsAddress, requiresSso } from "../auth/sso.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
@@ -212,18 +212,19 @@ const layerInvitations = HttpApiBuilder.group(
         if (!invitation) {
           return yield* new CabriCodeNotFoundError({ detail: "Invitation not found." });
         }
-        const canCreateAccount =
-          opensSignUp(config, invitation.inviterRole) &&
-          !(yield* db.run("preview-invitation-sso", (tx) =>
-            requiresSso(tx, invitation.email, { exceptSuperadmins: false }),
-          ));
+        const sso = yield* db.run("preview-invitation-sso", async (tx) => ({
+          required: await requiresSso(tx, invitation.email, { exceptSuperadmins: false }),
+          provisions: await provisionsAddress(tx, invitation.email),
+        }));
         return {
           id: invitation.id,
           organizationName: invitation.organizationName,
           email: invitation.email,
           role: (invitation.role ?? "member") as CabriCodeInvitationPreview["role"],
           expiresAt: invitation.expiresAt.toISOString(),
-          canCreateAccount,
+          canCreateAccount:
+            opensSignUp(config, invitation.inviterRole) || (sso.required && sso.provisions),
+          requiresSso: sso.required,
         };
       }, CloudDb.dieOnDatabaseError),
     );

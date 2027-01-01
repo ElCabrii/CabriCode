@@ -226,10 +226,12 @@ export const CabriCodeInvitationPreview = Schema.Struct({
   role: CabriCodeOrgRole,
   expiresAt: IsoDateTime,
   /**
-   * Whether the invitee may make an account with a password if they have none. Absent from a server
-   * older than the client.
+   * Whether the invitee gets an account if they have none: with a password or, when `requiresSso`,
+   * from their provider. Absent, like the next, from a server older than the client.
    */
   canCreateAccount: Schema.optionalKey(Schema.Boolean),
+  /** Whether the invitee has to sign in through a provider rather than with a password. */
+  requiresSso: Schema.optionalKey(Schema.Boolean),
 });
 export type CabriCodeInvitationPreview = typeof CabriCodeInvitationPreview.Type;
 

@@ -108,6 +108,7 @@ describe("a new instance", () => {
       role: "viewer",
       expiresAt: expect.any(String),
       canCreateAccount: true,
+      requiresSso: false,
     });
 
     const grace = await cloud.signUpAlone("Grace", { "x-cabricode-invitation-id": invitation });

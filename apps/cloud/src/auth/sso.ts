@@ -253,6 +253,23 @@ export const requiresSso = async (
   return superadmins.length === 0;
 };
 
+/**
+ * Whether a provider gives anyone with this address an account, as `checkSsoUser` decides it. One
+ * that only maps groups does not count: whom it lets in shows when they sign in.
+ */
+export const provisionsAddress = async (db: CloudDatabase, email: string) => {
+  const domain = domainOf(email.trim().toLowerCase());
+  const provisioningOf = (table: typeof ssoProviders | typeof samlProviders) =>
+    db
+      .select({ domains: table.domains })
+      .from(table)
+      .innerJoin(organization, eq(organization.id, table.autoProvisionOrgId))
+      .where(and(eq(table.enabled, true), isNull(organization.suspendedAt)));
+  return [...(await provisioningOf(ssoProviders)), ...(await provisioningOf(samlProviders))].some(
+    ({ domains }) => domains.includes(domain),
+  );
+};
+
 /** Where the profile of a sign-in holds the groups for `checkSsoUser`. */
 export const GROUPS = "cabricodeGroups";
 /** Entra ID stops listing them at 200 as well. */

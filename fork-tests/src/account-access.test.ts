@@ -8,6 +8,7 @@ import { startOidcProvider } from "@cabricode/cloud/testkit/oidcProvider";
 import * as Redacted from "effect/Redacted";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { saveProfile } from "../../apps/cloud/src/auth/credentials.ts";
 import { createSuperadminResetLink } from "../../apps/cloud/src/auth/PasswordResets.ts";
 import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
 import { done, type Instance, PASSWORD, startInstance } from "./instance.ts";
@@ -275,6 +276,39 @@ describe("personal API keys", () => {
     expect((await max.api("POST", KEYS, { name: "ci" })).status).toBe(403);
     await done(own.api("POST", KEYS, { name: "ci" }));
   });
+
+  it("are refused to a sign-in that one of the person's orgs does not accept", async () => {
+    const own = await cloud.signUp("Petra");
+    const quin = await cloud.signUpAlone("Quin");
+    await cloud.join(own, quin, "member");
+    const refusedUnder = async (policy: object) => {
+      await done(own.api("PATCH", `/v1/admin/orgs/${own.orgId}/settings`, policy));
+      const { status, json } = await quin.api("POST", KEYS, { name: "ci" });
+      return [status, json.code];
+    };
+    await instance.rows(
+      `update session set created_at = created_at - interval '2 days' where user_id = '${quin.id}'`,
+    );
+    expect(await refusedUnder({ sessionMaxAgeDays: 1 })).toEqual([
+      401,
+      "SESSION_EXPIRED_BY_ORG_POLICY",
+    ]);
+    expect(
+      await refusedUnder({ sessionMaxAgeDays: null, requireMfaForPasswordUsers: true }),
+    ).toEqual([403, "MFA_REQUIRED"]);
+    expect((await done(quin.api("GET", KEYS))).json.apiKeys).toEqual([]);
+  });
+
+  it("are at most 50 per person", async () => {
+    const kay = await cloud.signUp("Kay");
+    await instance.rows(
+      `insert into apikey (id, name, reference_id, key, created_at, updated_at)
+       select 'kay-' || n, 'k' || n, '${kay.id}', 'hash-' || n, now(), now()
+       from generate_series(1, 49) n`,
+    );
+    await done(kay.api("POST", KEYS, { name: "fiftieth" }));
+    expect((await kay.api("POST", KEYS, { name: "one more" })).status).toBe(409);
+  });
 });
 
 describe("who may use a machine", () => {
@@ -368,6 +402,64 @@ describe("an invitation", () => {
   });
 });
 
+describe("an invitation to an address that has to use single sign-on", () => {
+  it("says so, and that it lets in whoever the provider or a superadmin lets in", async () => {
+    const closed = await startInstance({ allowPublicSignup: false });
+    const { root: admin } = closed;
+    try {
+      const person = { email: "ann@example.com", name: "Ann", password: PASSWORD };
+      const joins = { orgId: admin.orgId, role: "admin" };
+      await done(admin.api("POST", "/v1/admin/users", { ...person, ...joins }));
+      const ann = await closed.signIn(person.email);
+      const { id: staff } = (await done(admin.api("POST", "/v1/admin/orgs", { name: "Staff" })))
+        .json;
+      await done(
+        admin.api("POST", "/v1/admin/sso-providers", {
+          providerId: "corp",
+          issuer: idp.issuer,
+          clientId: "cabricode",
+          clientSecret: "the-client-secret",
+          displayName: "Corp",
+          domains: ["corp.test"],
+          enabled: true,
+          enforceSso: true,
+        }),
+      );
+      const configure = (input: object) =>
+        done(admin.api("PATCH", "/v1/admin/sso-providers/corp", input));
+      const invite = async (by: CloudUser, name: string) => {
+        const path = `/v1/admin/orgs/${admin.orgId}/invitations`;
+        const email = `${name}@Corp.test`;
+        const { invitation } = (await done(by.api("POST", path, { email, role: "member" }))).json;
+        return `/v1/invitations/${invitation.id}/preview`;
+      };
+      const read = async (preview: string) => {
+        const { canCreateAccount, requiresSso } = (
+          await done(closed.cloud.client()("GET", preview))
+        ).json;
+        return { canCreateAccount, requiresSso };
+      };
+      const [byRoot, byAnn] = [await invite(admin, "new"), await invite(ann, "other")];
+      expect(await read(byRoot)).toEqual({ canCreateAccount: true, requiresSso: true });
+      expect(await read(byAnn)).toEqual({ canCreateAccount: false, requiresSso: true });
+
+      // Into whichever org: the invitation is for the one it names.
+      await configure({ autoProvisionOrgId: staff });
+      expect(await read(byAnn)).toEqual({ canCreateAccount: true, requiresSso: true });
+      await done(admin.api("POST", `/v1/admin/orgs/${staff}/suspend`, {}));
+      expect(await read(byAnn)).toEqual({ canCreateAccount: false, requiresSso: true });
+      await done(admin.api("POST", `/v1/admin/orgs/${staff}/unsuspend`));
+
+      // Nobody has to use the provider now, and a password opens no account for Ann's guest.
+      await configure({ enforceSso: false });
+      expect(await read(byAnn)).toEqual({ canCreateAccount: false, requiresSso: false });
+      expect(await read(byRoot)).toEqual({ canCreateAccount: true, requiresSso: false });
+    } finally {
+      await closed.cloud.stop();
+    }
+  });
+});
+
 describe("the link to the dashboard", () => {
   it("is for whoever may use it", async () => {
     const own = await cloud.signUp("Dora");
@@ -387,6 +479,42 @@ const SERVER = process.env.CABRICODE_TEST_POSTGRES_URL ?? "";
 
 // PGlite has one connection, so nothing ever happens at once there.
 describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
+  it("mails no link to an address that the account leaves at that moment", async () => {
+    const database = await createDatabase(SERVER);
+    await database.upgrade();
+    const smtp = { url: Redacted.make(mail.url), from: "code@acme.test" };
+    const own = await startInstance({ smtp }, database.db);
+    try {
+      const [mover, other] = [await own.cloud.signUp("Mover"), await own.cloud.signUp("Other")];
+      const ask = (email: string) => done(own.cloud.client()("POST", RESET, { email }));
+      const waiting = () =>
+        own.rows(
+          `select pid from pg_stat_activity
+           where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+      await database.db.transaction(async (tx) => {
+        await saveProfile(
+          tx,
+          mover.id,
+          { name: "Mover", email: "elsewhere@example.com" },
+          { moved: true },
+        );
+        await ask(mover.email);
+        await vi.waitFor(async () => expect(await waiting()).toHaveLength(1), { timeout: 5_000 });
+      });
+      await vi.waitFor(async () => expect(await waiting()).toEqual([]), { timeout: 5_000 });
+      await ask(other.email);
+      await vi.waitFor(() => expect(mailTo(other.email)).toHaveLength(1), { timeout: 5_000 });
+      expect(mailTo(mover.email)).toEqual([]);
+      expect(
+        await own.rows(`select id from cabricode_password_resets where user_id = '${mover.id}'`),
+      ).toEqual([]);
+    } finally {
+      await own.cloud.stop();
+      expect(await database.drop()).toBe(0);
+    }
+  });
+
   it("takes a reset link once, and never deadlocks with other changes of the account", async () => {
     const database = await createDatabase(SERVER);
     await database.upgrade();

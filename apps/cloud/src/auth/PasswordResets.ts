@@ -139,7 +139,9 @@ export const layer = Layer.effect(
               isNotNull(account.password),
             ),
           )
-          .where(and(eq(user.email, address), isActiveUser));
+          .where(and(eq(user.email, address), isActiveUser))
+          // A new address ends the links to the old one, so it must see this link or come first.
+          .for("share", { of: user });
         if (!found || (await requiresSso(tx, address, { exceptSuperadmins: true }))) return null;
         return storeLink(tx, config, found.id);
       });

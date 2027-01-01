@@ -129,6 +129,8 @@ export function SettingsEnvironmentsRouteScreen() {
         <ScrollView
           alwaysBounceVertical
           contentInsetAdjustmentBehavior="automatic"
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           className="flex-1"
           contentContainerClassName="gap-6 px-5 pt-4"

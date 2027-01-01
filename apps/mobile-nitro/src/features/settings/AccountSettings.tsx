@@ -57,7 +57,7 @@ const ROLES: ReadonlyArray<{
 const ok = () => ({ title: mNow(msg("OK")), style: "cancel" as const });
 
 /** Runs one request at a time and says in an alert why it failed. */
-function useAccountRequest() {
+export function useAccountRequest() {
   const [pending, setPending] = useState(false);
   const running = useRef(false);
   const run = async (failureTitle: string, request: () => Promise<unknown>) => {

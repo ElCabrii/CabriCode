@@ -146,6 +146,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`add environment`,
             msg({ context: "settings search keyword" })`remote`,
             "tailscale",
+            msg("Cloud sandboxes"),
           ],
           open: openPage("Environments"),
         },

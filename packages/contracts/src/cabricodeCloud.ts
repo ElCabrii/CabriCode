@@ -310,6 +310,54 @@ export const CabriCodeAccountSession = Schema.Struct({
 });
 export type CabriCodeAccountSession = typeof CabriCodeAccountSession.Type;
 
+/** Whose key it is, for the clients to show. `envVarName` alone decides what a sandbox gets. */
+export const CabriCodeAccountProviderKind = Schema.Literals([
+  "anthropic",
+  "openai",
+  "google",
+  "openrouter",
+  "custom",
+]);
+export type CabriCodeAccountProviderKind = typeof CabriCodeAccountProviderKind.Type;
+
+/** An AI provider's key that someone keeps in their account. Nobody can read it back. */
+export const CabriCodeAccountProviderCredential = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  provider: CabriCodeAccountProviderKind,
+  label: Schema.String,
+  envVarName: Schema.String,
+  /** The last four characters at most. */
+  secretHint: Schema.String,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type CabriCodeAccountProviderCredential = typeof CabriCodeAccountProviderCredential.Type;
+
+/** Names that change how a shell, linker, runtime, or sandbox runs rather than naming an API key. */
+export const RESERVED_PROVIDER_ENV_VAR =
+  /^(?:PATH|HOME|USER|SHELL|ENV|IFS|BASH_ENV|BASH_FUNC.*|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PS4|LD_.*|DYLD_.*|GCONV_PATH|DOCKER_.*|NODE_(?:OPTIONS|PATH|EXTRA_CA_CERTS|TLS_REJECT_UNAUTHORIZED)|PYTHON(?:PATH|HOME|STARTUP)|PERL5?(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|CONFIG.*)|CABRICODE_SANDBOX_.*|BETTER_AUTH_.*)$/;
+
+/**
+ * Replaces the caller's credential of the same `envVarName`, if there is one. The cloud refuses a
+ * name that `RESERVED_PROVIDER_ENV_VAR` matches.
+ */
+export const CabriCodeAccountProviderCredentialUpsertInput = Schema.Struct({
+  provider: CabriCodeAccountProviderKind,
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(80), Schema.isPattern(/^\P{Cc}*$/u)),
+  envVarName: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{1,63}$/)),
+  /** Never trimmed. A single line: the cloud refuses any `\r`, `\n`, or `\0` in it. */
+  secret: Schema.RedactedFromValue(
+    Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(4_096),
+      Schema.isPattern(/\S/),
+      Schema.isPattern(/^[^\0]*$/),
+    ),
+  ),
+});
+export type CabriCodeAccountProviderCredentialUpsertInput =
+  typeof CabriCodeAccountProviderCredentialUpsertInput.Type;
+
 /** What the sign-in page needs to offer a provider, and nothing about its configuration. */
 export const CabriCodeSsoProviderSummary = Schema.Struct({
   providerId: TrimmedNonEmptyString,
@@ -1133,6 +1181,13 @@ export const CabriCodeSandboxConfig = Schema.Struct({
       Schema.String.check(Schema.isMaxLength(4_096), NoControlCharacters),
     ).check(Schema.isMaxProperties(50)),
   ),
+  /** Whether whoever launches keeps their files from one sandbox to the next. True when absent. */
+  persistentUserVolume: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether the provisioner gets the provider credentials of whoever launches, as `providerEnv`.
+   * True when absent.
+   */
+  injectRequesterCredentials: Schema.optionalKey(Schema.Boolean),
 });
 export type CabriCodeSandboxConfig = typeof CabriCodeSandboxConfig.Type;
 
@@ -1268,6 +1323,25 @@ const AccountGroup = HttpApiGroup.make("account")
       success: Schema.Struct({ revoked: Schema.Literal(true) }),
       error: ReadErrors,
     }),
+    HttpApiEndpoint.get("listProviderCredentials", "/v1/account/provider-credentials", {
+      success: Schema.Struct({
+        credentials: Schema.Array(CabriCodeAccountProviderCredential),
+      }),
+    }),
+    HttpApiEndpoint.put("saveProviderCredential", "/v1/account/provider-credentials", {
+      payload: CabriCodeAccountProviderCredentialUpsertInput,
+      success: CabriCodeAccountProviderCredential,
+      error: CabriCodeValidationError,
+    }),
+    HttpApiEndpoint.delete(
+      "deleteProviderCredential",
+      "/v1/account/provider-credentials/:credentialId",
+      {
+        params: { credentialId: TrimmedNonEmptyString },
+        success: HttpApiSchema.NoContent,
+        error: ReadErrors,
+      },
+    ),
   )
   .middleware(CabriCodeSessionAuth);
 

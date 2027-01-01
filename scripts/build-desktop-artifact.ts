@@ -2906,6 +2906,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           ),
           to: "Assets.car",
         },
+        // Tells DesktopUpdates.ts that macOS will refuse to update this app in place.
+        ...(signed
+          ? []
+          : [
+              {
+                from: path.join(repoRoot, "apps/desktop/resources/macos-unsigned/package-type"),
+                to: "package-type",
+              },
+            ]),
       ],
       category: "public.app-category.developer-tools",
       extendInfo: {

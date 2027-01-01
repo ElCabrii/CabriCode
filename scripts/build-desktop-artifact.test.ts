@@ -395,6 +395,26 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("marks an unsigned macOS app, which must not try to update itself", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const markerPaths = (signed: boolean) =>
+        createBuildConfig("mac", "dmg", "0.0.33", signed, false, undefined, undefined).pipe(
+          Effect.map((config) =>
+            (config.mac as { extraResources: Array<{ from: string; to: string }> }).extraResources
+              .filter(({ to }) => to === "package-type")
+              .map(({ from }) => from),
+          ),
+        );
+
+      const [marker] = yield* markerPaths(false);
+      assert.isDefined(marker);
+      // The value that DesktopUpdates.ts looks for.
+      assert.equal(yield* fs.readFileString(marker), "unsigned\n");
+      assert.deepEqual(yield* markerPaths(true), []);
+    }),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>

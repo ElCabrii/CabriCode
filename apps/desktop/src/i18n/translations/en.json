@@ -195,6 +195,7 @@
   "4188ef53a7b02ef1": "Images",
   "c38ec1ad5100c82e": "Manual update required",
   "3c4847d24c0a1ef3": ["CabriCode ", ["version"], " is available."],
+  "e262be2119e9fbd6": "This copy isn’t signed by Apple, so it can’t update itself. Download the new version and replace the app.",
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "9836bb67559ddebc": "Open downloads"
 }

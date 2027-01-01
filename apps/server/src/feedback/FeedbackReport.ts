@@ -230,6 +230,11 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "cabricode connect request cancel",
   "cabricode connect status",
   "cabricode connect unlink",
+  "cabricode harness",
+  "cabricode harness init",
+  "cabricode harness sync",
+  "cabricode harness status",
+  "cabricode harness link-project",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;

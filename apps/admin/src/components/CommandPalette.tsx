@@ -60,13 +60,12 @@ const signOut = async () => {
 };
 
 function useCommandGroups(): ReadonlyArray<CommandGroup> {
-  const { isSuperadmin } = useAdmin();
+  const { isSuperadmin, webAppUrl } = useAdmin();
   const [orgId, setOrgId] = useOrgFilter();
   const { data: orgs } = useQuery(orgsQuery);
   const navigate = useNavigate();
   const theme = useTheme();
   const pages = usePages();
-  const webUrl = import.meta.env.VITE_CABRICODE_WEB_URL;
 
   const scopes: ReadonlyArray<Command> = [
     ...(isSuperadmin
@@ -114,17 +113,13 @@ function useCommandGroups(): ReadonlyArray<CommandGroup> {
     {
       label: "Account",
       items: [
-        ...(webUrl
-          ? [
-              {
-                id: "web",
-                title: "Open CabriCode",
-                keywords: "web app",
-                icon: ExternalLinkIcon,
-                run: () => void window.open(webUrl, "_blank", "noopener"),
-              },
-            ]
-          : []),
+        {
+          id: "web",
+          title: "Open CabriCode",
+          keywords: "web app",
+          icon: ExternalLinkIcon,
+          run: () => void window.open(webAppUrl, "_blank", "noopener"),
+        },
         {
           id: "sign-out",
           title: "Sign out",

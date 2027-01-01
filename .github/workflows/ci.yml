@@ -22,7 +22,7 @@ jobs:
   # open: if the diff cannot be resolved, everything runs.
   changes:
     name: Changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       build: ${{ steps.detect.outputs.build }}
@@ -59,7 +59,7 @@ jobs:
   # Always runs, and only reads: a fork archive ships only when the fork's own CI built it.
   fork_archives:
     name: Fork archives
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout
@@ -115,7 +115,7 @@ jobs:
       contents: read
       id-token: write
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       # With a sparse checkout, actions/checkout fetches file contents in a second round
@@ -228,7 +228,7 @@ jobs:
     name: Build
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       # The desktop build and its checks read no source from the apps excluded here. Their
@@ -438,7 +438,7 @@ jobs:
     name: ${{ matrix.suite == 'mobile' && 'Test Mobile' || 'Test' }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Mobile's compiler and React transforms compete with the desktop build.
     # Split only when both packages are selected. Match the whole name so
@@ -536,6 +536,11 @@ jobs:
               contains(format(' {0} ', needs.changes.outputs.test_packages), ' @t3tools/mobile ')
               && 'mobile' || matrix.suite }}
 
+      # GitHub's Ubuntu images forbid the user namespaces that Cursor's command sandbox needs.
+      - name: Allow unprivileged user namespaces
+        if: matrix.suite == 'packages'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # `changes` lists the affected packages, or nothing when all of them are.
       - name: Test
         env:
@@ -619,7 +624,7 @@ jobs:
     name: Test Web ${{ matrix.shard }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -696,7 +701,7 @@ jobs:
     name: Test Server ${{ matrix.shard }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_server != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Shards take 2-5 minutes. When the shared task cache throttles reads, each
     # failed fetch stalls vp for 15-90s, which pushed shards past 10 minutes.
     timeout-minutes: 20
@@ -886,7 +891,7 @@ jobs:
     name: Rust
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       CARGO_INCREMENTAL: "0"
@@ -1014,7 +1019,7 @@ jobs:
     name: Release Smoke
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.release_smoke != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -1037,7 +1042,7 @@ jobs:
   # Always runs: these tests read the whole tree, so no package graph says when they matter.
   fork_tests:
     name: Fork Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       # The baseline documented in FORK.md. Update both in the same upstream sync.
@@ -1111,7 +1116,7 @@ jobs:
         release_smoke,
         fork_tests,
       ]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read

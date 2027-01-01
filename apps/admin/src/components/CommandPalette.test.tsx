@@ -1,11 +1,9 @@
 import { asOrgAdmin, asSuperadmin, AT, fakeCloud, openPage } from "../testkit/admin";
 
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { isModEnter, isPaletteShortcut } from "../lib/shortcuts";
 import { CommandMenu, matchesCommand } from "./CommandPalette";
-
-afterEach(() => void vi.unstubAllEnvs());
 
 const org = (id: string, name: string) => ({
   id,
@@ -37,7 +35,6 @@ const optionsFor = async (answers: typeof asSuperadmin) => {
 
 describe("the command palette", () => {
   it("offers a superadmin every page, every organization and the web app", async () => {
-    vi.stubEnv("VITE_CABRICODE_WEB_URL", "https://app.example.test");
     expect(await optionsFor(asSuperadmin)).toEqual([
       "Overview",
       "Analytics",
@@ -65,10 +62,9 @@ describe("the command palette", () => {
   });
 
   it("keeps what only a superadmin may do from an org admin", async () => {
-    vi.stubEnv("VITE_CABRICODE_WEB_URL", "");
     const options = await optionsFor(asOrgAdmin);
     expect(options).toContain("Acme acme (current)");
-    for (const hidden of ["Users", "All organizations", "Open CabriCode"]) {
+    for (const hidden of ["Users", "All organizations"]) {
       expect(options).not.toContain(hidden);
     }
   });

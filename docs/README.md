@@ -4,6 +4,8 @@
 
 ## Working on T3 Code
 
+CabriCode is a fork. Start with its [fork rules](../FORK.md) and its [technical requirements](../TRD.md): runbooks marked **Upstream only** don't apply to it.
+
 [Development](operations/00_development.md) · [Dev container](operations/01_devcontainer.md) · [Contributing](../CONTRIBUTING.md) · [Documentation policy](../AGENTS.md#documentation)
 
 ### Internals

@@ -38,7 +38,7 @@ async function publishRelease({
   context,
   core,
   token,
-  release: { channel, tag, target, name, notesFile, previousTag, isPrerelease, files },
+  release: { channel, tag, target, name, notice = "", notesFile, previousTag, isPrerelease, files },
   fetch = globalThis.fetch,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
@@ -215,7 +215,7 @@ async function publishRelease({
     tag_name: tag,
     target_commitish: channel === "preview" ? undefined : target,
     name,
-    body: body.slice(0, 124_999),
+    body: (notice + body).slice(0, 124_999),
     prerelease,
   };
   let draft;

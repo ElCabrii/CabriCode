@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root: docker build -f apps/admin/Dockerfile .
-FROM node:26.15.1-alpine AS build
-COPY --from=ghcr.io/pnpm/pnpm:12.26.0-alpine /opt/pnpm /opt/pnpm
+# What this builds runs on any processor, so building for another one needs no emulation.
+FROM --platform=$BUILDPLATFORM ghcr.io/pnpm/pnpm:12.26.0-alpine AS pnpm
+FROM --platform=$BUILDPLATFORM node:26.15.1-alpine AS build
+COPY --from=pnpm /opt/pnpm /opt/pnpm
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs ./
 COPY patches patches
@@ -19,9 +21,7 @@ COPY packages/contracts packages/contracts
 COPY packages/shared packages/shared
 COPY apps/admin apps/admin
 WORKDIR /app/apps/admin
-# Origin of the web app, for invitation links. Everything else is asked of the dashboard's own origin.
-ARG VITE_CABRICODE_WEB_URL=
-ENV VITE_CABRICODE_WEB_URL=$VITE_CABRICODE_WEB_URL
+# It asks everything of the dashboard's own origin, so one image serves any hostname.
 RUN ["node_modules/.bin/vp", "build"]
 
 # Runs as an unprivileged user, on 8080. The reverse proxy in front sends /api/auth and /v1 to cloud.

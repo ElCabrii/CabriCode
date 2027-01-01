@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
@@ -144,9 +145,13 @@ const checkForUpdatesFromMenu = Effect.fn("desktop.menu.checkForUpdates")(functi
       title: m(msg("Manual update required")),
       message: m(msg`CabriCode ${{ version: updateState.availableVersion }} is available.`),
       detail: m(
-        msg(
-          "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
-        ),
+        (yield* HostProcess.Platform) === "darwin"
+          ? msg(
+              "This copy isn’t signed by Apple, so it can’t update itself. Download the new version and replace the app.",
+            )
+          : msg(
+              "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+            ),
       ),
       buttons: [m(msg("Open downloads")), m(msg("Later"))],
       defaultId: 0,

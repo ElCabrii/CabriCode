@@ -257,6 +257,8 @@ describe("the overview", () => {
       counts: { orgs: 1, users: 1, environments: 1, onlineTunnels: 1, activeGrants: 0 },
     });
     expect(picked.counts).toEqual(theirs.counts);
+    // The dashboard links to the web app there.
+    expect(theirs.webAppUrl).toBe("http://app.test");
     expect(all.scope).toBe("instance");
     expect(all.counts.users).toBeGreaterThanOrEqual(6);
     expect(all.counts.orgs).toBeGreaterThan(theirs.counts.orgs);

@@ -1,9 +1,8 @@
 import { CopyButton } from "./CopyButton";
 import { Field, Input } from "./ui/field";
 
-const INVITATION_HINT = import.meta.env.VITE_CABRICODE_WEB_URL
-  ? "Send it to them. It opens in the CabriCode web app and is not shown again."
-  : "Send it to them; it is not shown again. It carries this dashboard's address, so put the web app's there first if that is another one.";
+const INVITATION_HINT =
+  "Send it to them. It opens in the CabriCode web app and is not shown again.";
 
 export function CopyLink({
   label,

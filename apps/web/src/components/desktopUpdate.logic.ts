@@ -5,6 +5,7 @@ import type {
   DesktopUpdateState,
 } from "@t3tools/contracts/ipc";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { isMacPlatform } from "@t3tools/shared/keybindingMatching";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
@@ -111,9 +112,14 @@ export function getArm64IntelBuildWarningDescription(
   );
 }
 
-export const manualUpdateGuidance = msg(
-  "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
-);
+export const manualUpdateGuidance = (platform: string) =>
+  isMacPlatform(platform)
+    ? msg(
+        "This copy isn’t signed by Apple, so it can’t update itself. Download the new version and replace the app.",
+      )
+    : msg(
+        "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+      );
 
 export function getDesktopUpdateButtonTooltip(
   state: DesktopUpdateState,

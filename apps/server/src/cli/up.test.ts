@@ -17,6 +17,7 @@ import * as Command from "effect/cli/Command";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { PinnedRuntimeInstallError } from "../cloud/pinnedRuntime.ts";
 import { upsertServiceEnv } from "./service.ts";
 import { connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
 
@@ -56,6 +57,15 @@ it.each([
 ])("$label", ({ setup, flags, expected }) => {
   expect(planRoutes(setup, flags)).toEqual(expected);
 });
+
+const downloadFailure = (
+  step: string,
+  answer?: { readonly httpStatus: number; readonly downloadHost: string },
+) =>
+  new BootService.BootServiceCommandError({
+    step,
+    cause: new PinnedRuntimeInstallError({ step, ...answer }),
+  });
 
 const SERVICE = {
   supported: true,
@@ -144,7 +154,7 @@ it.layer(
     readonly label: string;
     readonly installed: boolean;
     readonly status?: Partial<BootService.BootServiceStatus>;
-    readonly installFails?: boolean;
+    readonly installFails?: BootService.BootServiceError;
     readonly restartFails?: boolean;
     readonly fails?: boolean;
     readonly reportStatus?: boolean;
@@ -204,12 +214,57 @@ it.layer(
       prints: ["Fix that, then run `cabricode up --base-dir <baseDir>` again."],
       installed: true,
       status: { current: false },
-      installFails: true,
+      installFails: new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" }),
       env: "",
       args: ["--no-lan"],
       installs: 0,
       restarts: 0,
       envAfter: "",
+    },
+    {
+      label: "a failed download offers to run the server in this terminal",
+      prints: [
+        `Could not download CabriCode ${packageJson.version} while downloading the t3 release checksums (HTTP 403 from proxy.example). Keep this command running:`,
+        "serve --base-dir <baseDir> --lan",
+      ],
+      installed: false,
+      installFails: downloadFailure("downloading the t3 release checksums", {
+        httpStatus: 403,
+        downloadHost: "proxy.example",
+      }),
+      env: "",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=true\n",
+    },
+    {
+      label: "a failed download for an installed service is an error and keeps its settings",
+      prints: [
+        "while selecting a t3 release archive for darwin-x64. Fix that, then run `cabricode up --base-dir <baseDir>` again.",
+      ],
+      omits: "Keep this command running",
+      installed: true,
+      status: { current: false },
+      installFails: downloadFailure("selecting a t3 release archive for darwin-x64"),
+      fails: true,
+      env: "T3CODE_LAN=false\n",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=false\n",
+    },
+    {
+      label: "a download that fails its checksum is an error",
+      omits: "Keep this command running",
+      installed: false,
+      installFails: downloadFailure("verifying the t3 release archive checksum"),
+      fails: true,
+      env: "",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=true\n",
     },
     {
       label: "a failed restart puts service.env back and restarts on it",
@@ -282,10 +337,8 @@ it.layer(
                   baseDir,
                 }),
               )
-            : input.installFails === true
-              ? Effect.fail(
-                  new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" }),
-                )
+            : input.installFails !== undefined
+              ? Effect.fail(input.installFails)
               : Effect.sync(() => {
                   installs++;
                   return {

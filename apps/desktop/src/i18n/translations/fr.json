@@ -205,6 +205,7 @@
   "4188ef53a7b02ef1": "Images",
   "c38ec1ad5100c82e": "Mise à jour manuelle requise",
   "3c4847d24c0a1ef3": ["CabriCode ", ["version"], " est disponible."],
+  "e262be2119e9fbd6": "Cette copie n’est pas signée par Apple, elle ne peut donc pas se mettre à jour seule. Téléchargez la nouvelle version et remplacez l’app.",
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
   "9836bb67559ddebc": "Voir les téléchargements"
 }

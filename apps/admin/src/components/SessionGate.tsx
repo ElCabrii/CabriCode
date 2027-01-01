@@ -82,8 +82,9 @@ export function AdminGate({
   }
   // Asked without an org, only a superadmin's overview spans the instance.
   const isSuperadmin = access.data.scope === "instance";
+  const { webAppUrl } = access.data;
   return (
-    <AdminContext value={{ userId: user.id, email: user.email, isSuperadmin }}>
+    <AdminContext value={{ userId: user.id, email: user.email, isSuperadmin, webAppUrl }}>
       {children}
     </AdminContext>
   );

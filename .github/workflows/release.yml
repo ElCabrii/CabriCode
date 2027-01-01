@@ -57,7 +57,7 @@ jobs:
   preflight:
     name: Preflight
     if: github.repository == 'ElCabrii/CabriCode' && (github.event_name != 'schedule' || vars.PAUSE_NIGHTLY == 'false')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       release_channel: ${{ steps.release.outputs.release_channel }}
@@ -121,6 +121,14 @@ jobs:
                 version = process.env.DISPATCH_VERSION || nightly.version;
               }
               release = stableVersion(version);
+              // A build reports the version in its manifests, and nothing but a pull request can
+              // change those on main.
+              const { version: sourceVersion } = require('./apps/desktop/package.json');
+              if (!isDispatch && sourceVersion !== release.version) {
+                throw new Error(
+                  `${release.tag} points at a commit whose version is ${sourceVersion}. Run 'node .github/scripts/set-release-version.cjs ${release.version}' in a pull request, merge it, and tag that commit. See docs/operations/03_release.md.`,
+                );
+              }
             } else {
               // Preview is a manual-only test train: it exercises the release flow up to a
               // draft release for a commit end users must never receive. It stays a draft
@@ -155,7 +163,7 @@ jobs:
     name: Release quality checks
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.outputs.tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -184,7 +192,7 @@ jobs:
     name: Release tests
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.outputs.tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -211,6 +219,10 @@ jobs:
           sudo sed -i 's|http://|https://|g' /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config build-essential
 
+      # GitHub's Ubuntu images forbid the user namespaces that Cursor's command sandbox needs.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # The fork tests need full history; CI ran them on this commit.
       - name: Test
         run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@cabricode/fork-tests' test
@@ -221,7 +233,7 @@ jobs:
     name: Release web tests ${{ matrix.shard }}
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.outputs.tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -280,7 +292,7 @@ jobs:
     name: Release server tests ${{ matrix.shard }}
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.outputs.tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -354,7 +366,7 @@ jobs:
     name: Read relay tracing config
     needs: [preflight]
     if: ${{ github.repository == 'pingdotgg/t3code' && (needs.preflight.outputs.tag != '') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: production
     steps:
@@ -435,7 +447,7 @@ jobs:
     name: Build JS bundle
     needs: [preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
       npm_launcher_artifact_id: ${{ steps.npm_launcher.outputs.artifact-id }}
@@ -570,7 +582,7 @@ jobs:
       hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: macOS arm64
-      runner: macos-latest
+      runner: macos-26
       platform: mac
       target: dmg
       arch: arm64
@@ -593,7 +605,7 @@ jobs:
       hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: macOS x64
-      runner: macos-latest
+      runner: macos-26
       platform: mac
       target: dmg
       arch: x64
@@ -618,7 +630,7 @@ jobs:
       hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: Linux x64
-      runner: ubuntu-latest
+      runner: ubuntu-24.04
       platform: linux
       target: AppImage
       arch: x64
@@ -670,7 +682,7 @@ jobs:
       hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: Windows x64
-      runner: ubuntu-latest
+      runner: ubuntu-24.04
       verify_runner: windows-2025
       platform: win
       target: nsis
@@ -693,7 +705,7 @@ jobs:
       hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: Windows arm64
-      runner: ubuntu-latest
+      runner: ubuntu-24.04
       verify_runner: windows-11-arm
       platform: win
       target: nsis
@@ -708,7 +720,7 @@ jobs:
     name: Nitro Android APK
     needs: [preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release_channel == 'nightly' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     continue-on-error: true
     permissions:
@@ -785,13 +797,27 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # Skips itself with a warning when there is no signing key. With one, a failed build holds the
+  # release up like every other app, or people would miss an update that the notes announce.
+  android_apk:
+    name: Android app
+    needs: [preflight]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release_channel == 'stable' }}
+    uses: ./.github/workflows/cabricode-android-apk.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.ref }}
+      relay_url: ${{ vars.T3CODE_RELAY_URL }}
+      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
+
   # A short model summary over GitHub's full list. It runs beside the builds and
   # never holds up a release, which uses GitHub's generated notes without it.
   release_notes:
     name: Write release notes
     needs: [preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release_channel != 'preview' && needs.preflight.outputs.previous_tag != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 13
     continue-on-error: true
     permissions:
@@ -843,6 +869,64 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The cloud, web app and dashboard that deploy/docker-compose.yml runs, for stable releases only.
+  # They are pushed by version before the release is public, so no release is ever without them;
+  # `latest` moves after it. Everything runs on the runner's own processor: see the Dockerfiles.
+  images:
+    name: Container image ${{ matrix.image }}
+    needs: [preflight, quality, test, test_web, test_server]
+    if: ${{ !failure() && !cancelled() && needs.preflight.outputs.release_channel == 'stable' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [cloud, web, admin]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      # A promoted nightly still has the version before it.
+      - name: Update version strings
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: node .github/scripts/set-release-version.cjs "$RELEASE_VERSION"
+
+      # The token reaches docker only, never the build.
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/elcabrii/cabricode-${{ matrix.image }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          RELEASE_REF: ${{ needs.preflight.outputs.ref }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          # Like the files of a public release, its images are never replaced.
+          if [[ "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2> /dev/null)" == "false" ]] &&
+            docker buildx imagetools inspect "$IMAGE:$RELEASE_VERSION" > /dev/null; then
+            echo "::notice::$IMAGE:$RELEASE_VERSION is already released and is unchanged."
+            exit 0
+          fi
+          docker buildx create --use > /dev/null
+          docker buildx build . \
+            --file "apps/${{ matrix.image }}/Dockerfile" \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$RELEASE_VERSION" \
+            --label "org.opencontainers.image.revision=$RELEASE_REF" \
+            --tag "$IMAGE:$RELEASE_VERSION" \
+            --push
+
   release:
     name: Publish GitHub Release
     needs:
@@ -861,9 +945,11 @@ jobs:
         desktop_win_x64,
         desktop_win_arm64,
         nitro_android,
+        android_apk,
+        images,
       ]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_bundle.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
@@ -938,6 +1024,13 @@ jobs:
           name: nitro-android-apk
           path: ${{ runner.temp }}/nitro-android-apk
 
+      - name: Download the Android app
+        if: needs.android_apk.outputs.apk == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-apk
+          path: ${{ runner.temp }}/signed-android-apk
+
       # Installers verify archives against this file, so it is written from the
       # signed bytes that get uploaded, never from an earlier stage.
       - name: Write CLI archive checksums
@@ -1009,6 +1102,9 @@ jobs:
               # The merge above requires the macOS and Windows manifests.
               printf 'release-assets/*%s.yml\n' '' -linux -linux-arm64
             fi
+            if [[ "${{ needs.android_apk.outputs.apk }}" == "true" ]]; then
+              ls "$RUNNER_TEMP"/signed-android-apk/*.apk
+            fi
             # A failed or timed-out fetch can leave partial bytes, so list the APK
             # only when this attempt's fetch succeeded and Play had one ready.
             if [[ "${{ steps.android_apk.outcome }}" == "success" ]]; then
@@ -1057,6 +1153,11 @@ jobs:
           Built from `${{ needs.preflight.outputs.ref }}`.
           EOF
 
+      # GitHub's generated notes would start at the first commit of upstream's history.
+      - name: Write the notes of a first release
+        if: needs.preflight.outputs.release_channel != 'preview' && needs.preflight.outputs.previous_tag == ''
+        run: echo "The first ${{ needs.preflight.outputs.release_channel }} release of CabriCode. Start with the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/${{ needs.preflight.outputs.tag }}/docs/user/install.md)." > release-notes.md
+
       # See .github/scripts/publish-release.cjs for what a re-run does.
       - name: Publish release
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -1069,9 +1170,13 @@ jobs:
           PREVIOUS_TAG: ${{ needs.preflight.outputs.previous_tag }}
           IS_PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
           FILES: ${{ steps.release_files.outputs.files }}
+          MAC_SIGNED: ${{ needs.desktop_mac_arm64.outputs.signed == 'true' && needs.desktop_mac_x64.outputs.signed == 'true' }}
+          WINDOWS_SIGNED: ${{ needs.desktop_win_x64.outputs.signed == 'true' && needs.desktop_win_arm64.outputs.signed == 'true' }}
         with:
           script: |
             const { publishRelease } = require('./.github/scripts/publish-release.cjs');
+            const { releaseNotice } = require('./.github/scripts/release-notice.cjs');
+            const files = process.env.FILES.split('\n').filter(Boolean);
             await publishRelease({
               github,
               context,
@@ -1082,12 +1187,46 @@ jobs:
                 tag: process.env.RELEASE_TAG,
                 target: process.env.RELEASE_REF,
                 name: process.env.RELEASE_NAME,
+                notice: process.env.RELEASE_CHANNEL === 'preview' ? '' : releaseNotice({
+                  channel: process.env.RELEASE_CHANNEL,
+                  macSigned: process.env.MAC_SIGNED === 'true',
+                  windowsSigned: process.env.WINDOWS_SIGNED === 'true',
+                  androidApk: files.some((file) => file.endsWith('.apk')),
+                }),
                 notesFile: 'release-notes.md',
                 previousTag: process.env.PREVIOUS_TAG,
                 isPrerelease: process.env.IS_PRERELEASE === 'true',
-                files: process.env.FILES.split('\n').filter(Boolean),
+                files,
               },
             });
+
+  # Installs that follow `latest` move only once the release they belong to is public.
+  latest_images:
+    name: Point the latest images at this release
+    needs: [preflight, release]
+    if: ${{ !failure() && !cancelled() && needs.release.result == 'success' && needs.preflight.outputs.release_channel == 'stable' && needs.preflight.outputs.make_latest == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Move the latest tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "::warning::The latest release is $latest, so the latest images stay as they are."
+            exit 0
+          fi
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          for image in cloud web admin; do
+            name="ghcr.io/elcabrii/cabricode-$image"
+            docker buildx imagetools create --tag "$name:latest" "$name:$RELEASE_VERSION"
+          done
 
   # Repair the public pointer even on scheduled ticks that skip publication.
   # GitHub controls the order of releases.atom, which older installs still read.
@@ -1095,7 +1234,7 @@ jobs:
     name: Check the update feed
     needs: [preflight, release]
     if: ${{ !cancelled() && github.repository == 'ElCabrii/CabriCode' && ((github.event_name == 'schedule' && vars.PAUSE_NIGHTLY == 'false') || needs.preflight.outputs.release_channel == 'nightly') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
@@ -1163,7 +1302,7 @@ jobs:
     name: Publish CLI to npm
     needs: [preflight, build_bundle, release]
     if: ${{ github.repository == 'pingdotgg/t3code' && (!failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' && needs.preflight.outputs.release_channel != 'preview') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     # npm's trusted publisher for `t3` names this environment, which admits only
     # main and v* tags.
@@ -1259,7 +1398,7 @@ jobs:
     name: Build hosted web app
     needs: [preflight, relay_tracing_config]
     if: ${{ github.repository == 'pingdotgg/t3code' && (!cancelled() && needs.relay_tracing_config.result == 'success' && needs.preflight.outputs.release_channel != 'preview') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       deployment_url: ${{ steps.deploy.outputs.deployment_url }}
@@ -1357,7 +1496,7 @@ jobs:
     name: Deploy hosted web app
     needs: [preflight, build_web, release, publish_cli]
     if: ${{ github.repository == 'pingdotgg/t3code' && (!failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_web.result == 'success' && needs.release.result == 'success' && needs.publish_cli.result == 'success' && needs.preflight.outputs.release_channel != 'preview') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       DEPLOYMENT_URL: ${{ needs.build_web.outputs.deployment_url }}
@@ -1443,7 +1582,7 @@ jobs:
     name: Build marketing site
     needs: [preflight]
     if: ${{ github.repository == 'pingdotgg/t3code' && (!cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.release_channel == 'nightly') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       deployment_url: ${{ steps.deploy.outputs.deployment_url }}
@@ -1523,7 +1662,7 @@ jobs:
     name: Deploy marketing site
     needs: [preflight, build_marketing, release]
     if: ${{ github.repository == 'pingdotgg/t3code' && (!failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_marketing.result == 'success' && needs.release.result == 'success' && needs.preflight.outputs.release_channel == 'nightly') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       DEPLOYMENT_URL: ${{ needs.build_marketing.outputs.deployment_url }}
@@ -1575,16 +1714,25 @@ jobs:
 
   # Commits the version bump as the Release App. It installs nothing and runs no
   # dependency code, so that token never shares a runner with any.
+  # A pushed tag needs no bump: preflight requires the version in its commit. After a manual
+  # release without that app, this names the version to set in a pull request.
   finalize:
     name: Finalize release
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' && needs.preflight.outputs.release_channel == 'stable' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' && needs.preflight.outputs.release_channel == 'stable' && github.event_name == 'workflow_dispatch' }}
     needs: [preflight, release]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - id: app
+        name: Check for the Release App
+        env:
+          CONFIGURED: ${{ secrets.RELEASE_APP_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+        run: echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+
       # No owner input: the token covers this repository only, with contents write.
       - id: app_token
         name: Mint release app token
+        if: steps.app.outputs.configured == 'true'
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
@@ -1596,8 +1744,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ steps.app_token.outputs.token }}
-          persist-credentials: true
+          token: ${{ steps.app_token.outputs.token || github.token }}
+          persist-credentials: ${{ steps.app.outputs.configured == 'true' }}
           sparse-checkout: |
             /*
             !/.repos/
@@ -1605,6 +1753,7 @@ jobs:
 
       - id: app_bot
         name: Resolve GitHub App bot identity
+        if: steps.app.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           APP_SLUG: ${{ steps.app_token.outputs.app-slug }}
@@ -1624,9 +1773,15 @@ jobs:
         shell: bash
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          CONFIGURED: ${{ steps.app.outputs.configured }}
         run: |
           if git diff --quiet -- apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json; then
             echo "No version changes to commit."
+            exit 0
+          fi
+          if [[ "$CONFIGURED" != "true" ]]; then
+            echo "::warning::main still has another version. Run 'node .github/scripts/set-release-version.cjs $RELEASE_VERSION' in a pull request and merge it."
             exit 0
           fi
 
@@ -1660,7 +1815,7 @@ jobs:
         (needs.finalize.result == 'success' || needs.finalize.result == 'skipped')
       )
     needs: [preflight, release, deploy_web, finalize]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout

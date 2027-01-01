@@ -17,6 +17,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG, CLOUD_LINK_REVOKED } from "../cloud/config.ts";
+import { runtimeDownloadFailure } from "../cloud/pinnedRuntime.ts";
 import { hasCloudPublicConfig } from "../cloud/publicConfig.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
@@ -412,6 +413,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     }
   });
   let started = false;
+  let updateError: unknown;
   if (!before.service.supported) {
     yield* printServeCommand("Background service unavailable.");
   } else {
@@ -429,12 +431,23 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
           Effect.catchTags({
             BootServicePrerequisiteError: (error) => Effect.succeed({ failed: error.message }),
             BootServiceUnsupportedError: (error) => Effect.succeed({ failed: error.message }),
+            // The server runs without the download, and an old service still runs as it was.
+            BootServiceCommandError: (error) => {
+              const step = runtimeDownloadFailure(error.cause);
+              return step === undefined
+                ? Effect.fail(error)
+                : Effect.succeed({
+                    failed: `Could not download CabriCode ${packageJson.version} while ${step}.`,
+                    downloadError: error,
+                  });
+            },
           }),
           Effect.tapError(() => rollBack),
         );
     if ("failed" in result && before.service.installed) {
       // The old service still runs, so a foreground server would clash with it.
       yield* restoreServiceEnv;
+      if ("downloadError" in result) updateError = result.downloadError;
       yield* Console.log(
         `Service setup failed: ${result.failed} Fix that, then run \`${hints.up}\` again.`,
       );
@@ -485,6 +498,12 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       hints,
     )}`,
   );
+  if (updateError !== undefined) {
+    return yield* new CliError.UserError({
+      cause: updateError,
+      userMessage: "The background service was not updated.",
+    });
+  }
 });
 
 export const upCommand = Command.make("up", {

@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts/cabricodeCloud";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
+import { useAdmin } from "../../lib/admin";
 import { callAdmin } from "../../lib/adminApi";
 import { dispatchesQuery, type ScopeParams } from "../../lib/queries";
 import { ConfirmButton } from "../ConfirmButton";
@@ -29,7 +30,6 @@ const SOURCES: Record<CabriCodeDispatchTriggerSource, string> = {
   auto_rule: "A rule",
   chatops: "A webhook",
 };
-const webUrl = import.meta.env.VITE_CABRICODE_WEB_URL;
 
 export const cancelDispatch = ({ orgId }: ScopeParams, dispatchId: string) =>
   callAdmin((client) =>
@@ -37,13 +37,13 @@ export const cancelDispatch = ({ orgId }: ScopeParams, dispatchId: string) =>
   );
 
 function ThreadLink({ dispatch }: { readonly dispatch: CabriCodeAdminDispatch }) {
+  const { webAppUrl } = useAdmin();
   const { environmentId, issueKey, threadId } = dispatch;
   if (threadId === null) return <span className="text-muted-foreground">None</span>;
-  if (!webUrl) return <span className="font-mono text-xs break-all">{threadId}</span>;
   const path = [environmentId, threadId].map(encodeURIComponent).join("/");
   return (
     <a
-      href={new URL(path, webUrl).href}
+      href={new URL(path, webAppUrl).href}
       target="_blank"
       rel="noreferrer"
       aria-label={`Open the thread of ${issueKey}`}

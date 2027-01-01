@@ -1,4 +1,6 @@
-# CabriCode Cloud. Copy .env.example to .env, fill it in, then: docker compose up -d --build
+# CabriCode Cloud. Copy .env.example to .env, fill it in, then: docker compose up -d
+# That runs the published images of CABRICODE_VERSION, or builds this folder's code when there are none.
+# `docker compose up -d --build` always builds.
 # With COMPOSE_PROFILES=caddy that includes TLS; without it, put your own reverse proxy in front.
 # Guide: docs/user/self-hosting.md
 name: cabricode
@@ -11,7 +13,7 @@ x-hardened: &hardened
   security_opt: [no-new-privileges:true]
 
 x-cloud: &cloud
-  image: cabricode-cloud
+  image: ghcr.io/elcabrii/cabricode-cloud:${CABRICODE_VERSION:-latest}
   build:
     context: ..
     dockerfile: apps/cloud/Dockerfile
@@ -75,7 +77,7 @@ services:
   # the cloud's paths, which the reverse proxy puts together (see Caddyfile).
   web:
     <<: *hardened
-    image: cabricode-web
+    image: ghcr.io/elcabrii/cabricode-web:${CABRICODE_VERSION:-latest}
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
@@ -92,12 +94,10 @@ services:
 
   admin:
     <<: *hardened
-    image: cabricode-admin
+    image: ghcr.io/elcabrii/cabricode-admin:${CABRICODE_VERSION:-latest}
     build:
       context: ..
       dockerfile: apps/admin/Dockerfile
-      args:
-        VITE_CABRICODE_WEB_URL: ${VITE_CABRICODE_WEB_URL:-https://${CLOUD_DOMAIN}}
     restart: unless-stopped
     networks: [frontend]
     ports:
@@ -105,7 +105,7 @@ services:
 
   caddy:
     profiles: ["caddy"]
-    image: cabricode-caddy
+    # No `image`, so `docker compose pull` leaves it out: it is always built here.
     build:
       # A wildcard certificate needs the DNS challenge, which stock Caddy has no provider for.
       dockerfile_inline: |

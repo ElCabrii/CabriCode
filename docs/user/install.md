@@ -6,7 +6,7 @@ CabriCode runs coding agents on your computer (or server) and lets you control t
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch CabriCode first: on the Welcome page choose **Set up** for one [provider](#providers), install it if needed and sign in. Choose **Start**, open a folder and select [New thread](./thread-sidebar.md#start-a-thread). For local use, choose **Skip for now** at the CabriCode Cloud sign-in.
 
-CabriCode has no published release yet. Until the first [GitHub release](https://github.com/ElCabrii/CabriCode/releases), [run it from source](#run-from-source): the install scripts below have nothing to download. CabriCode isn't on npm, Homebrew, winget, or any other package manager, and packages named `t3`, `t3-code`, or `t3code` install T3 Code instead.
+CabriCode's only downloads are its [GitHub releases](https://github.com/ElCabrii/CabriCode/releases). If that page has no release yet, [run it from source](#run-from-source): the install scripts below have nothing to download. CabriCode isn't on npm, Homebrew, winget, or any other package manager, and packages named `t3`, `t3-code`, or `t3code` install T3 Code instead.
 
 To use a cloud that you host, the app must know its address. See [Self-hosting](./self-hosting.md#point-your-apps-at-the-cloud).
 
@@ -58,8 +58,21 @@ Where these guides say `cabricode <command>`, run `node apps/server/dist/bin.mjs
 
 Download the installer for macOS, Windows, or Linux from the [releases page](https://github.com/ElCabrii/CabriCode/releases).
 
+- **macOS**: See [Open an unsigned app](#open-an-unsigned-app).
+- **Windows**: See [Open an unsigned app](#open-an-unsigned-app).
 - **Ubuntu and Debian**: Install the `.deb` package. CabriCode asks for your password when it installs an update.
 - **Linux AppImage**: Make the file executable and run it directly. Extracted copies cannot update themselves. If you already extracted the app, point your shortcut to the original AppImage.
+
+### Open an unsigned app
+
+The macOS and Windows apps are not signed with a certificate yet, so your system warns you the first time. The notes of each release say which of its files are unsigned. Download them only from the releases page.
+
+- **macOS** says that Apple could not verify CabriCode. Choose **Done**, then open **System Settings → Privacy & Security** and choose **Open Anyway**.
+  - An unsigned app can't update itself. CabriCode tells you about a new version and opens the download page. Replace the app in **Applications** with the new one, and allow it again the same way. Your threads and settings stay.
+  - After each new version, macOS can ask again for permissions and for access to your keychain.
+- **Windows** says that it protected your PC. Choose **More info**, then **Run anyway**. Updates install themselves. If Smart App Control is on, Windows can block the app without offering that choice: use the [command line](#command-line) or [WSL](#windows-subsystem-for-linux) instead.
+
+If your organization manages your computer, it can block unsigned apps. Ask your administrator.
 
 ### The `cabricode` command
 
@@ -74,6 +87,8 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 ## Mobile app
 
 CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Open your cloud's web app in the phone's browser, or [build the mobile app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) with [the address of your cloud](./self-hosting.md#point-your-apps-at-the-cloud).
+
+**Android:** a release that has an Android app lists `cabricode-android-<version>.apk` among its files, for phones with a 64-bit ARM processor. Download it on the phone and open it, and allow your browser to install apps when Android asks. It doesn't update itself: install the next release's file over it. If you have an app that you built yourself, uninstall it first. Releases without this file have no Android app.
 
 The mobile app connects to a server on another machine via [remote access](./remote-access.md). If it crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 

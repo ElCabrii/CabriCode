@@ -10,6 +10,13 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
 
+# Without a limit, Docker keeps every line a container ever logged.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 x-cloud: &cloud
   image: cabricode-cloud
   build:
@@ -30,6 +37,7 @@ x-cloud: &cloud
 
 services:
   postgres:
+    logging: *logging
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -48,6 +56,7 @@ services:
     networks: [backend]
 
   migrate:
+    logging: *logging
     <<: [*cloud, *hardened]
     networks: [backend]
     command: ["migrate"]
@@ -59,6 +68,7 @@ services:
         condition: service_healthy
 
   cloud:
+    logging: *logging
     <<: [*cloud, *hardened]
     networks: [backend, frontend]
     restart: unless-stopped
@@ -74,6 +84,7 @@ services:
   # Static files, out of the database's reach. Both apps call their own origin, so each only works on one hostname with
   # the cloud's paths, which the reverse proxy puts together (see Caddyfile).
   web:
+    logging: *logging
     <<: *hardened
     image: cabricode-web
     build:
@@ -91,6 +102,7 @@ services:
       start_interval: 1s
 
   admin:
+    logging: *logging
     <<: *hardened
     image: cabricode-admin
     build:
@@ -104,6 +116,7 @@ services:
       - "127.0.0.1:${ADMIN_PORT:-8082}:8080"
 
   caddy:
+    logging: *logging
     profiles: ["caddy"]
     image: cabricode-caddy
     build:
@@ -141,6 +154,7 @@ services:
         condition: service_healthy
 
   cloudflared:
+    logging: *logging
     <<: *hardened
     profiles: ["cloudflared"]
     image: cloudflare/cloudflared:latest

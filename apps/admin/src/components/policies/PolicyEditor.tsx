@@ -272,6 +272,22 @@ export function PolicyEditor({
             />
           </Section>
           <Section
+            title="CabriCode Cloud address"
+            hint="The only cloud these machines may use. The desktop app and the cabricode command then ask nobody for it, and a machine linked to another cloud is unlinked. Empty lets people enter an address."
+          >
+            <Field label="Address (optional)">
+              <Input
+                type="url"
+                value={draft.connectAddress}
+                onChange={(event) => change({ connectAddress: event.target.value })}
+                placeholder="https://code.example.com"
+                pattern="[Hh][Tt][Tt][Pp][Ss]://[^/?#@]+/?"
+                title="An https address without a path"
+                autoComplete="off"
+              />
+            </Field>
+          </Section>
+          <Section
             title="Providers"
             hint="Which agents may run, and how they start. Pinned values apply to every instance of a provider. ACP Registry lets people add agents of their own choice."
           >

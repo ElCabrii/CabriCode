@@ -35,6 +35,7 @@ export interface PolicyDraft {
   readonly maxRuntimeMode: RuntimeMode | null;
   readonly clients: ReadonlyArray<ManagedPolicyClient>;
   readonly blocked: ReadonlyArray<PolicyCapability>;
+  readonly connectAddress: string;
   /** Not the same as every driver there is: a later version adds more. */
   readonly anyProvider: boolean;
   readonly allowedDrivers: ReadonlyArray<string>;
@@ -57,7 +58,8 @@ export const draftOf = (
   document: ManagedPolicyDocument | undefined,
   organizationName: string,
 ): PolicyDraft => {
-  const { providers, updates, maxRuntimeMode, clients, ...capabilities } = document?.limits ?? {};
+  const { providers, updates, maxRuntimeMode, clients, connectAddress, ...capabilities } =
+    document?.limits ?? {};
   return {
     organization: document?.organization ?? organizationName,
     supportUrl: document?.supportUrl ?? "",
@@ -66,6 +68,7 @@ export const draftOf = (
     blocked: (Object.keys(capabilities) as Array<PolicyCapability>).filter(
       (key) => capabilities[key] === false,
     ),
+    connectAddress: connectAddress ?? "",
     anyProvider: providers?.allowedDrivers === undefined,
     allowedDrivers:
       providers?.allowedDrivers ?? CABRICODE_POLICY_PROVIDERS.map(({ driver }) => driver),
@@ -132,6 +135,7 @@ export const readDraft = (draft: PolicyDraft): Result.Result<ManagedPolicyDocume
         clients: draft.clients,
       }),
       ...Object.fromEntries(draft.blocked.map((capability) => [capability, false])),
+      ...optional("connectAddress", draft.connectAddress.trim()),
       ...optional("providers", {
         ...(!draft.anyProvider && { allowedDrivers: draft.allowedDrivers }),
         ...optional(

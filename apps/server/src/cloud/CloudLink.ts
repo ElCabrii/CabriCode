@@ -265,7 +265,7 @@ export class CloudLinkEndpointUnavailableError extends Schema.TaggedError<CloudL
 
 const INTERNAL_OPERATION_MESSAGES = {
   "relay-url-unconfigured":
-    "T3CODE_RELAY_URL must be configured as a secure absolute HTTPS origin.",
+    "No CabriCode Cloud address is set. Run `cabricode connect`, or set T3CODE_RELAY_URL to its https address.",
   "generate-link-proof": "Could not generate environment link proof.",
   "persist-relay-config": "Could not persist environment relay configuration.",
   "register-endpoint-origin": "Could not register the managed endpoint origin.",
@@ -319,6 +319,7 @@ const isPermanentLinkError = Schema.is(
     CloudLinkProofReplayedError,
     CloudLinkProofUnavailableError,
     CloudLinkTunnelSupersededError,
+    ManagedLimits.ManagedPolicyRefusedError,
   ]),
 );
 
@@ -535,6 +536,7 @@ export class CloudLink extends Context.Service<
       | CloudLinkRelayConfigInvalidError
       | EnvironmentAuth.ServerAuthInternalError
       | CliTokenManager.CloudCliTokenManagerError
+      | ManagedLimits.ManagedPolicyRefusedError
     >;
     /** Links with an approved host request's challenge. Returns false when the request is gone. */
     readonly linkFromHostRequest: (
@@ -850,6 +852,9 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
   ) {
     const apply = Effect.gen(function* () {
       yield* validateRelayConfigPayload(payload);
+      if (!ManagedLimits.allowsCloud(managedPolicy, payload.relayUrl)) {
+        return yield* ManagedLimits.refuseCloud(managedPolicy, payload.relayUrl);
+      }
       yield* validateCloudMintPublicKey(payload.cloudMintPublicKey);
       // Reject unsupported runtimes before they can stop a healthy tunnel.
       if (
@@ -2083,6 +2088,26 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
       startManagedTunnelIfOriginConfirmed: notStarted,
       releaseManagedTunnelOnShutdown,
     });
+  }
+
+  const linkedRelayUrl = yield* secrets.get(RELAY_URL_SECRET).pipe(
+    Effect.map(Option.map(bytesToString)),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not read the linked cloud", { cause }).pipe(
+        Effect.as(Option.none()),
+      ),
+    ),
+  );
+  if (
+    Option.isSome(linkedRelayUrl) &&
+    !ManagedLimits.allowsCloud(managedPolicy, linkedRelayUrl.value)
+  ) {
+    yield* unlink().pipe(
+      Effect.tap(() => Effect.logInfo("Unlinked from a cloud the managed policy does not allow.")),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not unlink a cloud the managed policy does not allow", { cause }),
+      ),
+    );
   }
 
   return CloudLink.of({

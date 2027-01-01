@@ -26,31 +26,31 @@ const none = Option.none<boolean>();
 it.each([
   {
     label: "a new machine starts from CabriCode Cloud and asks",
-    setup: { installed: false, connect: false, lan: false },
+    setup: { installed: false, connect: false, cloudKnown: true, lan: false },
     flags: { connect: none, lan: none },
     expected: { routes: { connect: true, lan: false }, ask: ["connect", "lan"] },
   },
   {
-    label: "a build without CabriCode Cloud never offers it",
-    setup: { installed: false, connect: null, lan: false },
+    label: "a new machine that knows no cloud offers it, turned off",
+    setup: { installed: false, connect: false, cloudKnown: false, lan: false },
     flags: { connect: none, lan: none },
-    expected: { routes: { connect: false, lan: false }, ask: ["lan"] },
+    expected: { routes: { connect: false, lan: false }, ask: ["connect", "lan"] },
   },
   {
     label: "a rerun starts from the current setup",
-    setup: { installed: true, connect: false, lan: true },
+    setup: { installed: true, connect: false, cloudKnown: true, lan: true },
     flags: { connect: none, lan: none },
     expected: { routes: { connect: false, lan: true }, ask: ["connect", "lan"] },
   },
   {
     label: "a route flag on a new machine turns on only that route",
-    setup: { installed: false, connect: false, lan: false },
+    setup: { installed: false, connect: false, cloudKnown: true, lan: false },
     flags: { connect: none, lan: Option.some(true) },
     expected: { routes: { connect: false, lan: true }, ask: [] },
   },
   {
     label: "a route flag asks nothing and keeps the other route",
-    setup: { installed: true, connect: true, lan: true },
+    setup: { installed: true, connect: true, cloudKnown: true, lan: true },
     flags: { connect: none, lan: Option.some(false) },
     expected: { routes: { connect: true, lan: false }, ask: [] },
   },

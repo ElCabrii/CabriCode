@@ -2,6 +2,7 @@ import { SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE } from "@t3tools/contracts/deskt
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
@@ -10,6 +11,8 @@ import * as Command from "effect/cli/Command";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as CliError from "effect/cli/CliError";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as CabriCodeCloudAddress from "../cloud/cabricodeCloudAddress.ts";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
@@ -71,7 +74,11 @@ const runServerCommand = Effect.fnUntraced(
     const run = Effect.raceFirst(
       DatabaseMaintenance.withReclaimOnExit(
         config,
-        runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
+        runServer.pipe(
+          // Cloud sign-in and links then find the address a person entered with `cabricode connect`.
+          Effect.provide(CabriCodeCloudAddress.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+          Effect.provideService(ServerConfig.ServerConfig, config),
+        ),
       ),
       awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
     );

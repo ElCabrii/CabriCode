@@ -18,11 +18,12 @@ import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG, CLOUD_LINK_REVOKED } from "../cloud/config.ts";
 import { runtimeDownloadFailure } from "../cloud/pinnedRuntime.ts";
-import { hasCloudPublicConfig } from "../cloud/publicConfig.ts";
+import * as CabriCodeCloudAddress from "../cloud/cabricodeCloudAddress.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { chooseCloudAddress, cloudFlag, currentCloudAddress } from "./cabricodeCloudAddress.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import {
   connectSubcommands,
@@ -43,12 +44,10 @@ import * as CliService from "./service.ts";
 import { createUpdateProgress } from "./updateProgress.ts";
 
 export const UpConnectHooks = Context.Reference<{
-  readonly hasCloudPublicConfig: boolean;
   readonly linkEnvironmentForConnect: typeof linkEnvironmentForConnect;
   readonly disconnectCloud: typeof disconnectCloud;
 }>("@t3tools/server/cli/up/UpConnectHooks", {
   defaultValue: () => ({
-    hasCloudPublicConfig,
     linkEnvironmentForConnect,
     disconnectCloud,
   }),
@@ -60,8 +59,10 @@ type Routes = Readonly<Record<Route, boolean>>;
 /** How other devices reach this machine now. */
 interface Setup {
   readonly service: BootService.BootServiceStatus;
-  /** Null in builds without T3 Connect. Off when T3 Connect revoked the link. */
-  readonly connect: boolean | null;
+  /** Off when T3 Connect revoked the link. */
+  readonly connect: boolean;
+  /** Whether setup can turn T3 Connect on without asking which cloud to use. */
+  readonly cloudKnown: boolean;
   /** T3 Connect revoked the link; `t3 connect` links again. */
   readonly connectRevoked: boolean;
   readonly lan: boolean;
@@ -92,21 +93,19 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
     .pipe(Config.option)
     .parse(ConfigProvider.fromEnv({ env: entries }));
   const secrets = yield* ServerSecretStore.ServerSecretStore;
-  const { hasCloudPublicConfig: cloudEnabled } = yield* UpConnectHooks;
-  const connectRevoked = cloudEnabled && Option.isSome(yield* secrets.get(CLOUD_LINK_REVOKED));
-  const connect = cloudEnabled
-    ? connectEnabled({
-        cliDesired: yield* CliState.readCliDesiredCloudLink,
-        cliMode: yield* CliState.readCliDesiredLinkMode,
-        managedTunnel: Option.isSome(yield* secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG)),
-        revoked: connectRevoked,
-      })
-    : null;
+  const connectRevoked = Option.isSome(yield* secrets.get(CLOUD_LINK_REVOKED));
+  const connect = connectEnabled({
+    cliDesired: yield* CliState.readCliDesiredCloudLink,
+    cliMode: yield* CliState.readCliDesiredLinkMode,
+    managedTunnel: Option.isSome(yield* secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG)),
+    revoked: connectRevoked,
+  });
   // Another home's service doesn't read this home's service.env.
   const servesThisHome = service.installed && service.otherBaseDir === undefined;
   return {
     service,
     connect,
+    cloudKnown: (yield* currentCloudAddress) !== undefined,
     connectRevoked,
     lan: Option.getOrElse(lan, () => servesThisHome),
     lanFromOldDefault: Option.isNone(lan) && servesThisHome && entries.T3CODE_HOST === undefined,
@@ -116,16 +115,21 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
 
 /**
  * The routes `t3 up` starts from. With no route flag it asks about every
- * route, starting a machine with no service from T3 Connect. Any route flag
+ * route, starting a machine with no service from T3 Connect once its cloud is known. Any route flag
  * means it asks nothing and keeps the routes not named as they are.
  */
 export const planRoutes = (
-  setup: { readonly installed: boolean; readonly connect: boolean | null; readonly lan: boolean },
+  setup: {
+    readonly installed: boolean;
+    readonly connect: boolean;
+    readonly cloudKnown: boolean;
+    readonly lan: boolean;
+  },
   flags: { readonly connect: Option.Option<boolean>; readonly lan: Option.Option<boolean> },
 ) => {
   const ask = Option.isNone(flags.connect) && Option.isNone(flags.lan);
   const start = {
-    connect: setup.connect === true || (ask && !setup.installed && setup.connect !== null),
+    connect: setup.connect || (ask && !setup.installed && setup.cloudKnown),
     lan: setup.lan,
   };
   return {
@@ -133,9 +137,7 @@ export const planRoutes = (
       connect: Option.getOrElse(flags.connect, () => start.connect),
       lan: Option.getOrElse(flags.lan, () => start.lan),
     } satisfies Routes,
-    ask: ask
-      ? (["connect", "lan"] as const).filter((r) => r !== "connect" || setup.connect !== null)
-      : [],
+    ask: ask ? (["connect", "lan"] as const) : [],
   };
 };
 
@@ -188,18 +190,14 @@ const formatSetup = (setup: Setup, hints: Hints) => {
           ? `installed · CabriCode ${service.installedVersion ?? packageJson.version}`
           : "not installed",
     ],
-    ...(setup.connect === null
-      ? []
-      : [
-          [
-            "CabriCode Cloud",
-            setup.connect
-              ? "on · your CabriCode account"
-              : setup.connectRevoked
-                ? `off · link revoked. Run \`${hints.connect}\`.`
-                : "off",
-          ] as const,
-        ]),
+    [
+      "CabriCode Cloud",
+      setup.connect
+        ? "on · your CabriCode account"
+        : setup.connectRevoked
+          ? `off · link revoked. Run \`${hints.connect}\`.`
+          : "off",
+    ],
     [
       "Local network",
       setup.host !== undefined
@@ -246,6 +244,7 @@ const interactiveTerminal = () => Boolean(process.stdin.isTTY && process.stdout.
 
 const setUp = Effect.fn("cli.up")(function* (flags: {
   readonly baseDir: Option.Option<string>;
+  readonly cloud: Option.Option<string>;
   readonly connect: Option.Option<boolean>;
   readonly lan: Option.Option<boolean>;
   readonly yes: boolean;
@@ -267,20 +266,17 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       baseDir,
     });
   }
-  if (before.connect === null && Option.getOrElse(flags.connect, () => false)) {
-    return yield* new CliError.UserError({
-      cause: "connect",
-      userMessage: "CabriCode Cloud is unavailable in this build.",
-    });
-  }
 
-  const current = { connect: before.connect === true, lan: before.lan };
+  const current = { connect: before.connect, lan: before.lan };
   // A publish-only link is not "on", but a rollback must put it back.
   const priorPublishOnly =
-    connectHooks.hasCloudPublicConfig &&
     (yield* CliState.readCliDesiredCloudLink) &&
     (yield* CliState.readCliDesiredLinkMode) === "publish_only";
-  const plan = planRoutes({ ...before, installed: before.service.installed }, flags);
+  const plan = planRoutes(
+    { ...before, installed: before.service.installed },
+    // Naming a cloud asks for it.
+    { ...flags, connect: Option.orElse(flags.connect, () => Option.map(flags.cloud, () => true)) },
+  );
   const interactive = !flags.yes && interactiveTerminal();
   let routes = plan.routes;
   if (plan.ask.length > 0 && interactive) {
@@ -304,12 +300,14 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   } else if (plan.ask.length > 0 && !flags.yes && !before.service.installed) {
     return yield* new CliError.UserError({
       cause: "routes",
-      userMessage: `No terminal. Choose access with ${
-        before.connect === null ? "--lan" : "--connect or --lan"
-      }, or use --yes for the default. See \`cabricode up --help\`.`,
+      userMessage:
+        "No terminal. Choose access with --connect or --lan, or use --yes for the default. See `cabricode up --help`.",
     });
   }
-  if (routes.connect && !current.connect) yield* requireConnectAllowed;
+  if (routes.connect && (!current.connect || Option.isSome(flags.cloud))) {
+    yield* requireConnectAllowed;
+    yield* chooseCloudAddress({ cloud: flags.cloud, ...(flags.yes && { interactive: false }) });
+  }
   if (routes.lan && !current.lan) {
     const policy = yield* ManagedPolicy.ManagedPolicy;
     if (!ManagedLimits.allowsRemoteClients(policy)) {
@@ -493,7 +491,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   yield* Console.log(
     // From what took effect: a failed service step can undo a choice.
     `\nThis machine\n${formatSetup(after, hints)}\n\n${formatNextSteps(
-      { connect: after.connect === true, lan: after.lan },
+      { connect: after.connect, lan: after.lan },
       after.service.installed,
       hints,
     )}`,
@@ -508,6 +506,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
 
 export const upCommand = Command.make("up", {
   ...projectLocationFlags,
+  cloud: cloudFlag,
   connect: Flag.Boolean("connect").pipe(
     Flag.withDescription(
       "Allow access through CabriCode Cloud with your CabriCode account. Turn off with --no-connect.",
@@ -522,7 +521,7 @@ export const upCommand = Command.make("up", {
   ),
   yes: Flag.Boolean("yes").pipe(
     Flag.withDescription(
-      "Ask nothing. Keep the access settings; a new machine gets CabriCode Cloud. A restart stops running agent turns.",
+      "Ask nothing. Keep the access settings; a new machine gets CabriCode Cloud when its address is known. A restart stops running agent turns.",
     ),
     Flag.withDefault(false),
   ),
@@ -548,6 +547,7 @@ export const upCommand = Command.make("up", {
 
 export const connectCommand = Command.make("connect", {
   ...projectLocationFlags,
+  cloud: cloudFlag,
   headless: headlessFlag,
   ...hostRequestFlags,
 }).pipe(
@@ -556,6 +556,10 @@ export const connectCommand = Command.make("connect", {
   ),
   Command.withExamples([
     { command: "cabricode connect", description: "Sign in here and turn on CabriCode Cloud." },
+    {
+      command: "cabricode connect --cloud code.example.com",
+      description: "The same, naming your organization's cloud.",
+    },
     {
       command: "cabricode connect --for you@example.com --json",
       description: "Ask to join that account. Approve from a signed-in device, even hours later.",
@@ -570,6 +574,7 @@ export const connectCommand = Command.make("connect", {
           return yield* requestHostEnrollment({
             baseDir: flags.baseDir,
             address: flags.for.value,
+            cloud: flags.cloud,
             json: flags.json,
           });
         }
@@ -602,8 +607,7 @@ const setupJson = (setup: Setup) =>
         installedVersion: setup.service.installedVersion ?? null,
         otherBaseDir: setup.service.otherBaseDir ?? null,
       },
-      connect:
-        setup.connect === null ? null : { enabled: setup.connect, revoked: setup.connectRevoked },
+      connect: { enabled: setup.connect, revoked: setup.connectRevoked },
       lan: {
         enabled: setup.lan,
         inheritedDefault: setup.lanFromOldDefault,
@@ -634,7 +638,8 @@ export const statusCommand = Command.make("status", {
       // Only what readSetup reads: no database, unlike the T3 Connect commands.
       const setup = yield* readSetup().pipe(
         Effect.provide(
-          Layer.merge(CliService.layer(config), ServerSecretStore.layer).pipe(
+          Layer.merge(CliService.layer(config), CabriCodeCloudAddress.layer).pipe(
+            Layer.provideMerge(ServerSecretStore.layer),
             Layer.provideMerge(ServerConfig.layer(config)),
           ),
         ),

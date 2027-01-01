@@ -53,6 +53,13 @@ const HttpsUrl = TrimmedNonEmptyString.check(
   }),
 );
 
+/** Compared as a whole, so it may not carry a path: that would match no cloud. */
+const HttpsOrigin = TrimmedNonEmptyString.check(
+  Schema.makeFilter((value: string) => /^https:\/\/[^\s/?#@]+\/?$/i.test(value.trim()), {
+    expected: "an https URL without a path",
+  }),
+);
+
 export const ManagedUpdatesPolicy = Schema.Struct({
   mode: ManagedUpdatesMode,
   /** A generic electron-updater feed the desktop app updates from instead of GitHub. */
@@ -77,6 +84,8 @@ export const ManagedPolicyLimits = Schema.Struct({
   clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
   /** `false` turns CabriCode Cloud off and unlinks this machine. */
   connect: Schema.optionalKey(Schema.Boolean),
+  /** The one CabriCode Cloud this machine may use. Nobody is asked for an address. */
+  connectAddress: Schema.optionalKey(HttpsOrigin),
   webhookTasks: Schema.optionalKey(Schema.Boolean),
   /** Can only turn product analytics off, never force it on. */
   telemetry: Schema.optionalKey(Schema.Boolean),

@@ -20,7 +20,7 @@ const listedPaths = (command: Command.Command.Any, prefix: string): ReadonlyArra
 describe("resolveFeedbackSubject", () => {
   it.effect("keeps every listed cabricode command as the subject", () =>
     Effect.gen(function* () {
-      const paths = listedPaths(yield* makeCli({ cloudEnabled: true }), "");
+      const paths = listedPaths(yield* makeCli(), "");
       expect(paths).toContain("cabricode thread send");
       expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
     }),

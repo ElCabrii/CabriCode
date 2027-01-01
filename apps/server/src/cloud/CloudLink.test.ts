@@ -635,6 +635,39 @@ it.effect("unlinks on startup and refuses to link when the policy turns Connect 
   ),
 );
 
+it.effect("keeps to the one cloud the policy names", () =>
+  withService(
+    {
+      policy: {
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: { connectAddress: "https://relay.test" },
+      },
+      seed: [
+        [CLOUD_LINKED_USER_ID, "user-1"],
+        [RELAY_URL_SECRET, "https://other.test"],
+      ],
+    },
+    ({ link, secrets }) =>
+      Effect.gen(function* () {
+        assert.isTrue(Option.isNone(yield* secrets.get(CLOUD_LINKED_USER_ID)));
+        const linkTo = (relayUrl: string) =>
+          link.applyRelayConfig({
+            relayUrl,
+            cloudUserId: "user-1",
+            environmentCredential: "credential",
+            cloudMintPublicKey: cloudMintKeys.publicKey,
+            endpointRuntime: null,
+          });
+        const refused = yield* linkTo("https://other.test").pipe(Effect.flip);
+        assert.equal(refused._tag, "ManagedPolicyRefusedError");
+        assert.isTrue(Option.isNone(yield* secrets.get(CLOUD_LINKED_USER_ID)));
+        yield* linkTo("https://relay.test");
+        assert.equal(yield* readSecretText(secrets, CLOUD_LINKED_USER_ID), "user-1");
+      }),
+  ),
+);
+
 it.effect("clears and cancels pending host enrollment on unlink and skips stale host links", () => {
   const seenUrls: Array<string> = [];
   return withService(

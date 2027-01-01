@@ -56,6 +56,7 @@ import {
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
+import * as CabriCodeCloudAddress from "../cloud/cabricodeCloudAddress.ts";
 import { relayUrlConfig } from "../cloud/publicConfig.ts";
 import * as RelayTracing from "../cloud/relayTracing.ts";
 import * as ServerConfig from "../config.ts";
@@ -66,6 +67,7 @@ import {
   readLiveServerRuntimeState,
   readPersistedServerRuntimeState,
 } from "../serverRuntimeState.ts";
+import { chooseCloudAddress, cloudFlag, currentCloudAddress } from "./cabricodeCloudAddress.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as RunningServer from "./runningServer.ts";
 import { resolveHostCliHint } from "./invocation.ts";
@@ -159,6 +161,8 @@ function stringToBytes(value: string): Uint8Array {
 }
 
 interface CloudCliStatus {
+  /** The CabriCode Cloud this machine signs in to, linked or not. */
+  readonly address: string | null;
   readonly desired: boolean;
   readonly authenticated: boolean;
   readonly linked: boolean;
@@ -204,6 +208,7 @@ function formatCloudStatus(
 
   return [
     "CabriCode Cloud",
+    `  Address: ${status.address ?? "not set"}`,
     `  Exposure: ${publishOnly ? "publish-only" : status.desired ? "enabled" : "disabled"}`,
     `  Authorization: ${status.authenticated ? "stored credential" : "missing"}`,
     `  Environment link: ${provisioned}`,
@@ -476,6 +481,7 @@ export const runCloudCommand = Effect.fn("cloud.cli.run_cloud_command")(function
     | ServerConfig.ServerConfig
     | ServerEnvironment.ServerEnvironmentIdentity
     | ManagedPolicy.ManagedPolicy
+    | CabriCodeCloudAddress.CabriCodeCloudAddress
   >,
   options?: {
     readonly quietLogs?: boolean;
@@ -486,6 +492,7 @@ export const runCloudCommand = Effect.fn("cloud.cli.run_cloud_command")(function
   const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
   const layerRuntime = Layer.mergeAll(
     ServerSecretStore.layer,
+    CabriCodeCloudAddress.layer.pipe(Layer.provide(ServerSecretStore.layer)),
     CliTokenManager.layer.pipe(
       Layer.provide(ServerSecretStore.layer),
       Layer.provide(ExternalLauncher.layer),
@@ -531,6 +538,7 @@ export { linkEnvironmentForConnect };
 
 const connectLoginCommand = Command.make("login", {
   ...projectLocationFlags,
+  cloud: cloudFlag,
   headless: headlessFlag,
 }).pipe(
   Command.withDescription("Authorize the CabriCode Cloud CLI without enabling remote access."),
@@ -540,6 +548,7 @@ const connectLoginCommand = Command.make("login", {
       Effect.gen(function* () {
         yield* requireConnectAllowed;
         yield* Console.log("CabriCode Cloud\n");
+        yield* chooseCloudAddress(flags);
         const identity = yield* authorizeCli(flags);
         yield* Console.log(`✓ Signed in${connectedAs(identity)}`);
       }),
@@ -549,6 +558,7 @@ const connectLoginCommand = Command.make("login", {
 
 const connectLinkCommand = Command.make("link", {
   ...projectLocationFlags,
+  cloud: cloudFlag,
   headless: headlessFlag,
   publishOnly: Flag.Boolean("publish-only").pipe(
     Flag.withDescription(
@@ -564,6 +574,7 @@ const connectLinkCommand = Command.make("link", {
       Effect.gen(function* () {
         yield* requireConnectAllowed;
         yield* Console.log("CabriCode Cloud\n");
+        yield* chooseCloudAddress(flags);
         const linked = yield* linkEnvironmentForConnect(flags);
         const config = yield* ServerConfig.ServerConfig;
         const running = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
@@ -718,6 +729,7 @@ const connectStatusCommand = Command.make("status", {
         const reachability =
           desired && linkMode === "managed" ? yield* checkLiveReachability() : null;
         const status: CloudCliStatus = {
+          address: (yield* currentCloudAddress) ?? null,
           desired,
           authenticated,
           linked: Option.isSome(cloudUserId),

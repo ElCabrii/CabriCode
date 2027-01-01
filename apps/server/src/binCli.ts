@@ -9,7 +9,6 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
-import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -45,7 +44,6 @@ import type { updateCommand } from "./cli/update.ts";
 import type { usageCommand } from "./cli/usage.ts";
 import type { workflowCommand } from "./cli/workflow.ts";
 import { isServerRunning } from "./cli/serverStop.ts";
-import { hasCloudPublicConfig } from "./cloud/hasCloudPublicConfig.ts";
 import {
   extendConnectionAttemptTimeout,
   keepOutboundFetchOnHttp1,
@@ -57,30 +55,6 @@ const layerCliRuntime = Layer.mergeAll(
   NodeCrypto.layer,
   NetService.layer,
   FetchHttpClient.layer,
-);
-
-const connectPublicConfigMissingMessage =
-  "CabriCode Cloud commands are unavailable: this build is missing CabriCode Cloud public configuration.";
-
-class ConnectPublicConfigMissingError extends CliError.UserError {
-  override get message() {
-    return connectPublicConfigMissingMessage;
-  }
-}
-
-const connectUnavailableCommand = Command.make("connect", {
-  command: Argument.String("command").pipe(Argument.variadic),
-}).pipe(
-  Command.withDescription("CabriCode Cloud is unavailable in builds without public configuration."),
-  Command.unlisted,
-  Command.withHandler(() =>
-    Effect.fail(
-      new CliError.ShowHelp({
-        commandPath: ["cabricode", "connect"],
-        errors: [new ConnectPublicConfigMissingError({ cause: connectPublicConfigMissingMessage })],
-      }),
-    ),
-  ),
 );
 
 const helpCommand = Command.make("help").pipe(
@@ -153,8 +127,7 @@ type LoadedCliSubcommand =
   | typeof policyCommand
   | typeof harnessCommand
   | typeof triageCommand
-  | typeof connectCommand
-  | typeof connectUnavailableCommand;
+  | typeof connectCommand;
 
 type CliSubcommand = LoadedCliSubcommand | ReturnType<typeof makeSubcommandStub>;
 
@@ -166,9 +139,7 @@ interface LazySubcommandDescriptor {
   readonly load: () => Promise<LoadedCliSubcommand>;
 }
 
-function makeSubcommandEntries(
-  cloudEnabled: boolean,
-): ReadonlyArray<CliSubcommand | LazySubcommandDescriptor> {
+function makeSubcommandEntries(): ReadonlyArray<CliSubcommand | LazySubcommandDescriptor> {
   return [
     helpCommand,
     {
@@ -341,14 +312,12 @@ function makeSubcommandEntries(
         "Investigate a CabriCode problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
       load: () => import("./cli/triage.ts").then((m) => m.triageCommand),
     },
-    cloudEnabled
-      ? {
-          name: "connect",
-          description:
-            "Set up CabriCode Cloud for this machine. Same as `cabricode up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
-          load: () => import("./cli/up.ts").then((m) => m.connectCommand),
-        }
-      : connectUnavailableCommand,
+    {
+      name: "connect",
+      description:
+        "Set up CabriCode Cloud for this machine. Same as `cabricode up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
+      load: () => import("./cli/up.ts").then((m) => m.connectCommand),
+    },
   ];
 }
 
@@ -366,14 +335,8 @@ function subcommandsToLoad(args: ReadonlyArray<string>): "all" | ReadonlySet<str
     : new Set(args);
 }
 
-async function buildCli({
-  cloudEnabled = hasCloudPublicConfig,
-  args,
-}: {
-  readonly cloudEnabled?: boolean;
-  readonly args?: ReadonlyArray<string>;
-} = {}) {
-  const entries = makeSubcommandEntries(cloudEnabled);
+async function buildCli({ args }: { readonly args?: ReadonlyArray<string> } = {}) {
+  const entries = makeSubcommandEntries();
   const selection = args === undefined ? "all" : subcommandsToLoad(args);
 
   const subcommands: ReadonlyArray<CliSubcommand> = await Promise.all(
@@ -406,19 +369,11 @@ async function buildCli({
   );
 }
 
-export const makeCli = (options?: {
-  readonly cloudEnabled?: boolean;
-  readonly args?: ReadonlyArray<string>;
-}) => Effect.promise(() => buildCli(options));
+export const makeCli = (options?: { readonly args?: ReadonlyArray<string> }) =>
+  Effect.promise(() => buildCli(options));
 
-export const runCliWith = (
-  args: ReadonlyArray<string>,
-  options?: { readonly version?: string; readonly cloudEnabled?: boolean },
-) =>
-  makeCli({
-    args,
-    ...(options?.cloudEnabled === undefined ? {} : { cloudEnabled: options.cloudEnabled }),
-  }).pipe(
+export const runCliWith = (args: ReadonlyArray<string>, options?: { readonly version?: string }) =>
+  makeCli({ args }).pipe(
     Effect.flatMap((command) =>
       Command.runWith(command, { version: options?.version ?? packageJson.version })(args),
     ),

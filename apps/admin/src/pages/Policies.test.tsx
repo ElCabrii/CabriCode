@@ -54,6 +54,7 @@ const FULL = Schema.decodeSync(ManagedPolicyDocument)({
     maxRuntimeMode: "auto",
     clients: ["desktop"],
     connect: false,
+    connectAddress: "https://code.example.com",
     mcpGateway: false,
     providers: {
       allowedDrivers: ["codex", "claudeAgent"],
@@ -113,6 +114,7 @@ describe("a policy's form", () => {
     [{ settings: '{ "a": { "value": 1, "locked": true, "lock": true } }' }, "lock"],
     [{ organization: " " }, "organization"],
     [{ feedUrl: "http://updates.example.com" }, "an https URL"],
+    [{ connectAddress: "https://code.example.com/path" }, "an https URL without a path"],
     [
       { pins: { codex: { ...EMPTY_PIN, environment: [{ id: 0, name: "1A", value: "" }] } } },
       "environment",

@@ -159,7 +159,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
-import { hasCloudPublicConfig, hostedAppUrlConfig } from "./cloud/publicConfig.ts";
+import { hostedAppUrlConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -1417,15 +1417,13 @@ export const layerApplication = Layer.unwrap(
                 ),
               ),
             }).pipe(Effect.forkScoped);
-            const wantsCliLink = hasCloudPublicConfig
-              ? yield* CloudCliState.readCliDesiredCloudLink.pipe(
-                  Effect.catch((cause) =>
-                    Effect.logWarning("Failed to read the desired T3 Connect link", { cause }).pipe(
-                      Effect.as(false),
-                    ),
-                  ),
-                )
-              : false;
+            const wantsCliLink = yield* CloudCliState.readCliDesiredCloudLink.pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Failed to read the desired T3 Connect link", { cause }).pipe(
+                  Effect.as(false),
+                ),
+              ),
+            );
             // Recover reads so this fiber still registers and consumes recovery requests.
             const desiredCliLinkMode = wantsCliLink
               ? yield* CloudCliState.readCliDesiredLinkMode.pipe(
@@ -1479,27 +1477,25 @@ export const layerApplication = Layer.unwrap(
                   : Effect.void,
               ),
             );
-            if (hasCloudPublicConfig) {
-              yield* HostEnrollment.runHostEnrollment((record, challenge) =>
-                cloudLink
-                  .linkFromHostRequest(localOrigin, {
-                    relayUrl: record.relayUrl,
-                    requestId: record.requestId,
-                    challenge,
-                  })
-                  .pipe(
-                    // A failed install can still leave a usable link; let registration recover it.
-                    Effect.tapError(() => registerAfterLink),
-                    Effect.tap((linked) =>
-                      linked
-                        ? Effect.logInfo("T3 Connect host request linked").pipe(
-                            Effect.andThen(registerAfterLink),
-                          )
-                        : Effect.void,
-                    ),
+            yield* HostEnrollment.runHostEnrollment((record, challenge) =>
+              cloudLink
+                .linkFromHostRequest(localOrigin, {
+                  relayUrl: record.relayUrl,
+                  requestId: record.requestId,
+                  challenge,
+                })
+                .pipe(
+                  // A failed install can still leave a usable link; let registration recover it.
+                  Effect.tapError(() => registerAfterLink),
+                  Effect.tap((linked) =>
+                    linked
+                      ? Effect.logInfo("T3 Connect host request linked").pipe(
+                          Effect.andThen(registerAfterLink),
+                        )
+                      : Effect.void,
                   ),
-              ).pipe(Effect.forkScoped);
-            }
+                ),
+            ).pipe(Effect.forkScoped);
             // Jitter registrations so update waves do not hit the relay simultaneously.
             if (!startedConfirmed && desiredCliLinkMode !== "publish_only") {
               const jitter = yield* Random.nextIntBetween(

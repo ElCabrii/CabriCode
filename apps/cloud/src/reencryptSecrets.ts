@@ -18,6 +18,7 @@ import { account, jwks } from "./persistence/auth-schema.ts";
 import {
   accountProviderCredentials,
   chatOpsEndpoints,
+  heldWebhooks,
   mintKeys,
   orgPolicyKeys,
   sandboxTemplates,
@@ -27,6 +28,7 @@ import {
 } from "./persistence/schema.ts";
 import { policyKeyUse } from "./policy/policyKeys.ts";
 import { templateSecretUse } from "./sandboxes/SandboxDriver.ts";
+import { heldWebhookUse } from "./tunnel/HeldWebhooks.ts";
 
 /** Names the row and nothing of what is in it. */
 class UnreadableSecretError extends Schema.TaggedError<UnreadableSecretError>()(
@@ -161,6 +163,29 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
     .from(webhooks)
     .orderBy(webhooks.id)
     .for(LOCK);
+  const held = await tx
+    .select({ row: heldWebhooks.id })
+    .from(heldWebhooks)
+    .orderBy(heldWebhooks.id);
+  let heldReencrypted = 0;
+  // One by one: each may be a megabyte, and a machine may take one meanwhile.
+  for (const { row } of held) {
+    const stored = await tx
+      .select({ row: heldWebhooks.id, encrypted: heldWebhooks.requestEncrypted })
+      .from(heldWebhooks)
+      .where(eq(heldWebhooks.id, row))
+      .for(LOCK);
+    const { reencrypted } = await move(
+      "cabricode_held_webhooks",
+      stored.map((entry) => ({
+        ...entry,
+        write: (requestEncrypted) =>
+          tx.update(heldWebhooks).set({ requestEncrypted }).where(eq(heldWebhooks.id, row)),
+      })),
+      ours(heldWebhookUse),
+    );
+    heldReencrypted += reencrypted;
+  }
 
   return {
     cabricode_sso_providers: await move(
@@ -284,6 +309,7 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
       })),
       ours(webhookSecretUse),
     ),
+    cabricode_held_webhooks: { total: held.length, reencrypted: heldReencrypted },
   };
 };
 

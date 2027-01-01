@@ -8,6 +8,7 @@ import {
   createAccessSettingsAtom,
   createAccessSettingWriter,
   isAccessSettingSaving,
+  organizationSkills,
   tunnelOffQuestion,
   tunnelProblems,
 } from "@t3tools/client-runtime/access-settings";
@@ -82,6 +83,7 @@ const ICONS: Record<AccessSettingId, string> = {
   preview: "desktopcomputer",
   activity: "bell.badge",
   webhooks: "tray.and.arrow.down",
+  orgSkills: "book",
 };
 
 /** The switches of Sharing & access, each written to every environment in view that can take it. */
@@ -130,6 +132,21 @@ export function AccessSettingsSection(props: {
           />
         );
       })}
+      {organizationSkills(settings, m).map(({ environmentId, label, message }) => (
+        <MatrixListRow
+          key={`skills:${environmentId}`}
+          leading={<Icon name={ICONS.orgSkills} size={22} color={theme.icon} />}
+          oneLine
+          title={m(msg("Skills of your organization"))}
+          note={{ tone: "muted", text: label }}
+          chevron
+          onPress={() =>
+            void showAlert(mNow(msg("Skills of your organization")), message, [
+              { title: mNow(msg("Close")), style: "cancel" },
+            ])
+          }
+        />
+      ))}
       {tunnelProblems(settings, m).map((problem) => (
         <MatrixListRow
           key={problem.environmentId}

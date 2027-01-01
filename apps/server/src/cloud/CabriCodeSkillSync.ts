@@ -1,7 +1,7 @@
 /**
  * Keeps a copy of the org's skills, prompts and agent profiles in `<stateDir>/org-skills/<orgSlug>`
  * while this machine is linked. The cloud decides what the machine gets, and what it no longer
- * lists goes. Nothing runs these files: they are there for people and agents to read.
+ * lists goes. CabriCodeOrgSkillLinks.ts links the skills among them into the agents here.
  *
  * @module cloud/CabriCodeSkillSync
  */
@@ -30,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { readLinkedCloud } from "../issue/IssueTrackerHostLive.ts";
+import * as CabriCodeOrgSkillLinks from "./CabriCodeOrgSkillLinks.ts";
 
 const LINK_CHECK_INTERVAL = "30 seconds";
 const SYNC_INTERVAL = Duration.minutes(5);
@@ -198,13 +199,18 @@ export const make = Effect.fnUntraced(function* <E>(source: {
   readonly stateDir: string;
   /** Null while the machine is not linked. */
   readonly linkedCloud: Effect.Effect<LinkedCloud | null, E>;
+  /** Runs once the files are what the cloud lists. */
+  readonly onSynced?: Effect.Effect<void>;
 }) {
   const files = yield* makeFiles(source.stateDir);
   const httpClient = yield* HttpClient.HttpClient;
 
   /** Once: what the cloud has for this machine, or nothing without a link. */
   const sync = Effect.fn("CabriCodeSkillSync.sync")(function* (cloud: LinkedCloud | null) {
-    if (cloud === null) return yield* files.clear();
+    if (cloud === null) {
+      yield* files.clear();
+      return yield* source.onSynced ?? Effect.void;
+    }
     const client = yield* CabriCodeApi.makeCloudClient(cloud).pipe(
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
@@ -221,6 +227,7 @@ export const make = Effect.fnUntraced(function* <E>(source: {
       Effect.catchIf(isRefusal, () => Effect.succeed(null)),
     );
     yield* answer === null ? files.clear() : files.write(answer.org.slug, answer.list);
+    yield* source.onSynced ?? Effect.void;
   });
 
   const repeat = Effect.fnUntraced(function* (cloud: LinkedCloud | null) {
@@ -265,7 +272,13 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const { keepSyncing } = yield* make({ stateDir, linkedCloud: readLinkedCloud(secrets) });
+    const links = yield* CabriCodeOrgSkillLinks.CabriCodeOrgSkillLinks;
+    const { keepSyncing } = yield* make({
+      stateDir,
+      linkedCloud: readLinkedCloud(secrets),
+      // It tries again every minute, and logs what it could not do.
+      onSynced: links.reconcile.pipe(Effect.ignore),
+    });
     yield* Effect.forkScoped(keepSyncing);
   }),
 );

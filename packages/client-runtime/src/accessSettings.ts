@@ -44,7 +44,13 @@ import type { SwitchTarget } from "./scopedSwitch.ts";
 import { type AtomCommand, type AtomCommandResult, runAtomCommand } from "./state/runtime.ts";
 import { cloudChangeReplacesLink, isManagedTunnelActive } from "./t3ConnectState.ts";
 
-export type AccessSettingId = "approval" | "tunnel" | "preview" | "activity" | "webhooks";
+export type AccessSettingId =
+  | "approval"
+  | "tunnel"
+  | "preview"
+  | "activity"
+  | "webhooks"
+  | "orgSkills";
 
 /** The switches of Sharing & access in their order, with one line that says what each is for. */
 export const ACCESS_SETTINGS: ReadonlyArray<{
@@ -76,6 +82,11 @@ export const ACCESS_SETTINGS: ReadonlyArray<{
     id: "webhooks",
     label: msg("Hold webhooks"),
     description: msg("Deliver them when it's back"),
+  },
+  {
+    id: "orgSkills",
+    label: msg("Organization skills"),
+    description: msg("Load them into your agents"),
   },
 ];
 
@@ -116,7 +127,7 @@ const pendingAccessChangesAtom = Atom.make<ReadonlyArray<PendingAccessChange>>([
 
 /** What a switch is read from, by identity: it is replaced when the environment reports again. */
 const settingSource = (id: AccessSettingId, { config, link }: AccessSettingsEnvironment): unknown =>
-  id === "approval" || id === "preview" ? (config?.settings ?? null) : link;
+  id === "approval" || id === "preview" || id === "orgSkills" ? (config?.settings ?? null) : link;
 
 function withPendingChanges(
   entry: AccessSettingsEnvironment,
@@ -270,6 +281,16 @@ function reportedTarget(
       : null;
   }
   if (link === null) return null;
+  // Before the tunnel matters: a machine linked only for its activity gets them too.
+  if (id === "orgSkills") {
+    return config === null || link.orgSkills === undefined
+      ? null
+      : both(
+          config.settings.loadOrganizationSkills,
+          policyLock(config.managedPolicy, "connect", "loadOrganizationSkills") ??
+            (environment.canWrite ? null : NOT_YOURS),
+        );
+  }
   const denied = policyLock(config?.managedPolicy, "connect");
   const tunnel = isManagedTunnelActive(link, relayProviderKind);
   const publish = link.publishAgentActivity;
@@ -397,6 +418,34 @@ export const tunnelProblems = (
     ];
   });
 
+/** The organization's skills on each environment that has some, and which agents load them. */
+export const organizationSkills = (
+  environments: ReadonlyArray<AccessSettingsEnvironment>,
+  resolve: M,
+): ReadonlyArray<{
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  /** One line per skill. */
+  readonly message: string;
+}> =>
+  environments.flatMap(({ environment: { environmentId, label }, link }) => {
+    const skills = link?.orgSkills?.skills ?? [];
+    if (skills.length === 0) return [];
+    const lines = skills.map(({ slug, loadedBy, keptOwnIn }) => {
+      const agents = loadedBy.join(", ");
+      const kept = keptOwnIn.join(", ");
+      return [
+        loadedBy.length === 0
+          ? resolve(msg`${{ skill: slug }}: not loaded`)
+          : resolve(msg`${{ skill: slug }}: loaded by ${{ agents }}`),
+        ...(keptOwnIn.length === 0
+          ? []
+          : [resolve(msg`your own skill of this name is used in ${{ agents: kept }}`)]),
+      ].join("; ");
+    });
+    return [{ environmentId, label, message: lines.join("\n") }];
+  });
+
 const quiet = { reportFailure: false } as const;
 
 /** Resolves once the atom is no longer reading, whether that worked or not. */
@@ -471,7 +520,7 @@ export function createAccessSettingWriter(app: {
     on: boolean,
     resolve: M,
   ) =>
-    id === "approval" || id === "preview"
+    id === "approval" || id === "preview" || id === "orgSkills"
       ? writeNow(id, environment, on, resolve)
       : withFreshLink(environment.environmentId, () => writeNow(id, environment, on, resolve));
   const writeNow = async (
@@ -485,8 +534,8 @@ export function createAccessSettingWriter(app: {
     const target = accessSettingTarget(id, current);
     const blocked = on ? target?.blocked.on : target?.blocked.off;
     if (blocked != null) return { refused: blocked };
-    if (id === "approval" || id === "preview") {
-      return runAtomCommand(
+    if (id === "approval" || id === "preview" || id === "orgSkills") {
+      const saved = await runAtomCommand(
         registry,
         app.updateSettings,
         {
@@ -495,11 +544,16 @@ export function createAccessSettingWriter(app: {
             patch:
               id === "approval"
                 ? { requireConnectDeviceApproval: on }
-                : { enablePreviewTunnel: on },
+                : id === "preview"
+                  ? { enablePreviewTunnel: on }
+                  : { loadOrganizationSkills: on },
           },
         },
         quiet,
       );
+      // The list of what is loaded comes with the link.
+      if (id === "orgSkills") refreshLink(environmentId);
+      return saved;
     }
     const { link, relayProviderKind } = current;
     if (link === null) {

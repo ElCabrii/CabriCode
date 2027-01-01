@@ -45,6 +45,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Workflows](./workflows.md)
 - [Text generation models](./text-generation.md)
 - [MCP servers and skills](./tools.md)
+- [Shared agent files and skills of your organization](./harness.md)
 - [Appearance and themes](./appearance.md)
 - [Custom frontends on desktop](./custom-frontends.md)
 - [Shortcuts and keyboard focus](./keybindings.md)

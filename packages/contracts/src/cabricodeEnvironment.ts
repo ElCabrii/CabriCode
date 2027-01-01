@@ -104,3 +104,20 @@ export type CabriCodeThreadAuthorsEvent = typeof CabriCodeThreadAuthorsEvent.Typ
 
 export const CabriCodeSubscribeThreadAuthorsInput = Schema.Struct({ threadId: ThreadId });
 export type CabriCodeSubscribeThreadAuthorsInput = typeof CabriCodeSubscribeThreadAuthorsInput.Type;
+
+// The organization's skills on a machine
+
+/** What a linked machine holds of its organization's skills, and which agents load them. */
+export const CabriCodeEnvironmentOrgSkills = Schema.Struct({
+  skills: Schema.Array(
+    Schema.Struct({
+      /** Its name in an agent, and of its folder. */
+      slug: Schema.String,
+      /** Names of agents. */
+      loadedBy: Schema.Array(Schema.String),
+      /** Agents that have another skill of this name, which stays. */
+      keptOwnIn: Schema.Array(Schema.String),
+    }),
+  ),
+});
+export type CabriCodeEnvironmentOrgSkills = typeof CabriCodeEnvironmentOrgSkills.Type;

@@ -1,0 +1,274 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "73eedc23-438c-4100-940d-f8624511173f",
+  "prevIds": ["8b812220-dea3-48c2-9a4f-c724a41e7249"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "cabricode_held_webhooks"],
+      "writes": [
+        "s|tbl|public.cabricode_held_webhooks",
+        "n|tbl|public.cabricode_held_webhooks",
+        "e|tbl|public.cabricode_held_webhooks",
+        "n|rel|public.cabricode_held_webhooks",
+        "n|type|public.cabricode_held_webhooks",
+        "n|rel|public.cabricode_held_webhooks_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cabricode_environment_links",
+        "hold_webhooks_while_offline"
+      ],
+      "writes": [
+        "s|col|public.cabricode_environment_links.hold_webhooks_while_offline",
+        "n|col|public.cabricode_environment_links.hold_webhooks_while_offline",
+        "e|col|public.cabricode_environment_links.hold_webhooks_while_offline"
+      ],
+      "reads": ["n|tbl|public.cabricode_environment_links", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cabricode_held_webhooks",
+        "cabricode_held_webhooks_link"
+      ],
+      "writes": [
+        "s|idx|public.cabricode_held_webhooks_link",
+        "n|idx|public.cabricode_held_webhooks_link",
+        "e|idx|public.cabricode_held_webhooks_link",
+        "n|rel|public.cabricode_held_webhooks_link"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_held_webhooks",
+        "n|sch|public",
+        "n|col|public.cabricode_held_webhooks.link_id",
+        "n|col|public.cabricode_held_webhooks.sequence"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "cabricode_held_webhooks"],
+      "writes": [
+        "s|fk|public.cabricode_held_webhooks.cabricode_held_webhooks_nkNAo62vcznF_fkey",
+        "n|fk|public.cabricode_held_webhooks.cabricode_held_webhooks_nkNAo62vcznF_fkey",
+        "e|fk|public.cabricode_held_webhooks.cabricode_held_webhooks_nkNAo62vcznF_fkey",
+        "n|con|public.cabricode_held_webhooks.cabricode_held_webhooks_nkNAo62vcznF_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_held_webhooks",
+        "n|sch|public",
+        "n|tbl|public.cabricode_environment_links",
+        "n|sch|public",
+        "n|col|public.cabricode_held_webhooks.link_id",
+        "n|col|public.cabricode_environment_links.id",
+        "e|uniqueness|public.cabricode_environment_links.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "cabricode_held_webhooks",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_environment_links",
+        "name": "hold_webhooks_while_offline",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "sequence",
+        "type": "bigserial",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "link_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "hook_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "request_encrypted",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "size_bytes",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "received_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "cabricode_held_webhooks_link",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "link_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "sequence",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "cabricode_held_webhooks_nkNAo62vcznF_fkey",
+        "nameExplicit": false,
+        "columns": ["link_id"],
+        "schemaTo": "public",
+        "tableTo": "cabricode_environment_links",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_held_webhooks",
+        "name": "cabricode_held_webhooks_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

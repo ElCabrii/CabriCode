@@ -21,7 +21,7 @@ export function webhookAddress(
     return {
       address: endpoint.path,
       copyable: false,
-      note: resolve(msg("Link this environment to CabriCode Cloud for a public URL.")),
+      note: resolve(msg("For a public URL, turn on this environment's CabriCode Cloud tunnel.")),
     };
   }
   const url = new URL(endpoint.path, httpBaseUrl);
@@ -30,11 +30,13 @@ export function webhookAddress(
     copyable: true,
     note: isLocalLoopbackHost(url.hostname)
       ? resolve(
-          msg("Only this computer can call this address. Link CabriCode Cloud for a public URL."),
+          msg(
+            "Only this computer can call this address. For a public URL, turn on this environment's CabriCode Cloud tunnel.",
+          ),
         )
       : resolve(
           msg(
-            "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link CabriCode Cloud for a public URL.",
+            "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. For a public URL, turn on this environment's CabriCode Cloud tunnel.",
           ),
         ),
   };

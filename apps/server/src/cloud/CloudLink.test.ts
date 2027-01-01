@@ -583,6 +583,27 @@ it.effect(
     ),
 );
 
+it.effect.each([
+  { name: "the relay takes it", relayFails: false, kept: "true" },
+  { name: "the relay refuses it", relayFails: true, kept: null },
+])("agrees with the relay on holding webhooks after a new link: $name", ({ relayFails, kept }) =>
+  withService({ relayFails }, ({ link, secrets, relayCalls }) =>
+    Effect.gen(function* () {
+      yield* secrets.set(HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET, encode("true"));
+      yield* link.applyRelayConfig({
+        relayUrl: "https://relay.test",
+        cloudUserId: "cloud-user-1",
+        environmentCredential: "t3env_new_credential",
+        cloudMintPublicKey: cloudMintKeys.publicKey,
+        endpointRuntime: null,
+      });
+      assert.deepEqual(relayCalls, [true]);
+      assert.equal(yield* readSecretText(secrets, HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET), kept);
+      assert.equal(yield* readSecretText(secrets, CLOUD_LINKED_USER_ID), "cloud-user-1");
+    }),
+  ),
+);
+
 it.effect("unlinks on startup and refuses to link when the policy turns Connect off", () =>
   withService(
     {

@@ -118,6 +118,8 @@ Every app is the same for every organization, and asks for your cloud's address 
 
 Update your cloud before the apps. An older cloud can't confirm its address, so the apps refuse it.
 
+If you move from apps with your address built in to the published ones, they find the address by themselves and stay signed in. Two older sign-ins don't say which cloud they belong to: the one in the `mobile-nitro` app, and the one on a machine that only ran `cabricode connect login`. Use this version with your address built in once before you move, or enter the address and sign in again.
+
 To fix the address on computers that your organization manages, set [`connectAddress`](./managed-policy.md) in the policy. You can also build apps with your address in them: copy `.env.example` in the root of the repository to `.env`, set `T3CODE_RELAY_URL` and `T3CODE_HOSTED_APP_URL`, then [build the app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md). People can still change a built-in address.
 
 ## Sign in with your identity provider

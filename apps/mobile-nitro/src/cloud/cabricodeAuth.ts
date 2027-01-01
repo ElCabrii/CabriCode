@@ -12,7 +12,12 @@ export const SESSION_STORAGE_KEY = "cabricode.cloud.session";
 const REQUEST_TIMEOUT_MS = 15_000;
 
 const Account = Schema.Struct({ id: Schema.NonEmptyString, email: Schema.String });
-const StoredSession = Schema.Struct({ token: Schema.NonEmptyString, user: Account });
+const StoredSession = Schema.Struct({
+  token: Schema.NonEmptyString,
+  user: Account,
+  /** Its cloud, for an update to a build without an address (`cloudAddress.recover`). */
+  relayUrl: Schema.optional(Schema.String),
+});
 type StoredSession = typeof StoredSession.Type;
 
 const StoredSessionJson = Schema.fromJsonString(StoredSession);
@@ -78,6 +83,12 @@ export function makeCabriCodeAuth(input: {
     return session?._tag === "Some" ? session.value : null;
   };
 
+  const store = (session: StoredSession): StoredSession => {
+    const named = { ...session, relayUrl: input.relayUrl() };
+    input.storage().setSecureItem(SESSION_STORAGE_KEY, encodeStoredSession(named));
+    return named;
+  };
+
   /** Ends the session these reads were made for, unless another account signed in meanwhile. */
   const forget = ({ token }: StoredSession) => {
     if (readStored()?.token !== token) return;
@@ -126,6 +137,7 @@ export function makeCabriCodeAuth(input: {
       return null;
     }
     const user = response?.ok && isAccountBody(response.body) ? response.body.user : stored.user;
+    if (response?.ok && stored.relayUrl !== input.relayUrl()) store(stored);
     return { user: { id: user.id, email: user.email } };
   };
 
@@ -157,9 +169,7 @@ export function makeCabriCodeAuth(input: {
     const { body } = response;
     const token = response.headers.get("set-auth-token") ?? (isTokenBody(body) ? body.token : null);
     if (!response.ok || !token || !isAccountBody(body)) throw refused(response.status, body);
-    const session = { token, user: { id: body.user.id, email: body.user.email } };
-    input.storage().setSecureItem(SESSION_STORAGE_KEY, encodeStoredSession(session));
-    return session;
+    return store({ token, user: { id: body.user.id, email: body.user.email } });
   };
   return {
     port,

@@ -144,8 +144,11 @@ describe("createCloudAddressStore", () => {
     expect(store.current()).toMatchObject(entered);
   });
 
-  it("keeps the cloud an older build had built in", () => {
-    const launch = phone(null, JSON.stringify({ entries: [{ relayUrl: "https://old.example" }] }));
+  it.each([
+    ["relay tokens", { entries: [{ relayUrl: "https://old.example" }] }],
+    ["session", { token: "session", relayUrl: "https://old.example" }],
+  ])("keeps the cloud an older build had built in, which its %s name", (_kind, older) => {
+    const launch = phone(null, JSON.stringify(older));
     expect(launch(() => true).recover()).toBeNull();
     expect(launch().current()).toBeNull();
     expect(launch().recover()?.relayUrl).toBe("https://old.example");

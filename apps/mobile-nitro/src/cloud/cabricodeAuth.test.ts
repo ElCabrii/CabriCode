@@ -51,6 +51,21 @@ it("signs in with the signed token and sends no cookies", async () => {
   assert.isTrue(requests.every((request) => request.init.credentials === "omit"));
 });
 
+it("names the cloud in the session, also in one an older build stored", async () => {
+  const { auth, items, answerWith } = makeHarness();
+  items.set(SESSION_STORAGE_KEY, JSON.stringify({ token: "older", user }));
+  answerWith(offline);
+  assert.deepStrictEqual(await auth.port.getSession(), { user });
+  assert.notInclude(items.get(SESSION_STORAGE_KEY), "relayUrl");
+  answerWith(() => Response.json({ session: {}, user }));
+  await auth.port.getSession();
+  assert.deepStrictEqual(JSON.parse(items.get(SESSION_STORAGE_KEY)!), {
+    token: "older",
+    user,
+    relayUrl: "https://cloud.example.com",
+  });
+});
+
 it("redeems a provider's one-time code, and stores nothing for a refused one", async () => {
   const { auth, items, requests, answerWith } = makeHarness();
   answerWith(() => Response.json({ message: "Invalid or expired token." }, { status: 404 }));

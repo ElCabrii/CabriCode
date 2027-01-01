@@ -114,12 +114,13 @@ export function createCloudAddressStore(storage: {
   readonly read: () => string | null | undefined;
   readonly write: (json: string) => void;
   /**
-   * The relay tokens of a build that had its address built in, as it stored them. They name their
-   * cloud, which keeps the person signed in on a build without an address.
+   * The relay tokens or the session of a build that had its address built in, as it stored them.
+   * They name their cloud, which keeps the person signed in on a build without an address.
    */
   readonly readOlderTokens?: () => string | null | undefined;
 }) {
   let saved: SavedCloudAddress | null | undefined;
+  let recovered = false;
   const current = (): SavedCloudAddress | null => {
     if (saved !== undefined) return saved;
     let json: string | null | undefined;
@@ -150,11 +151,14 @@ export function createCloudAddressStore(storage: {
       save({ relayUrl, hostedAppUrl, signInNext }),
     /** For a build without an address: the one an older build used, which is kept from then on. */
     recover: (): CloudAddress | null => {
-      if (current() !== null) return current();
+      if (recovered || current() !== null) return current();
       try {
-        const entries = parseObject(storage.readOlderTokens?.())?.entries;
-        const relayUrl = Array.isArray(entries) ? secureOrigin(entries.at(-1)?.relayUrl) : null;
+        const older = parseObject(storage.readOlderTokens?.());
+        const relayUrl = secureOrigin(
+          Array.isArray(older?.entries) ? older.entries.at(-1)?.relayUrl : older?.relayUrl,
+        );
         if (relayUrl !== null) save({ relayUrl, hostedAppUrl: relayUrl });
+        recovered = true;
       } catch {
         // Locked, so the app asks for the address.
       }

@@ -61,7 +61,16 @@ const UNREACHABLE: ReadonlySet<number> = new Set([502, 503, 504]);
 const KEPT_REPLY_HEADERS = new Set(["content-type", "retry-after"]);
 
 const RELAY_HEADER_PREFIX = "x-t3-relay-";
-const DROPPED_HEADERS = new Set(["host", "content-length", "cookie"]);
+const DROPPED_HEADERS = new Set([
+  "host",
+  "content-length",
+  "cookie",
+  // The machine trusts the trace of a request that carries the cloud's proof.
+  "traceparent",
+  "tracestate",
+  "b3",
+]);
+const DROPPED_HEADER_PREFIXES = [RELAY_HEADER_PREFIX, "x-b3-"];
 const METHODS = ["GET", "POST", "PUT", "PATCH"] as const;
 
 const Held = Schema.Struct({
@@ -406,7 +415,12 @@ export const layer = Layer.effect(
         for (const [name, value] of headers) {
           const lower = name.toLowerCase();
           // Only the cloud may say when a webhook arrived, or which delivery it is.
-          if (DROPPED_HEADERS.has(lower) || lower.startsWith(RELAY_HEADER_PREFIX)) continue;
+          if (
+            DROPPED_HEADERS.has(lower) ||
+            DROPPED_HEADER_PREFIXES.some((prefix) => lower.startsWith(prefix))
+          ) {
+            continue;
+          }
           kept[lower] = lower in kept ? `${kept[lower]}, ${value}` : value;
         }
         const held: Held = {

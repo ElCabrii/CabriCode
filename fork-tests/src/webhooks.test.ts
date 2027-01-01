@@ -34,6 +34,7 @@ const heldRows = (cloud: Cloud) =>
 describe("a webhook task on a linked machine", () => {
   let secure: SecureCloud;
   let cloud: Cloud;
+  let owner: Awaited<ReturnType<Cloud["signUp"]>>;
   let host: Host;
   let rpc: Rpc;
   let taskId: ScheduledTaskId;
@@ -47,7 +48,7 @@ describe("a webhook task on a linked machine", () => {
     );
     return deliveries.toReversed();
   };
-  const bodyOf = async (deliveryId: Awaited<ReturnType<typeof deliveries>>[number]["id"]) => {
+  const deliveryOf = async (deliveryId: Awaited<ReturnType<typeof deliveries>>[number]["id"]) => {
     const { delivery } = await cloud.run(
       rpc.client["scheduledTasks.getWebhookDelivery"]({
         id: taskId,
@@ -55,7 +56,7 @@ describe("a webhook task on a linked machine", () => {
         acceptAnyOutcome: true,
       }),
     );
-    return delivery.body;
+    return delivery;
   };
   const hold = (holdWebhooksWhileOffline: boolean) =>
     host.asLocalUser("POST", "/api/connect/preferences", {
@@ -66,7 +67,7 @@ describe("a webhook task on a linked machine", () => {
   beforeAll(async () => {
     secure = await startSecureCloud();
     ({ cloud } = secure);
-    const owner = await cloud.signUp("Olive");
+    owner = await cloud.signUp("Olive");
     host = await startHost(secure);
     await host.link(owner);
     rpc = await host.openLocalRpc();
@@ -163,8 +164,18 @@ describe("a webhook task on a linked machine", () => {
   it(
     "fails while the machine is offline, or waits for it and arrives in order",
     async () => {
-      const seen = (await deliveries()).length;
+      let seen = (await deliveries()).length;
       await hold(true);
+      // A caller's own trace must not pass for the cloud's, which the machine trusts and reports.
+      const trace = {
+        traceparent: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+        "x-b3-traceid": "a",
+      };
+      expect((await call("POST", url.pathname, { headers: trace, body: {} })).status).toBe(202);
+      const { headers } = await deliveryOf((await deliveries()).at(-1)!.id);
+      expect(headers).toHaveProperty("content-type");
+      expect(Object.keys(headers).filter((name) => /trace|b3/.test(name))).toEqual([]);
+      seen += 1;
       // Holding changes nothing while it is there.
       expect((await call("POST", url.pathname, { body: { n: "live" } })).status).toBe(202);
       expect(await heldRows(cloud)).toEqual([]);
@@ -208,8 +219,8 @@ describe("a webhook task on a linked machine", () => {
         .poll(async () => (await deliveries()).length, { timeout: SLOW, interval: 200 })
         .toBe(seen + 4);
       const late = (await deliveries()).slice(-3);
-      const bodies = await Promise.all(late.map(({ id }) => bodyOf(id)));
-      expect(bodies.map((body) => JSON.parse(body).n)).toEqual(["first", "second", "third"]);
+      const arrived = await Promise.all(late.map(({ id }) => deliveryOf(id)));
+      expect(arrived.map(({ body }) => JSON.parse(body).n)).toEqual(["first", "second", "third"]);
       // The machine trusts the time that the cloud signed, which is before it came back.
       for (const { receivedAt, outcome } of late) {
         expect(outcome).toBe("accepted");
@@ -217,6 +228,23 @@ describe("a webhook task on a linked machine", () => {
         expect(Date.parse(String(receivedAt)) / 1000).toBeLessThan(backAt + 1);
       }
       await expect.poll(() => heldRows(cloud), { timeout: SLOW }).toEqual([]);
+
+      // Removed in Account and linked again: the new link holds them too, as Settings still says.
+      const removed = await owner.api(
+        "DELETE",
+        `/v1/client/environment-links/${host.environmentId}`,
+      );
+      expect(removed.status, removed.text).toBe(200);
+      await host.link(owner);
+      const state = await host.asLocalUser("POST", "/api/connect/preferences", {
+        publishAgentActivity: false,
+      });
+      expect(state.holdWebhooksWhileOffline).toBe(true);
+      const held = await rowsOf(
+        cloud,
+        "select hold_webhooks_while_offline as held from cabricode_environment_links where revoked_at is null",
+      );
+      expect(held).toEqual([{ held: true }]);
 
       await hold(false);
       await rpc.close();

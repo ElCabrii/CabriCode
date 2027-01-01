@@ -3,6 +3,8 @@
  * owners and admins reach their own orgs. Anything outside the caller's reach is not found.
  */
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import * as HttpApi from "effect/http-api/HttpApi";
@@ -695,8 +697,32 @@ export const CabriCodeDispatchTriggerType = Schema.Literals([
   "manual",
   "issue_created",
   "label_added",
+  "schedule",
 ]);
 export type CabriCodeDispatchTriggerType = typeof CabriCodeDispatchTriggerType.Type;
+
+/** A time of day where the rule's people are, every day or on some. */
+export const CabriCodeDispatchSchedule = Schema.Struct({
+  timeOfDay: Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
+  /** 0 is Sunday. */
+  weekdays: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }))).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(7),
+  ),
+  /** As the IANA database names it, such as `Europe/Paris`. */
+  timeZone: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(64),
+    Schema.makeFilter(
+      (name) => Option.isSome(DateTime.zoneMakeNamed(name)) || "an unknown time zone",
+    ),
+  ),
+});
+export type CabriCodeDispatchSchedule = typeof CabriCodeDispatchSchedule.Type;
+
+/** How many agents a rule, and a machine, run at once. The rest waits in order. */
+export const CABRICODE_RULE_MAX_CONCURRENT = 3;
+export const CABRICODE_MACHINE_MAX_CONCURRENT = 4;
+const ConcurrencyLimit = PositiveInt.check(Schema.isLessThanOrEqualTo(50));
 
 export const CabriCodeDispatchRule = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -708,9 +734,16 @@ export const CabriCodeDispatchRule = Schema.Struct({
   targetEnvironmentId: EnvironmentId,
   /** Null once the machine is no longer linked to the org: the rule then does nothing. */
   targetEnvironmentLabel: Schema.NullOr(Schema.String),
+  /** What the machine says of itself: false when it takes up no issues, null before it says so. */
+  targetAcceptsDispatches: Schema.NullOr(Schema.Boolean),
   promptTemplate: Schema.String,
   defaultProvider: Schema.NullOr(Schema.String),
   defaultModel: Schema.NullOr(Schema.String),
+  maxConcurrent: Schema.Int,
+  /** Only with `schedule`. */
+  schedule: Schema.NullOr(CabriCodeDispatchSchedule),
+  /** Null unless a schedule runs the rule and it is on. */
+  nextRunAt: Schema.NullOr(IsoDateTime),
   enabled: Schema.Boolean,
   createdByUserId: Schema.NullOr(Schema.String),
   createdAt: IsoDateTime,
@@ -730,12 +763,20 @@ export const CabriCodeDispatchRuleInput = Schema.Struct({
   promptTemplate: CabriCodeDispatchPromptTemplate,
   defaultProvider: Schema.optional(Schema.NullOr(CabriCodeDispatchProvider)),
   defaultModel: Schema.optional(Schema.NullOr(CabriCodeDispatchModel)),
+  /** `CABRICODE_RULE_MAX_CONCURRENT` when absent. */
+  maxConcurrent: Schema.optional(ConcurrencyLimit),
+  schedule: Schema.optional(Schema.NullOr(CabriCodeDispatchSchedule)),
   enabled: Schema.optional(Schema.Boolean),
 }).check(
   Schema.makeFilter(
     ({ triggerType, triggerLabel }) =>
       (triggerType === "label_added") === (triggerLabel != null) ||
       "a trigger label belongs to a label_added rule, which needs one",
+  ),
+  Schema.makeFilter(
+    ({ triggerType, schedule }) =>
+      (triggerType === "schedule") === (schedule != null) ||
+      "a schedule belongs to a schedule rule, which needs one",
   ),
 );
 export type CabriCodeDispatchRuleInput = typeof CabriCodeDispatchRuleInput.Type;
@@ -808,12 +849,18 @@ export type CabriCodeChatOpsEndpointUpdateInput = typeof CabriCodeChatOpsEndpoin
 export const CabriCodeAdminDispatch = Schema.Struct({
   ...CabriCodeIssueDispatch.fields,
   environmentLabel: Schema.NullOr(Schema.String),
+  /** As in `CabriCodeDispatchRule`: false explains why one stays queued. */
+  environmentAcceptsDispatches: Schema.NullOr(Schema.Boolean),
   ruleId: Schema.NullOr(Schema.String),
   /** Null once the rule is deleted, or without one. */
   ruleName: Schema.NullOr(Schema.String),
   threadId: Schema.NullOr(Schema.String),
   requestedByUserId: Schema.NullOr(Schema.String),
+  /** Why it failed, was cancelled or was skipped. */
   errorMessage: Schema.NullOr(Schema.String),
+  /** What the agent said last. Null for a compliance token: it can quote the issue. */
+  resultText: Schema.NullOr(Schema.String),
+  pullRequestUrls: Schema.Array(Schema.String),
   dispatchedAt: Schema.NullOr(IsoDateTime),
   completedAt: Schema.NullOr(IsoDateTime),
   updatedAt: IsoDateTime,
@@ -1279,6 +1326,9 @@ export const CabriCodeAdminEnvironment = Schema.Struct({
   /** The kinds of providers that are switched on. */
   activeProviders: Schema.Array(Schema.String),
   lastHeartbeatAt: Schema.NullOr(IsoDateTime),
+  /** Whether its operator lets it take up issues. */
+  acceptsDispatches: Schema.NullOr(Schema.Boolean),
+  maxConcurrentDispatches: Schema.Int,
 });
 export type CabriCodeAdminEnvironment = typeof CabriCodeAdminEnvironment.Type;
 
@@ -1294,6 +1344,7 @@ export type CabriCodeAdminEnvironmentQuery = typeof CabriCodeAdminEnvironmentQue
 export const CabriCodeEnvironmentOwnershipInput = Schema.Struct({
   ownershipMode: Schema.optional(CabriCodeEnvironmentOwnershipMode),
   ownerUserId: Schema.optional(TrimmedNonEmptyString),
+  maxConcurrentDispatches: Schema.optional(ConcurrencyLimit),
 });
 export type CabriCodeEnvironmentOwnershipInput = typeof CabriCodeEnvironmentOwnershipInput.Type;
 
@@ -1604,6 +1655,18 @@ export type CabriCodeAnalyticsSummary = typeof CabriCodeAnalyticsSummary.Type;
 
 // Budgets
 
+/**
+ * What happens to issues, for the webhooks that ask for it by name or as `issue.*`. Not in the
+ * audit log, and so not part of `*`. A run that ends is audited, as `issue.dispatch_finished` or
+ * `issue.dispatch_failed`.
+ */
+export const CABRICODE_ISSUE_EVENTS = [
+  "issue.created",
+  "issue.state_changed",
+  "issue.commented",
+  "issue.dispatch_waiting",
+] as const;
+
 /** Audited once per budget and UTC month each, so a webhook can pass them on. */
 export const CABRICODE_BUDGET_EVENTS = [
   "analytics.budget_warning",
@@ -1616,6 +1679,8 @@ const BudgetFields = {
   monthlyTokenLimit: Schema.NullOr(PositiveInt),
   warnAtPercent: PositiveInt.check(Schema.isLessThan(100)),
   softWallEnabled: Schema.Boolean,
+  /** No agent starts by itself for those it covers once it is used up. People still start them. */
+  pauseAutomation: Schema.Boolean,
   enabled: Schema.Boolean,
 };
 
@@ -1651,6 +1716,8 @@ export const CabriCodeAdminBudgetCreateInput = Schema.Struct({
   /** Both on unless they are false. */
   softWallEnabled: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
+  /** Off unless it is true. */
+  pauseAutomation: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeAdminBudgetCreateInput = typeof CabriCodeAdminBudgetCreateInput.Type;
 
@@ -1661,6 +1728,7 @@ export const CabriCodeAdminBudgetUpdateInput = Schema.Struct({
   monthlyTokenLimit: Schema.optional(BudgetFields.monthlyTokenLimit),
   warnAtPercent: Schema.optional(BudgetFields.warnAtPercent),
   softWallEnabled: Schema.optional(Schema.Boolean),
+  pauseAutomation: Schema.optional(Schema.Boolean),
   enabled: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeAdminBudgetUpdateInput = typeof CabriCodeAdminBudgetUpdateInput.Type;

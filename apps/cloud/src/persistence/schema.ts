@@ -1,4 +1,9 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CABRICODE_MACHINE_MAX_CONCURRENT,
+  CABRICODE_RULE_MAX_CONCURRENT,
+  type CabriCodeDispatchSchedule,
+} from "@t3tools/contracts/cabricodeAdmin";
 import type {
   CabriCodeAdminTokenScope,
   CabriCodeDispatchTriggerType,
@@ -116,6 +121,11 @@ export const environmentLinks = pgTable(
     policyOrganization: text("policy_organization"),
     activeProviders: jsonb("active_providers_json").$type<ReadonlyArray<string>>(),
     lastHeartbeatAt: instant("last_heartbeat_at"),
+    /** Whether its operator lets it take up issues. Older machines only show that they do. */
+    acceptsDispatches: boolean("accepts_dispatches"),
+    maxConcurrentDispatches: integer("max_concurrent_dispatches")
+      .notNull()
+      .default(CABRICODE_MACHINE_MAX_CONCURRENT),
     revokedAt: instant("revoked_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -130,6 +140,10 @@ export const environmentLinks = pgTable(
     check(
       "cabricode_environment_links_ownership_mode",
       sql`${table.ownershipMode} in ('personal', 'org')`,
+    ),
+    check(
+      "cabricode_environment_links_concurrent",
+      sql`${table.maxConcurrentDispatches} between 1 and 50`,
     ),
   ],
 );
@@ -559,8 +573,10 @@ export const orgBudgets = pgTable(
     monthlyUsdLimitMicros: bigint("monthly_usd_limit_micros", { mode: "number" }),
     monthlyTokenLimit: bigint("monthly_token_limit", { mode: "number" }),
     warnAtPercent: integer("warn_at_percent").notNull().default(80),
-    /** Shows a banner in the apps. Nothing is ever refused. */
+    /** Shows a banner in the apps. Nothing that a person does is ever refused. */
     softWallEnabled: boolean("soft_wall_enabled").notNull().default(true),
+    /** Once it is used up, no agent starts by itself for whom it covers. */
+    pauseAutomation: boolean("pause_automation").notNull().default(false),
     /** `YYYY-MM` of the last alert of each kind, which goes out once a month. */
     lastWarnMonth: text("last_warn_month"),
     lastExceededMonth: text("last_exceeded_month"),
@@ -1570,6 +1586,14 @@ export const issueDispatchRules = pgTable(
     promptTemplate: text("prompt_template").notNull(),
     defaultProvider: text("default_provider"),
     defaultModel: text("default_model"),
+    maxConcurrent: integer("max_concurrent").notNull().default(CABRICODE_RULE_MAX_CONCURRENT),
+    schedule: jsonb("schedule_json").$type<CabriCodeDispatchSchedule>(),
+    /** Whoever runs the rule moves it on in the same transaction, so no time fires twice. */
+    nextRunAt: instant("next_run_at"),
+    /** What the schedule's runs are about, as long as it stays open. */
+    scheduleIssueId: uuid("schedule_issue_id").references(() => issues.id, {
+      onDelete: "set null",
+    }),
     enabled: boolean("enabled").notNull().default(true),
     /** Whoever last wrote it: a rule reaches a personal machine only while they may use it. */
     createdByUserId: createdByUserId(),
@@ -1580,10 +1604,22 @@ export const issueDispatchRules = pgTable(
     index("cabricode_issue_dispatch_rules_org").on(table.orgId, table.createdAt),
     index("cabricode_issue_dispatch_rules_scope").on(table.scopeId, table.triggerType),
     index("cabricode_issue_dispatch_rules_creator").on(table.createdByUserId),
+    index("cabricode_issue_dispatch_rules_due")
+      .on(table.nextRunAt)
+      .where(sql`${table.nextRunAt} is not null`),
+    index("cabricode_issue_dispatch_rules_issue").on(table.scheduleIssueId),
     check("cabricode_issue_dispatch_rules_name", sql`length(${table.name}) between 1 and 120`),
     check(
       "cabricode_issue_dispatch_rules_trigger",
-      sql`${table.triggerType} in ('manual', 'issue_created', 'label_added')`,
+      sql`${table.triggerType} in ('manual', 'issue_created', 'label_added', 'schedule')`,
+    ),
+    check(
+      "cabricode_issue_dispatch_rules_schedule",
+      sql`(${table.triggerType} = 'schedule') = (${table.schedule} is not null)`,
+    ),
+    check(
+      "cabricode_issue_dispatch_rules_concurrent",
+      sql`${table.maxConcurrent} between 1 and 50`,
     ),
     check(
       "cabricode_issue_dispatch_rules_label",
@@ -1617,7 +1653,20 @@ export const issueDispatches = pgTable(
     requestedByUserId: text("requested_by_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
+    /** Why it failed, was cancelled or was skipped. */
     errorMessage: text("error_message"),
+    /** What the agent said last. Goes when the comment that says it is deleted. */
+    resultText: text("result_text"),
+    pullRequestUrls: jsonb("pull_request_urls_json")
+      .notNull()
+      .$type<ReadonlyArray<string>>()
+      .default([]),
+    /** The one comment that tells how it goes. */
+    commentId: uuid("comment_id").references(() => issueComments.id, { onDelete: "set null" }),
+    /** Where Slack takes the answer to the command that asked for it. Null once it was sent. */
+    replyUrlEncrypted: text("reply_url_encrypted"),
+    /** When its machine last said anything about it. */
+    lastReportedAt: instant("last_reported_at"),
     dispatchedAt: instant("dispatched_at"),
     completedAt: instant("completed_at"),
     createdAt: createdAt(),
@@ -1635,14 +1684,19 @@ export const issueDispatches = pgTable(
     index("cabricode_issue_dispatches_rule").on(table.ruleId),
     index("cabricode_issue_dispatches_scope").on(table.scopeId, table.createdAt),
     index("cabricode_issue_dispatches_requester").on(table.requestedByUserId),
+    index("cabricode_issue_dispatches_comment").on(table.commentId),
+    index("cabricode_issue_dispatches_reply")
+      .on(table.createdAt)
+      .where(sql`${table.replyUrlEncrypted} is not null`),
     check(
       "cabricode_issue_dispatches_status",
-      sql`${table.status} in ('queued', 'dispatched', 'running', 'completed', 'failed', 'cancelled')`,
+      sql`${table.status} in ('queued', 'dispatched', 'running', 'waiting', 'completed', 'finished', 'failed', 'cancelled', 'skipped', 'lost')`,
     ),
     check(
       "cabricode_issue_dispatches_source",
-      sql`${table.triggerSource} in ('manual', 'auto_rule', 'chatops')`,
+      sql`${table.triggerSource} in ('manual', 'auto_rule', 'chatops', 'schedule')`,
     ),
+    check("cabricode_issue_dispatches_result", sql`length(${table.resultText}) <= 2000`),
     check("cabricode_issue_dispatches_error", sql`length(${table.errorMessage}) <= 500`),
   ],
 );

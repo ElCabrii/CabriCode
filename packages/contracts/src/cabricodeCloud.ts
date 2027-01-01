@@ -529,22 +529,39 @@ export const CabriCodeEnvironmentPostureInput = Schema.Struct({
   policyOrganization: Schema.NullOr(shortText(200)),
   /** The kinds of providers that are switched on. */
   activeProviders: Schema.Array(shortText(64)).check(Schema.isMaxLength(32)),
+  /** Whether its operator lets it take up issues. Left out by machines from before this. */
+  acceptsDispatches: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeEnvironmentPostureInput = typeof CabriCodeEnvironmentPostureInput.Type;
 
 // Issue dispatch
 
+/**
+ * `completed` only says that the agent started, on a machine that reports nothing after that.
+ * `finished` and `failed` are how a run ended, and `waiting` is for a person to answer it. Nobody
+ * has heard of a `lost` one for a day, and a `skipped` one never was: its error says why.
+ */
 export const CabriCodeDispatchStatus = Schema.Literals([
   "queued",
   "dispatched",
   "running",
+  "waiting",
   "completed",
+  "finished",
   "failed",
   "cancelled",
+  "skipped",
+  "lost",
 ]);
 export type CabriCodeDispatchStatus = typeof CabriCodeDispatchStatus.Type;
 
-export const CabriCodeDispatchTriggerSource = Schema.Literals(["manual", "auto_rule", "chatops"]);
+/** Machines are told `auto_rule` for `schedule`, which those from before it do not know. */
+export const CabriCodeDispatchTriggerSource = Schema.Literals([
+  "manual",
+  "auto_rule",
+  "chatops",
+  "schedule",
+]);
 export type CabriCodeDispatchTriggerSource = typeof CabriCodeDispatchTriggerSource.Type;
 
 /** What a prompt template may name. Anything else in braces stays as it is written. */
@@ -601,10 +618,14 @@ export const CabriCodeClaimedDispatch = Schema.Struct({
   prompt: Schema.String,
   defaultProvider: Schema.NullOr(Schema.String),
   defaultModel: Schema.NullOr(Schema.String),
+  /** This cloud takes `report`. Without it the machine can only `complete`. */
+  takesReports: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeClaimedDispatch = typeof CabriCodeClaimedDispatch.Type;
 
 const CABRICODE_DISPATCH_ERROR_MAX_LENGTH = 500;
+export const CABRICODE_DISPATCH_RESULT_MAX_LENGTH = 2_000;
+export const CABRICODE_DISPATCH_MAX_PULL_REQUESTS = 10;
 
 /** A failed dispatch may name its thread too: it can have started and then gone wrong. */
 export const CabriCodeDispatchCompleteInput = Schema.Struct({
@@ -619,6 +640,73 @@ export const CabriCodeDispatchCompleteInput = Schema.Struct({
   ),
 });
 export type CabriCodeDispatchCompleteInput = typeof CabriCodeDispatchCompleteInput.Type;
+
+/** How a run goes, as often as that changes. What is left out is not known, or not any more. */
+export const CabriCodeDispatchReportInput = Schema.Struct({
+  ...CabriCodeDispatchCompleteInput.fields,
+  status: Schema.Literals(["running", "waiting", "finished", "failed"]),
+  /** What the agent said last, for the issue. */
+  resultText: Schema.optional(
+    TrimmedNonEmptyString.check(
+      Schema.isMaxLength(CABRICODE_DISPATCH_RESULT_MAX_LENGTH),
+      Schema.isPattern(/^[^\0]*$/),
+    ),
+  ),
+  pullRequestUrls: Schema.optional(
+    Schema.Array(ExternalLink).check(Schema.isMaxLength(CABRICODE_DISPATCH_MAX_PULL_REQUESTS)),
+  ),
+});
+export type CabriCodeDispatchReportInput = typeof CabriCodeDispatchReportInput.Type;
+
+/** What the cloud believes a machine is working on, so the machine can say what is true. */
+export const CabriCodeActiveDispatch = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  scopeKey: CabriCodeIssueScopeKey,
+  issueKey: CabriCodeIssueKey,
+  status: CabriCodeDispatchStatus,
+  /** Null until the machine has said which one it started. */
+  threadId: Schema.NullOr(ThreadId),
+});
+export type CabriCodeActiveDispatch = typeof CabriCodeActiveDispatch.Type;
+
+/** One run of an agent on an issue, or one that did not happen, for everyone who reads the issue. */
+export const CabriCodeIssueRun = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  status: CabriCodeDispatchStatus,
+  triggerSource: CabriCodeDispatchTriggerSource,
+  ruleName: Schema.NullOr(Schema.String),
+  environmentId: EnvironmentId,
+  environmentLabel: Schema.NullOr(Schema.String),
+  threadId: Schema.NullOr(ThreadId),
+  resultText: Schema.NullOr(Schema.String),
+  pullRequestUrls: Schema.Array(Schema.String),
+  /** Why it failed, was cancelled or was skipped. */
+  errorMessage: Schema.NullOr(Schema.String),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type CabriCodeIssueRun = typeof CabriCodeIssueRun.Type;
+
+/** What the person who asks may do with an issue beyond what every tracker offers. */
+export const CabriCodeIssueAutomation = Schema.Struct({
+  /** Newest first, and not all of a long history. */
+  runs: Schema.Array(CabriCodeIssueRun),
+  /** The rules they may start on it by hand. */
+  rules: Schema.Array(
+    Schema.Struct({
+      id: TrimmedNonEmptyString,
+      name: Schema.String,
+      environmentLabel: Schema.String,
+      /** False once its machine has said that it takes up no issues. */
+      acceptsDispatches: Schema.Boolean,
+    }),
+  ),
+  /** Their `login` on the issue, to tell which comments are theirs. */
+  viewer: Schema.String,
+  /** The issue itself and its comments: none, what they wrote, or every one. */
+  mayDelete: Schema.Literals(["none", "own", "all"]),
+});
+export type CabriCodeIssueAutomation = typeof CabriCodeIssueAutomation.Type;
 
 // Inbound ChatOps
 
@@ -1513,6 +1601,32 @@ const EnvironmentPostureGroup = HttpApiGroup.make("environmentPosture")
 const EnvironmentParams = { environmentId: EnvironmentId };
 const DispatchParams = { ...EnvironmentParams, dispatchId: TrimmedNonEmptyString };
 
+/** What only a person may do to an issue: no agent deletes one, nor starts another agent on it. */
+const IssueAutomationGroup = HttpApiGroup.make("issueAutomation")
+  .add(
+    HttpApiEndpoint.get("get", "/v1/issue-scopes/:scopeKey/issues/:issueKey/automation", {
+      params: IssueParams,
+      success: CabriCodeIssueAutomation,
+      error: OrgReadErrors,
+    }),
+    // For good, with everything on it. Its number is not given out again.
+    HttpApiEndpoint.delete("deleteIssue", "/v1/issue-scopes/:scopeKey/issues/:issueKey", {
+      params: IssueParams,
+      success: HttpApiSchema.NoContent,
+      error: WriteErrors,
+    }),
+    HttpApiEndpoint.delete(
+      "deleteComment",
+      "/v1/issue-scopes/:scopeKey/issues/:issueKey/comments/:commentId",
+      {
+        params: { ...IssueParams, commentId: TrimmedNonEmptyString },
+        success: HttpApiSchema.NoContent,
+        error: WriteErrors,
+      },
+    ),
+  )
+  .middleware(CabriCodeSessionAuth);
+
 /** Conflicts are a suspended org, a machine that is not linked, or work another request took. */
 const IssueDispatchClientGroup = HttpApiGroup.make("issueDispatchClient")
   .add(
@@ -1526,7 +1640,7 @@ const IssueDispatchClientGroup = HttpApiGroup.make("issueDispatchClient")
   // Work for someone's machine is a person's decision: an agent must not start more agents.
   .middleware(CabriCodeSessionAuth)
   .add(
-    // These three only with the credential of this very machine.
+    // The rest only with the credential of this very machine.
     HttpApiEndpoint.get("listQueued", "/v1/environments/:environmentId/dispatches", {
       params: EnvironmentParams,
       success: Schema.Struct({ dispatches: Schema.Array(CabriCodeIssueDispatch) }),
@@ -1544,6 +1658,23 @@ const IssueDispatchClientGroup = HttpApiGroup.make("issueDispatchClient")
         params: DispatchParams,
         payload: CabriCodeDispatchCompleteInput,
         success: CabriCodeIssueDispatch,
+        error: [...WriteErrors, CabriCodeConflictError],
+      },
+    ).middleware(CabriCodeCloudAuth),
+    // Reading it also says that the machine is still there.
+    HttpApiEndpoint.get("listActive", "/v1/environments/:environmentId/active-dispatches", {
+      params: EnvironmentParams,
+      success: Schema.Struct({ dispatches: Schema.Array(CabriCodeActiveDispatch) }),
+      error: [CabriCodeForbiddenError, CabriCodeAuthError],
+    }).middleware(CabriCodeCloudAuth),
+    // Instead of `complete`. The conflict is a run that has ended.
+    HttpApiEndpoint.post(
+      "report",
+      "/v1/environments/:environmentId/dispatches/:dispatchId/report",
+      {
+        params: DispatchParams,
+        payload: CabriCodeDispatchReportInput,
+        success: HttpApiSchema.NoContent,
         error: [...WriteErrors, CabriCodeConflictError],
       },
     ).middleware(CabriCodeCloudAuth),
@@ -1757,6 +1888,7 @@ export const CabriCodeCloudApi = HttpApi.make("CabriCodeCloudApi").add(
   IssueScopesGroup,
   IssuesGroup,
   EnvironmentPostureGroup,
+  IssueAutomationGroup,
   IssueDispatchClientGroup,
   UsageReportsGroup,
   BudgetsClientGroup,

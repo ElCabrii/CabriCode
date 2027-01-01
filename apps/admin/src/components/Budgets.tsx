@@ -151,7 +151,7 @@ function BudgetFields({ budget }: { readonly budget?: CabriCodeAdminBudget }) {
       <Checkbox
         name="pauseAutomation"
         defaultChecked={budget?.pauseAutomation ?? false}
-        label="Pause automation when it is used up: rules start no agents on the machines of those it covers until the month ends. What people start still runs."
+        label="Pause automation when it is used up: rules start no agents on the machines of those it covers and nobody it covers launches a sandbox until the month ends. Threads that people start still run."
       />
       <Checkbox
         name="enabled"

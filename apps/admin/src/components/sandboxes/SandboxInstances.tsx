@@ -100,6 +100,15 @@ function SandboxRow({
         ) : (
           <span className="font-mono text-xs wrap-anywhere">{sandbox.environmentId}</span>
         )}
+        {status === "running" && !sandbox.linked && (
+          <div className="text-xs text-muted-foreground">Not linked</div>
+        )}
+        {sandbox.networkLimits === "enforced" && (
+          <div className="text-xs text-muted-foreground">Network limits enforced</div>
+        )}
+        {status === "running" && sandbox.networkLimits === "requested" && (
+          <Badge tone="warning">Limits not confirmed</Badge>
+        )}
       </Cell>
       <Cell className="text-right">
         {expires && (

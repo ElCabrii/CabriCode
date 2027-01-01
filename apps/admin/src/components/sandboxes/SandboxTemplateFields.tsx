@@ -23,6 +23,7 @@ export const sandboxTemplateOf = (
     text(fields, name) && { [name]: Number(text(fields, name)) };
   const word = (name: "image" | "region") => text(fields, name) && { [name]: text(fields, name) };
   const allowedRepos = lines(fields, "allowedRepos");
+  const allowedDomains = lines(fields, "allowedDomains").map((domain) => domain.toLowerCase());
   const variables = lines(fields, "envDefaults").map((line) => {
     const at = line.indexOf("=");
     if (!/^[A-Za-z_]\w*\s*=/.test(line)) {
@@ -47,9 +48,11 @@ export const sandboxTemplateOf = (
       idleTimeoutMinutes: Number(text(fields, "idleTimeoutMinutes")),
       maxLifetimeMinutes: Number(text(fields, "maxLifetimeMinutes")),
       ...(allowedRepos.length > 0 && { allowedRepos }),
+      ...(allowedDomains.length > 0 && { allowedDomains }),
       ...(variables.length > 0 && { envDefaults: Object.fromEntries(variables) }),
       persistentUserVolume: fields.has("persistentUserVolume"),
       injectRequesterCredentials: fields.has("injectRequesterCredentials"),
+      injectOrganizationSecrets: fields.has("injectOrganizationSecrets"),
     },
     maxConcurrentPerUser: Number(text(fields, "maxConcurrentPerUser")),
     maxConcurrentPerOrg: Number(text(fields, "maxConcurrentPerOrg")),
@@ -241,6 +244,23 @@ export function SandboxTemplateFields({
         />
       </Field>
       <div className="flex flex-col gap-1.5">
+        <Field label="Domains it may reach, one per line (optional)">
+          <Textarea
+            name="allowedDomains"
+            defaultValue={config?.allowedDomains?.join("\n")}
+            rows={2}
+            placeholder={"github.com\n*.githubusercontent.com\napi.anthropic.com"}
+            className="font-mono"
+            spellCheck={false}
+          />
+        </Field>
+        <p className="text-xs text-muted-foreground">
+          Empty: it reaches everything. Include your AI provider, your git host and your package
+          registry. This cloud is always allowed. Only the provisioner can enforce the list: one
+          that ignores it gives no protection, and its sandboxes show “Limits not confirmed”.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
         <Field label="Environment variables, one NAME=value per line (optional)">
           <Textarea
             name="envDefaults"
@@ -255,6 +275,7 @@ export function SandboxTemplateFields({
         </Field>
         <p className="text-xs text-muted-foreground">
           Not for secrets: every admin of the organization and its compliance tokens can read them.
+          Save those under Secrets.
         </p>
       </div>
       <fieldset className="flex flex-col gap-2">
@@ -271,6 +292,16 @@ export function SandboxTemplateFields({
         />
         <p className="text-xs text-muted-foreground">
           The keys are those that person saved in their account. The provisioner receives them.
+          Whoever launches sees their names, and can leave them out.
+        </p>
+        <Checkbox
+          label="Give it the organization's secrets"
+          name="injectOrganizationSecrets"
+          defaultChecked={config?.injectOrganizationSecrets ?? false}
+        />
+        <p className="text-xs text-muted-foreground">
+          Those under Secrets, with the ones of the teams of whoever launches it. Whoever works in
+          the sandbox can read them, and the provisioner receives them.
         </p>
       </fieldset>
       <div className="flex flex-col gap-2">

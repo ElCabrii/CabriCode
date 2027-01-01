@@ -10,6 +10,11 @@ import {
   SandboxInstances,
   timeLeft,
 } from "../components/sandboxes/SandboxInstances";
+import {
+  deleteOrgSecret,
+  SandboxSecrets,
+  saveOrgSecret,
+} from "../components/sandboxes/SandboxSecrets";
 import { SandboxTemplateFields } from "../components/sandboxes/SandboxTemplateFields";
 import {
   createSandboxTemplate,
@@ -68,6 +73,8 @@ const sandbox = {
   repoUrl: "https://github.com/acme/web",
   branch: "main",
   environmentId: "env_1",
+  linked: true,
+  networkLimits: "enforced",
   externalId: "box-1",
   status: "running",
   idleExpiresAt: "2100-01-01T00:00:00.000Z",
@@ -135,6 +142,7 @@ describe("the sandboxes page", () => {
       idleTimeoutMinutes: "30",
       maxLifetimeMinutes: "240",
       allowedRepos: "https://github.com/acme\n\n",
+      allowedDomains: "GitHub.com\n*.npmjs.org\n",
       envDefaults: "CI=1\nOPTIONS = --a=b",
       persistentUserVolume: "on",
       maxConcurrentPerUser: "3",
@@ -152,9 +160,11 @@ describe("the sandboxes page", () => {
         idleTimeoutMinutes: 30,
         maxLifetimeMinutes: 240,
         allowedRepos: ["https://github.com/acme"],
+        allowedDomains: ["github.com", "*.npmjs.org"],
         envDefaults: { CI: "1", OPTIONS: "--a=b" },
         persistentUserVolume: true,
         injectRequesterCredentials: false,
+        injectOrganizationSecrets: false,
       },
       maxConcurrentPerUser: 3,
       maxConcurrentPerOrg: 12,
@@ -182,17 +192,22 @@ describe("the sandboxes page", () => {
     }
   });
 
-  it("opens with what a template says of files and keys, which are on unless it says no", () => {
+  it("opens with what a template says of files and keys, on unless it says no, and of secrets, off unless it says yes", () => {
     const checked = (config: object) => {
       const fields = { ...template, config: { ...template.config, ...config } };
       const html = renderToString(<SandboxTemplateFields template={fields} />);
-      return ["persistentUserVolume", "injectRequesterCredentials"].map((name) =>
+      return [
+        "persistentUserVolume",
+        "injectRequesterCredentials",
+        "injectOrganizationSecrets",
+      ].map((name) =>
         html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`, "u"))![0].includes('checked=""'),
       );
     };
-    expect(checked({})).toEqual([true, true]);
-    expect(checked({ persistentUserVolume: false })).toEqual([false, true]);
-    expect(checked({ injectRequesterCredentials: false })).toEqual([true, false]);
+    expect(checked({})).toEqual([true, true, false]);
+    expect(checked({ persistentUserVolume: false })).toEqual([false, true, false]);
+    expect(checked({ injectRequesterCredentials: false })).toEqual([true, false, false]);
+    expect(checked({ injectOrganizationSecrets: true })).toEqual([true, true, true]);
   });
 });
 
@@ -212,6 +227,7 @@ describe("sandbox instances", () => {
               environmentId: null,
               errorMessage: "HTTP 503: later",
             },
+            { ...sandbox, id: "sbx_3", linked: false, networkLimits: "requested" },
           ],
           nextCursor: null,
         }),
@@ -228,6 +244,9 @@ describe("sandbox instances", () => {
       "env_1",
       "Stopping",
       "HTTP 503: later",
+      "Network limits enforced",
+      "Limits not confirmed",
+      "Not linked",
     ]) {
       expect(html).toContain(shown);
     }
@@ -248,5 +267,50 @@ describe("sandbox instances", () => {
       "In 1 h 1 min",
       "In 1 d 1 h",
     ]);
+  });
+});
+
+describe("sandbox secrets", () => {
+  const SECRETS = "/v1/admin/orgs/org_acme/secrets";
+  const secret = {
+    id: "sec_1",
+    teamId: "team_web",
+    teamName: "Web",
+    envVarName: "NPM_TOKEN",
+    createdAt: AT,
+    updatedAt: AT,
+  };
+
+  it("lists names and teams, and changes nothing while the organization is suspended", async () => {
+    fakeCloud({ ...one(), [`GET ${SECRETS}`]: () => Response.json({ secrets: [secret] }) });
+    const shown = (readOnly: boolean) =>
+      openPage("/sandboxes", () => <SandboxSecrets orgId={orgId} readOnly={readOnly} />).then(
+        (page) => page.html(),
+      );
+    const html = await shown(false);
+    expect(html).toContain("NPM_TOKEN");
+    expect(html).toContain("Web");
+    expect(buttonTag(html, "Delete NPM_TOKEN")).toBeDefined();
+    const suspended = await shown(true);
+    expect(buttonTag(suspended, "Delete NPM_TOKEN")).toBeUndefined();
+    expect(suspended).not.toContain("Add secret");
+  });
+
+  it("sends the value as typed, for a team or for everyone", async () => {
+    const cloud = fakeCloud({
+      [`PUT ${SECRETS}`]: () => Response.json(secret),
+      [`DELETE ${SECRETS}/sec_1`]: () => Response.json({ deleted: true }),
+    });
+    await saveOrgSecret(orgId, formOf({ envVarName: "npm_token", teamId: "", secret: " a=b " }));
+    await saveOrgSecret(
+      orgId,
+      formOf({ envVarName: "NPM_TOKEN", teamId: "team_web", secret: "c" }),
+    );
+    expect(cloud.to(`PUT ${SECRETS}`).map(({ body }) => body)).toEqual([
+      { teamId: null, envVarName: "NPM_TOKEN", secret: " a=b " },
+      { teamId: "team_web", envVarName: "NPM_TOKEN", secret: "c" },
+    ]);
+    await deleteOrgSecret(orgId, "sec_1");
+    expect(cloud.to(`DELETE ${SECRETS}/sec_1`)).toHaveLength(1);
   });
 });

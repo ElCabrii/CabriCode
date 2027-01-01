@@ -224,6 +224,8 @@ export const CabriCodeAdminOverview = Schema.Struct({
     recentAuditEvents: NonNegativeInt,
   }),
   recentAuditLogs: Schema.Array(CabriCodeAuditLog),
+  /** Origin of the web app, which opens invitations and threads. */
+  webAppUrl: Schema.String,
 });
 export type CabriCodeAdminOverview = typeof CabriCodeAdminOverview.Type;
 

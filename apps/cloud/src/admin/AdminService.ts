@@ -97,6 +97,7 @@ import {
   resetActiveOrg,
 } from "../auth/organizations.ts";
 import { loadOrgSettings, lockOrgSettings } from "../auth/orgSettings.ts";
+import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import { actorOf, isActiveGrant, isOperatingGrant } from "../environments/EnvironmentGrants.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
@@ -578,6 +579,7 @@ export const layer = Layer.effect(
   AdminService,
   Effect.gen(function* () {
     const db = yield* CloudDb.CloudDb;
+    const { webOrigins, publicOrigin } = yield* CloudConfig.CloudConfig;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const sessions = yield* EnvironmentSessions.EnvironmentSessions;
     const tunnels = yield* TunnelRegistry.TunnelRegistry;
@@ -772,6 +774,7 @@ export const layer = Layer.effect(
               within(auditLogs.orgId, scope),
               OVERVIEW_AUDIT_LOGS,
             ),
+            webAppUrl: webOrigins[0] ?? publicOrigin,
           };
         });
       }),

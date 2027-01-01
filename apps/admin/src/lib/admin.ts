@@ -6,6 +6,8 @@ export interface Admin {
   readonly userId: string;
   readonly email: string;
   readonly isSuperadmin: boolean;
+  /** Origin of the web app, as the cloud knows it. */
+  readonly webAppUrl: string;
 }
 
 export const AdminContext = createContext<Admin | null>(null);

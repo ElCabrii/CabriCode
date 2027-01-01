@@ -31,7 +31,6 @@ import {
   updateTeam,
 } from "../components/TeamsPanel";
 import { SessionView } from "../components/SessionGate";
-import { inviteLink } from "../lib/inviteLink";
 import { fromLocalInput, toLocalInput } from "../lib/localDateTime";
 import { auditLogsQuery } from "../lib/queries";
 import { AuditLogsPage, exportAuditLogs } from "./AuditLogs";
@@ -514,15 +513,8 @@ describe("an organization's settings", () => {
 });
 
 describe("invitation links", () => {
-  const path = "/accept-invitation?id=inv_1";
-
-  it("open in the web app the build names, or else on this origin", () => {
-    expect(inviteLink(path, "https://app.example.test/")).toBe(`https://app.example.test${path}`);
-    expect(inviteLink(path, "")).toBe(`https://admin.example.test${path}`);
-  });
-
   it("are shown in full beside the copy button", () => {
-    const url = inviteLink(path, "https://app.example.test");
+    const url = "https://app.example.test/accept-invitation?id=inv_1";
     const html = renderToString(<CopyLink label="Link" url={url} />);
     expect(html).toContain(`value="${url}"`);
     expect(html).toContain("Copy");

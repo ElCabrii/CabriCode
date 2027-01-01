@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root: docker build -f apps/web/Dockerfile .
-FROM node:26.15.1-alpine AS build
-COPY --from=ghcr.io/pnpm/pnpm:12.26.0-alpine /opt/pnpm /opt/pnpm
+# What this builds runs on any processor, so building for another one needs no emulation.
+FROM --platform=$BUILDPLATFORM ghcr.io/pnpm/pnpm:12.26.0-alpine AS pnpm
+FROM --platform=$BUILDPLATFORM node:26.15.1-alpine AS build
+COPY --from=pnpm /opt/pnpm /opt/pnpm
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs ./
 COPY patches patches

@@ -41,6 +41,7 @@ const overview = (scope: "instance" | "org") => ({
     recentAuditEvents: 0,
   },
   recentAuditLogs: [],
+  webAppUrl: "https://app.example.test",
 });
 
 export const asSuperadmin: Answers = {

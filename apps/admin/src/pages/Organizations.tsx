@@ -27,7 +27,6 @@ import { ORG_ROLES } from "../lib/access";
 import { useAdmin, useOrgFilter } from "../lib/admin";
 import { callAdmin } from "../lib/adminApi";
 import { text } from "../lib/formFields";
-import { inviteLink } from "../lib/inviteLink";
 import { invitationsQuery, membersQuery, orgsQuery } from "../lib/queries";
 
 const MEMBER_COLUMNS = ["Member", "Role", "Joined", ""];
@@ -225,7 +224,7 @@ export function Members({ orgId }: { readonly orgId: CabriCodeOrgId }) {
 }
 
 function InviteForm({ orgId }: { readonly orgId: CabriCodeOrgId }) {
-  const { isSuperadmin } = useAdmin();
+  const { isSuperadmin, webAppUrl } = useAdmin();
   const canManageOwners = useCanManageOwners(orgId);
   const [role, setRole] = useState<CabriCodeOrgRole>("member");
   const invite = useMutation({
@@ -274,7 +273,7 @@ function InviteForm({ orgId }: { readonly orgId: CabriCodeOrgId }) {
         <CopyLink
           key={invite.data.invitation.id}
           label={`Invitation link for ${invite.data.invitation.email}`}
-          url={inviteLink(invite.data.invitePath)}
+          url={`${webAppUrl}${invite.data.invitePath}`}
         />
       )}
     </div>

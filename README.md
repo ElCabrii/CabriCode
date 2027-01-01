@@ -51,7 +51,7 @@ The cloud is optional. It adds accounts, organizations, issues, and access to yo
 ```bash
 cd deploy
 cp .env.example .env    # then fill it in
-docker compose up -d --build
+docker compose up -d
 ```
 
 This starts the database, the cloud, the web app, the administration dashboard, and Caddy for TLS. The [self-hosting guide](./docs/user/self-hosting.md) covers the DNS records, first administrator, single sign-on, your own reverse proxy, backups, and upgrades.

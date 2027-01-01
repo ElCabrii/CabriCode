@@ -77,6 +77,19 @@ test("release deploys give the Vercel token to the deploy step only", () => {
   }
 });
 
+test("only stable releases publish container images", () => {
+  const publishers = Object.entries(jobs("workflows/release.yml")).filter(([, block]) =>
+    block.includes("packages: write"),
+  );
+  assert.deepEqual(
+    publishers.map(([name]) => name),
+    ["images", "latest_images"],
+  );
+  for (const [name, block] of publishers) {
+    assert.match(block, /^ {4}if: .*needs\.preflight\.outputs\.release_channel == 'stable'/m, name);
+  }
+});
+
 test("the version override token covers this repository only", () => {
   const { version, production } = jobs("workflows/mobile-eas-production.yml");
   const mint = steps(version).find((step) => step.includes("create-github-app-token"));

@@ -4,7 +4,7 @@ CabriCode Cloud gives your team accounts, organizations, shared issues, and acce
 
 You need:
 
-- A Linux server with a public address, [Docker](https://docs.docker.com/engine/install/) with Compose, and Git. Building the images needs about 8 GB of memory.
+- A Linux server with a public address, [Docker](https://docs.docker.com/engine/install/) with Compose, and Git. It can be an x64 or an ARM server.
 - TCP ports 80 and 443 open to the internet, and UDP 443 for HTTP/3. If you can't open ports, see [Behind home NAT](#behind-home-nat-cloudflare-tunnel).
 - A domain whose DNS you can edit, and an API token for its DNS provider.
 
@@ -33,6 +33,7 @@ chmod 600 .env
 
 Edit `.env`:
 
+- **The version**: keep `CABRICODE_VERSION=latest`, or set a [release](https://github.com/ElCabrii/CabriCode/releases) such as `1.0.0` and change it yourself when you [upgrade](#upgrade).
 - **The three names**: `CLOUD_DOMAIN`, `CABRICODE_ADMIN_DOMAIN`, and `TUNNEL_BASE_DOMAIN`. Leave the `*.` out of the last one.
 - **Three secrets**: `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, and `CABRICODE_BOOTSTRAP_SECRET`. Run `openssl rand -hex 32` once for each.
 - **The DNS token**: `CADDY_DNS_TOKEN`, which must be able to edit the records of the tunnel domain. For a provider other than Cloudflare, set `CADDY_DNS_PROVIDER` to the name of its [Caddy module](https://github.com/caddy-dns).
@@ -42,10 +43,12 @@ Edit `.env`:
 ## 3. Start it
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
-The first build takes several minutes. Then `docker compose ps` lists every service as healthy, except `migrate`, which prepares the database and stops. Certificates are requested on the first start, so give them a minute.
+This downloads the published images. If there are none for your version, it builds them from the code in this folder instead, which takes several minutes and about 8 GB of memory. Caddy is always built here, for your DNS provider. To run code that you changed, use `docker compose up -d --build`.
+
+Then `docker compose ps` lists every service as healthy, except `migrate`, which prepares the database and stops. Certificates are requested on the first start, so give them a minute.
 
 ## 4. Create the first administrator
 
@@ -514,7 +517,7 @@ To restore, put `.env` back, then load the database before the cloud starts:
 ```bash
 docker compose up -d --wait postgres
 docker compose exec -T postgres pg_restore -U cabricode -d cabricode --clean --if-exists < cabricode.dump
-docker compose up -d --build
+docker compose up -d
 ```
 
 **Don't replace `BETTER_AUTH_SECRET` in place.** Follow [Change the secrets](#change-the-secrets) instead. It encrypts the key that your linked machines trust, the client secrets of single sign-on, the secrets of authenticator apps, the keys that sign policies, and the signing secrets of webhooks and ChatOps webhooks. With another value, the cloud doesn't start until you put the old one back. If the old one is lost, you can't recover any of them: every machine has to be linked again, every client secret entered again in the dashboard, two-factor authentication reset for everyone who uses it, every policy's signing key rotated, with its new bootstrap file installed, every webhook added again, and every ChatOps webhook's secret replaced.
@@ -564,14 +567,17 @@ If the key leaked, revoke it right after you rotate. Machines can then refuse co
 
 ## Upgrade
 
-Make a backup, then:
+Read the notes of the [release](https://github.com/ElCabrii/CabriCode/releases) and [make a backup](#backups). If you set a version in `.env`, change `CABRICODE_VERSION` to the new one. Then:
 
 ```bash
 git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-The database is updated before the new version starts. Machines and apps reconnect by themselves. To go back to an older version, restore the backup you made with it.
+- `git pull` updates the Compose file and the Caddyfile, and the other two commands the images. If you build from source, run `docker compose up -d --build` instead of the last two.
+- The database is updated before the new version starts. Machines and apps reconnect by themselves.
+- To go back to an older version, set it in `CABRICODE_VERSION` and [restore the backup](#backups) you made with it. An older version can't read a database that a newer one updated.
 
 ## If something doesn't work
 

@@ -20,12 +20,11 @@ const SIDEBAR_ROW =
   "flex h-10 w-full items-center gap-2 rounded-lg border border-transparent bg-clip-padding px-[calc(--spacing(2.5)-1px)] font-medium text-muted-foreground transition-colors outline-none hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-sidebar-row-active lg:h-8";
 
 export function AppShell({ children }: { readonly children: ReactNode }) {
-  const { email, isSuperadmin } = useAdmin();
+  const { email, isSuperadmin, webAppUrl } = useAdmin();
   const pages = usePages();
   useOrgTheming();
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const webUrl = import.meta.env.VITE_CABRICODE_WEB_URL;
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[14rem_minmax(0,1fr)]">
       <aside className="flex flex-col gap-4 border-b border-sidebar-border bg-sidebar p-3 lg:sticky lg:top-0 lg:h-dvh lg:border-r lg:border-b-0">
@@ -89,12 +88,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           ))}
         </nav>
         <div className="mt-auto hidden flex-col gap-3 lg:flex">
-          {webUrl && (
-            <a href={webUrl} target="_blank" rel="noreferrer" className={SIDEBAR_ROW}>
-              <ExternalLinkIcon aria-hidden className="size-4" />
-              Open CabriCode
-            </a>
-          )}
+          <a href={webAppUrl} target="_blank" rel="noreferrer" className={SIDEBAR_ROW}>
+            <ExternalLinkIcon aria-hidden className="size-4" />
+            Open CabriCode
+          </a>
           <div className="px-2.5">
             <Attribution />
           </div>

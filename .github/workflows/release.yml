@@ -855,6 +855,64 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The cloud, web app and dashboard that deploy/docker-compose.yml runs, for stable releases only.
+  # They are pushed by version before the release is public, so no release is ever without them;
+  # `latest` moves after it. Everything runs on the runner's own processor: see the Dockerfiles.
+  images:
+    name: Container image ${{ matrix.image }}
+    needs: [preflight, quality, test, test_web, test_server]
+    if: ${{ !failure() && !cancelled() && needs.preflight.outputs.release_channel == 'stable' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [cloud, web, admin]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      # A promoted nightly still has the version before it.
+      - name: Update version strings
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: node .github/scripts/set-release-version.cjs "$RELEASE_VERSION"
+
+      # The token reaches docker only, never the build.
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/elcabrii/cabricode-${{ matrix.image }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          RELEASE_REF: ${{ needs.preflight.outputs.ref }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          # Like the files of a public release, its images are never replaced.
+          if [[ "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2> /dev/null)" == "false" ]] &&
+            docker buildx imagetools inspect "$IMAGE:$RELEASE_VERSION" > /dev/null; then
+            echo "::notice::$IMAGE:$RELEASE_VERSION is already released and is unchanged."
+            exit 0
+          fi
+          docker buildx create --use > /dev/null
+          docker buildx build . \
+            --file "apps/${{ matrix.image }}/Dockerfile" \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$RELEASE_VERSION" \
+            --label "org.opencontainers.image.revision=$RELEASE_REF" \
+            --tag "$IMAGE:$RELEASE_VERSION" \
+            --push
+
   release:
     name: Publish GitHub Release
     needs:
@@ -873,6 +931,7 @@ jobs:
         desktop_win_x64,
         desktop_win_arm64,
         nitro_android,
+        images,
       ]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build_bundle.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -1114,6 +1173,34 @@ jobs:
                 files,
               },
             });
+
+  # Installs that follow `latest` move only once the release they belong to is public.
+  latest_images:
+    name: Point the latest images at this release
+    needs: [preflight, release]
+    if: ${{ !failure() && !cancelled() && needs.release.result == 'success' && needs.preflight.outputs.release_channel == 'stable' && needs.preflight.outputs.make_latest == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Move the latest tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "::warning::The latest release is $latest, so the latest images stay as they are."
+            exit 0
+          fi
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          for image in cloud web admin; do
+            name="ghcr.io/elcabrii/cabricode-$image"
+            docker buildx imagetools create --tag "$name:latest" "$name:$RELEASE_VERSION"
+          done
 
   # Repair the public pointer even on scheduled ticks that skip publication.
   # GitHub controls the order of releases.atom, which older installs still read.

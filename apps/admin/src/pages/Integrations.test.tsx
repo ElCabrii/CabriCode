@@ -121,12 +121,12 @@ describe("webhooks", () => {
       [`DELETE ${at}`]: () => Response.json({ deleted: true }),
     });
     const typed = { name: " SIEM ", url: webhook.url, events: "member.*, session.created" };
-    const sent = { name: "SIEM", url: webhook.url, format: "json", events: webhook.events };
+    const sent = { name: "SIEM", url: webhook.url, events: webhook.events };
     const created = await createWebhook(formOf({ ...typed, orgId: "org_acme", enabled: "on" }));
     expect(created.secret).toBe("whsec_once");
     await createWebhook(formOf({ ...typed, orgId: "", format: "slack" }));
     expect(cloud.to(`POST ${WEBHOOKS}`).map(({ body }) => body)).toEqual([
-      { ...sent, orgId: "org_acme", enabled: true },
+      { ...sent, orgId: "org_acme", enabled: true, format: "json" },
       { ...sent, orgId: null, enabled: false, format: "slack" },
     ]);
     await updateWebhook("wh_1", formOf(typed));

@@ -473,7 +473,7 @@ Your receiver should check each request before it trusts it:
 
 A delivery that fails is tried five times in about 13 minutes. After that, choose **Replay** within 30 days.
 
-**For a Slack channel**, create an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) in Slack, and choose **Slack message** as the format when you add its address. The channel gets one short line for each handoff, budget alert, invitation, issue that goes to an agent, and change of a member. Other events are not sent there. Slack checks no signature, so there is no signing secret: whoever has the address can post to the channel, and the owners and admins of the organization can see it.
+**For a Slack channel**, create an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) in Slack, and choose **Slack message** as the format when you add its address. The channel gets one short line for each handoff, budget alert, invitation, issue that goes to an agent, and change of a member. Other events are not sent there. The format can't be changed later: add another webhook instead. Slack checks no signature, so there is no signing secret: whoever has the address can post to the channel, and the owners and admins of the organization can see it.
 
 **A compliance token** lets a tool read the audit log, environments, members, policies and skills, or usage, and change nothing:
 

@@ -52,14 +52,19 @@ export const withPreset = (typed: string, events: ReadonlyArray<string>) =>
 const webhookFields = (fields: FormData) => ({
   name: text(fields, "name"),
   url: text(fields, "url"),
-  format: text(fields, "format") === "slack" ? ("slack" as const) : ("json" as const),
   events: list(fields, "events"),
   enabled: fields.has("enabled"),
 });
 
 export const createWebhook = (fields: FormData) =>
   callAdmin((client) =>
-    client.webhooks.create({ payload: { orgId: holderOf(fields), ...webhookFields(fields) } }),
+    client.webhooks.create({
+      payload: {
+        orgId: holderOf(fields),
+        ...webhookFields(fields),
+        format: text(fields, "format") === "slack" ? "slack" : "json",
+      },
+    }),
   );
 export const updateWebhook = (webhookId: string, fields: FormData) =>
   callAdmin((client) =>
@@ -77,13 +82,15 @@ export function WebhookFields({ webhook }: { readonly webhook?: CabriCodeWebhook
     <>
       <NameField defaultValue={webhook?.name} />
       <div className="flex flex-col gap-1.5">
-        <Select
-          label="Format"
-          name="format"
-          options={FORMATS}
-          value={format}
-          onChange={setFormat}
-        />
+        {!webhook && (
+          <Select
+            label="Format"
+            name="format"
+            options={FORMATS}
+            value={format}
+            onChange={setFormat}
+          />
+        )}
         {format === "slack" && (
           <p className="text-xs text-muted-foreground">
             For the incoming webhook of a Slack channel, or of any chat that reads the same. It gets
@@ -187,7 +194,7 @@ function Actions({ webhook }: { readonly webhook: CabriCodeWebhook }) {
         accessibleLabel={`Edit ${name}`}
         size="sm"
         title={`Edit ${name}`}
-        description="The signing secret and the scope stay as they are."
+        description="Its format, scope and signing secret stay as they are. Add another webhook for a different format."
         submitLabel="Save"
         successMessage="Webhook updated"
         onSubmit={(fields) => updateWebhook(id, fields)}

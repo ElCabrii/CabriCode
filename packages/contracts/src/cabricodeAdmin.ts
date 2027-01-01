@@ -1400,12 +1400,12 @@ export const CabriCodeWebhookCreateInput = Schema.Struct({
 });
 export type CabriCodeWebhookCreateInput = typeof CabriCodeWebhookCreateInput.Type;
 
-/** What is left out stays as it is. */
+/** What is left out stays as it is. The format always does: one that turned to `json` would be
+ * signed with a secret that nobody was shown. */
 export const CabriCodeWebhookUpdateInput = Schema.Struct({
   name: Schema.optional(WebhookFields.name),
   url: Schema.optional(WebhookFields.url),
   events: Schema.optional(WebhookFields.events),
-  format: Schema.optional(CabriCodeWebhookFormat),
   enabled: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeWebhookUpdateInput = typeof CabriCodeWebhookUpdateInput.Type;

@@ -328,11 +328,14 @@ describe("a webhook in Slack's format", () => {
     siem.state.answer = { status: 200, body: "ok" };
     expect(await service((all) => all.test(ada, webhook.id))).toMatchObject({ ok: true });
     expect(siem.received.at(-1)!.json.text).toContain("sent a test");
-    await service((all) => all.update(ada, webhook.id, { format: "json" }));
+    const renamed = await service((all) => all.update(ada, webhook.id, { name: "Team chat" }));
+    expect(renamed).toMatchObject({ name: "Team chat", format: "slack" });
     siem.received.length = 0;
     await makeDue();
     await deliver();
-    expect(actionsReceived()).toEqual(["member.removed", "webhook.updated"]);
+    expect(siem.received.map(({ json }) => json.text)).toEqual([
+      expect.stringContaining("removed"),
+    ]);
   });
 });
 

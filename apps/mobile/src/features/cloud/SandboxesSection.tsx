@@ -2,11 +2,13 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import {
   canExtendSandbox,
+  canWithholdSandboxKeys,
   isLiveSandbox,
   listedSandboxes,
   readSandboxDraft,
   sandboxEnvironmentId,
   sandboxFacts,
+  sandboxProblem,
   sandboxProviderKeys,
   sandboxProviderKeysNotice,
   SANDBOX_STATUS_LABELS,
@@ -130,7 +132,7 @@ function SandboxRow({
           ? ("danger" as const)
           : ("muted" as const),
     description: sandboxFacts(sandbox, (date) => format.format(new Date(date)), m),
-    problem: problem ?? sandbox.errorMessage ?? undefined,
+    problem: problem ?? sandboxProblem(sandbox, m) ?? undefined,
   };
   if (!isLiveSandbox(sandbox)) return <ListRowLayout {...content} />;
 
@@ -196,10 +198,13 @@ function LaunchForm(props: {
   const template = templates.find(({ id }) => id === templateId) ?? templates[0];
   if (template === undefined) return null;
   const change = (part: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...part }));
-  const keysNotice = sandboxProviderKeysNotice(
-    sandboxProviderKeys(template, Option.getOrNull(AsyncResult.value(credentials))),
-    m,
-  );
+  const keys = sandboxProviderKeys(template, Option.getOrNull(AsyncResult.value(credentials)));
+  const keysNotice = sandboxProviderKeysNotice(keys, m);
+  const canWithhold = canWithholdSandboxKeys(template, keys);
+  const notices = [
+    ...(keysNotice === null || canWithhold ? [] : [keysNotice]),
+    ...sandboxTemplateNotices(template, m),
+  ];
   const launch = () => {
     setRefused(null);
     void run(async () => {
@@ -258,7 +263,7 @@ function LaunchForm(props: {
           disabled={pending}
           returnKeyType="done"
         />
-        {keysNotice === null ? null : (
+        {keysNotice === null || !canWithhold ? null : (
           <ListToggleRow
             label={gt`Send my AI provider keys`}
             description={keysNotice}
@@ -268,7 +273,7 @@ function LaunchForm(props: {
           />
         )}
       </ListSection>
-      {sandboxTemplateNotices(template, m).map((notice) => (
+      {notices.map((notice) => (
         <Text key={notice} className="px-4 text-sm text-foreground-muted">
           {notice}
         </Text>

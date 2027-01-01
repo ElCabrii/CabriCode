@@ -160,6 +160,12 @@ export const sandboxProviderKeysNotice = (
           msg`${{ keys: keys.join(", ") }} from your account go to the service of your organization that creates the sandbox, and into the sandbox.`,
         );
 
+/** Whether someone can keep their keys back. An older cloud would take the wish and send them. */
+export const canWithholdSandboxKeys = (
+  { canWithholdKeys }: Pick<CabriCodeSandboxTemplateSummary, "canWithholdKeys">,
+  keys: ReadonlyArray<string> | null,
+) => canWithholdKeys === true && keys?.length !== 0;
+
 /** What else the template does to a sandbox that whoever launches one would want to know. */
 export const sandboxTemplateNotices = (
   { config }: Pick<CabriCodeSandboxTemplateSummary, "config">,
@@ -186,6 +192,39 @@ export const sandboxEnvironmentId = ({
   linked && status === "running" && environmentId !== null
     ? EnvironmentId.make(environmentId)
     : null;
+
+/** Why it failed, or how its repository is not as asked for. */
+export function sandboxProblem(
+  {
+    branch,
+    errorMessage,
+    repoProblem,
+    status,
+  }: Pick<CabriCodeSandbox, "branch" | "errorMessage" | "repoProblem" | "status">,
+  m: M,
+): string | null {
+  if (errorMessage !== null || status !== "running") return errorMessage;
+  switch (repoProblem) {
+    case null:
+      return null;
+    case "not_cloned":
+      return m(
+        msg(
+          "The repository could not be cloned. If it is private, the sandbox needs a GIT_TOKEN: save one with your AI provider keys, or ask an administrator.",
+        ),
+      );
+    case "branch_missing":
+      return m(
+        msg`The repository has no branch “${{ branch: branch ?? "" }}”, so the sandbox is on another one.`,
+      );
+    case "kept":
+      return m(
+        msg(
+          "The repository is as your last sandbox left it, because it has uncommitted changes or could not be updated.",
+        ),
+      );
+  }
+}
 
 /** What a list says about a sandbox under its name. */
 export function sandboxFacts(

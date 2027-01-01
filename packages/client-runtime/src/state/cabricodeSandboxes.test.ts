@@ -2,8 +2,10 @@ import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  canWithholdSandboxKeys,
   readSandboxDraft,
   sandboxEnvironmentId,
+  sandboxProblem,
   sandboxProviderKeys,
   sandboxProviderKeysNotice,
 } from "./cabricodeSandboxes.ts";
@@ -20,6 +22,14 @@ describe("the keys a sandbox gets", () => {
       sandboxProviderKeys({ config: { ...limits, injectRequesterCredentials: false } }, saved),
     ).toEqual([]);
     expect(sandboxProviderKeysNotice([], m)).toBeNull();
+  });
+
+  it("offers to keep them back only where the cloud obeys that", () => {
+    const keys = ["ANTHROPIC_API_KEY"];
+    expect(canWithholdSandboxKeys({ canWithholdKeys: true }, keys)).toBe(true);
+    expect(canWithholdSandboxKeys({ canWithholdKeys: true }, null)).toBe(true);
+    expect(canWithholdSandboxKeys({ canWithholdKeys: true }, [])).toBe(false);
+    expect(canWithholdSandboxKeys({}, keys)).toBe(false);
   });
 
   it("still says that keys may go along while the saved ones are unknown", () => {
@@ -52,4 +62,20 @@ it("opens a sandbox only while it runs as the person's own machine", () => {
   // What a provisioner calls it is not a machine of this person.
   expect(sandboxEnvironmentId({ ...sandbox, linked: false })).toBeNull();
   expect(sandboxEnvironmentId({ ...sandbox, status: "stopped" })).toBeNull();
+});
+
+it("says why a repository is not as it was asked for, while the sandbox runs", () => {
+  const sandbox = {
+    branch: "release",
+    errorMessage: null,
+    repoProblem: "branch_missing",
+    status: "running",
+  } as const;
+  expect(sandboxProblem(sandbox, m)).toContain("release");
+  expect(sandboxProblem({ ...sandbox, repoProblem: "not_cloned" }, m)).toContain("GIT_TOKEN");
+  expect(sandboxProblem({ ...sandbox, repoProblem: null }, m)).toBeNull();
+  expect(sandboxProblem({ ...sandbox, status: "stopped" }, m)).toBeNull();
+  expect(sandboxProblem({ ...sandbox, status: "failed", errorMessage: "No room" }, m)).toBe(
+    "No room",
+  );
 });

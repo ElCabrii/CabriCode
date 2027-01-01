@@ -1,11 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   canExtendSandbox,
+  canWithholdSandboxKeys,
   isLiveSandbox,
   listedSandboxes,
   readSandboxDraft,
   sandboxEnvironmentId,
   sandboxFacts,
+  sandboxProblem,
   sandboxProviderKeys,
   sandboxProviderKeysNotice,
   SANDBOX_STATUS_LABELS,
@@ -91,16 +93,21 @@ async function launch(
   // Before the last question, which is about what it gets.
   readSandboxDraft(draft, mNow);
 
-  const keys = sandboxProviderKeysNotice(sandboxProviderKeys(template, credentials), mNow);
-  const notices = [...(keys === null ? [] : [keys]), ...sandboxTemplateNotices(template, mNow)];
+  const keys = sandboxProviderKeys(template, credentials);
+  const keysNotice = sandboxProviderKeysNotice(keys, mNow);
+  const canWithhold = canWithholdSandboxKeys(template, keys);
+  const notices = [
+    ...(keysNotice === null ? [] : [keysNotice]),
+    ...sandboxTemplateNotices(template, mNow),
+  ];
   let withProviderKeys = true;
   if (notices.length > 0) {
     const choice = await showAlert(title, notices.join("\n\n"), [
       { title: mNow(msg("Launch sandbox")) },
-      ...(keys === null ? [] : [{ title: mNow(msg("Launch without my keys")) }]),
+      ...(canWithhold ? [{ title: mNow(msg("Launch without my keys")) }] : []),
       { title: mNow(msg("Cancel")), style: "cancel" },
     ]);
-    if (choice !== 0 && (keys === null || choice !== 1)) return;
+    if (choice !== 0 && !(canWithhold && choice === 1)) return;
     withProviderKeys = choice === 0;
   }
   const launched = await runAccountCommand(cabricodeSandboxes.launch, {
@@ -184,7 +191,7 @@ function SandboxRow({
   const theme = useTheme();
   const m = useMessages();
   const { pending, run } = useAccountRequest();
-  const { errorMessage, label, orgId, status } = sandbox;
+  const { label, orgId, status } = sandbox;
   const target = { orgId, instanceId: sandbox.id };
   const live = isLiveSandbox(sandbox);
 
@@ -235,7 +242,7 @@ function SandboxRow({
     <GroupedRow
       title={label}
       subtitle={[
-        errorMessage,
+        sandboxProblem(sandbox, m),
         sandboxFacts(sandbox, (date) => sandboxTime.format(new Date(date)), m),
       ]
         .filter(Boolean)

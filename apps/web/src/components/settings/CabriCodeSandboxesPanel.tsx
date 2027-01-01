@@ -7,10 +7,12 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import {
   canExtendSandbox,
+  canWithholdSandboxKeys,
   isLiveSandbox,
   listedSandboxes,
   sandboxEnvironmentId,
   sandboxFacts,
+  sandboxProblem,
   sandboxProviderKeys,
   sandboxProviderKeysNotice,
   SANDBOX_STATUS_LABELS,
@@ -220,13 +222,11 @@ function LaunchRow({
   const [pickedId, setPickedId] = useState<string | null>(null);
   const template = templates.find((choice) => choice.id === pickedId) ?? templates[0];
   if (template === undefined) return null;
-  const keysNotice = sandboxProviderKeysNotice(
-    sandboxProviderKeys(
-      template,
-      AsyncResult.getOrElse(credentials, () => null),
-    ),
-    m,
+  const keys = sandboxProviderKeys(
+    template,
+    AsyncResult.getOrElse(credentials, () => null),
   );
+  const keysNotice = sandboxProviderKeysNotice(keys, m);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -315,7 +315,11 @@ function LaunchRow({
               spellCheck={false}
             />
           </div>
-          {keysNotice === null ? null : (
+          {keysNotice === null ? null : !canWithholdSandboxKeys(template, keys) ? (
+            <p className="text-muted-foreground text-xs [overflow-wrap:anywhere] sm:col-span-2">
+              {keysNotice}
+            </p>
+          ) : (
             <div className="flex items-start gap-3 sm:col-span-2">
               <Switch
                 id={`${id}-keys`}
@@ -369,7 +373,10 @@ function useOpenSandbox() {
   const gt = useGT();
   const register = useAtomCommand(environmentCatalog.register, { reportFailure: false });
   const openThread = useNewThreadHandler();
-  return async ({ label, repoUrl }: CabriCodeSandbox, environmentId: EnvironmentId) => {
+  return async (
+    { label, repoProblem, repoUrl }: CabriCodeSandbox,
+    environmentId: EnvironmentId,
+  ) => {
     const result = await register(
       new RelayConnectionRegistration({
         target: new RelayConnectionTarget({ environmentId, label }),
@@ -386,14 +393,17 @@ function useOpenSandbox() {
       folder === undefined
         ? projects()[0]
         : projects().find(({ workspaceRoot }) => workspaceRoot.endsWith(`/${folder}`));
-    await waitForAtomValue({
-      registry: appAtomRegistry,
-      atom: environmentProjects.projectsAtom,
-      predicate: () => findProject() !== undefined,
-      timeoutMs: PROJECTS_TIMEOUT_MS,
-    });
+    const isCloned = repoProblem !== "not_cloned";
+    if (isCloned) {
+      await waitForAtomValue({
+        registry: appAtomRegistry,
+        atom: environmentProjects.projectsAtom,
+        predicate: () => findProject() !== undefined,
+        timeoutMs: PROJECTS_TIMEOUT_MS,
+      });
+    }
     // Another sandbox image may clone elsewhere.
-    const project = findProject() ?? projects()[0];
+    const project = isCloned ? (findProject() ?? projects()[0]) : undefined;
     if (project !== undefined) {
       await openThread(scopeProjectRef(environmentId, project.id), {
         environmentSelection: "manual",
@@ -430,7 +440,7 @@ function SandboxRow({ sandbox }: { readonly sandbox: CabriCodeSandbox }) {
     if (confirmed) await run(() => stopSandbox(target));
   };
 
-  const problem = error ?? sandbox.errorMessage;
+  const problem = error ?? sandboxProblem(sandbox, m);
   return (
     <SettingsRow
       title={

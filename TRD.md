@@ -595,7 +595,8 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 
 - `apple-app-site-association.json`: the Apple Team ID in place of `TEAMID0000`, for each `com.cabricode.mobile*` bundle id. Apple requests the path without `.json`, so the web host must serve this file there as `application/json` (`apps/web/nginx.conf` does it for the `web` service, and `apps/web/vercel.ts` for Vercel).
 - `assetlinks.json`: the SHA-256 fingerprint of each Android package's signing certificate in place of the zeros.
-- The app side comes from `T3CODE_HOSTED_APP_URL` at build time (`apps/mobile/app.config.ts`).
+- The app side comes from `T3CODE_HOSTED_APP_URL` at build time (`apps/mobile/app.config.ts`). A phone accepts only hosts that are built into the app, so a build that serves every org opens no `https://` links, and they open in the browser.
+- `apps/mobile-nitro` registers no `https://` links in any build. Its native projects name no host, and iOS would also need the Associated Domains capability. Only `cabricode://` links open it.
 
 ## Non-functional reqs
 

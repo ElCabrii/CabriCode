@@ -58,7 +58,7 @@ This starts the database, the cloud, the web app, the administration dashboard, 
 
 Running it at home? The [homelab guide](./deploy/homelab/README.md) covers a server behind home NAT, machines for agents, and sandboxes.
 
-To build desktop and mobile apps that use your cloud, copy the root [`.env.example`](./.env.example) to `.env` and set its address before you build. On a machine without a browser, `cabricode connect` prints a code to approve on the cloud's `/device` page.
+Every app asks for your cloud's address when you sign in, so nobody has to build their own. On a machine without a browser, `cabricode connect` prints a code to approve on the cloud's `/device` page.
 
 If you also publish mobile apps, links to threads open in them only after you replace the placeholders in [`apps/web/public/.well-known/`](./apps/web/public/.well-known) and rebuild the web app:
 

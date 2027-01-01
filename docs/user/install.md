@@ -8,7 +8,7 @@ You need at least one installed, authenticated coding agent (provider) before st
 
 CabriCode's only downloads are its [GitHub releases](https://github.com/ElCabrii/CabriCode/releases). If that page has no release yet, [run it from source](#run-from-source): the install scripts below have nothing to download. CabriCode isn't on npm, Homebrew, winget, or any other package manager, and packages named `t3`, `t3-code`, or `t3code` install T3 Code instead. See [what is different](./differences.md).
 
-To use a cloud that you host, the app must know its address. See [Self-hosting](./self-hosting.md#point-your-apps-at-the-cloud).
+To use a CabriCode Cloud, enter your organization's address when you sign in, such as `cloud.example.com`. See [Enter your address](./self-hosting.md#enter-your-address).
 
 ## Command line
 
@@ -63,8 +63,7 @@ Without such a release, or if its download fails, they say why. On a new machine
 To run your checkout in any case, link the machine and start the server yourself:
 
 ```bash
-export T3CODE_RELAY_URL=https://cloud.example.com
-cabricode connect link
+cabricode connect link --cloud cloud.example.com
 cabricode serve
 ```
 
@@ -102,18 +101,15 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 ## Mobile app
 
-CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Open your cloud's web app in the phone's browser, or build the app with [the address of your cloud](./self-hosting.md#point-your-apps-at-the-cloud):
-
-- **Android, on your computer**: in the repository, run the command below. It needs Docker, and writes an APK to the `release` folder.
-
-  ```bash
-  T3CODE_RELAY_URL=https://cloud.example.com bash deploy/homelab/build-android-apk.sh
-  ```
-
-- **Android, on GitHub**: fork the repository, open **Actions → CabriCode Android APK → Run workflow**, and enter your cloud's address. The APK is attached to the finished run for 14 days.
-- **iPhone and iPad**: [build it with Xcode](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) on a Mac.
+CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Install the Android app from a release, build the app yourself, or open your cloud's web app in the phone's browser. The app asks for [your cloud's address](./self-hosting.md#enter-your-address) when you sign in.
 
 **Android:** a release that has an Android app lists `cabricode-android-<version>.apk` among its files, for phones with a 64-bit ARM processor. Download it on the phone and open it, and allow your browser to install apps when Android asks. It doesn't update itself: install the next release's file over it. If you have an app that you built yourself, uninstall it first. Releases without this file have no Android app.
+
+To build it yourself:
+
+- **Android, on your computer**: run `bash deploy/homelab/build-android-apk.sh` in the repository. It needs Docker, and writes an APK to the `release` folder.
+- **Android, on GitHub**: fork the repository and open **Actions → CabriCode Android APK → Run workflow**. The APK is attached to the finished run for 14 days.
+- **iPhone and iPad**: [build it with Xcode](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) on a Mac.
 
 The mobile app connects to a server on another machine via [remote access](./remote-access.md). If it crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 

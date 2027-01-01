@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp2 from "node:http2";
 
+import { androidNotificationPath } from "@t3tools/shared/cabricodeNotificationPaths";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import { SignJWT } from "jose";
 import * as Clock from "effect/Clock";
@@ -251,7 +252,7 @@ const makeFcm = Effect.fnUntraced(function* (
               alert_group: message.path,
               alert_title: message.title,
               alert_body: message.body,
-              alert_path: message.path,
+              alert_path: androidNotificationPath(message.path),
             },
             android: {
               priority: "HIGH",

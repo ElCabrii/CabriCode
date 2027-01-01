@@ -1,5 +1,6 @@
 /** Calls to the CabriCode cloud as the signed-in person. */
 import { CabriCodeAuthError, CabriCodeCloudApi } from "@t3tools/contracts/cabricodeCloud";
+import { CabriCodeNotificationsApi } from "@t3tools/contracts/cabricodeNotifications";
 import { CabriCodeSignInApi } from "@t3tools/contracts/cabricodeSignIn";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Effect from "effect/Effect";
@@ -29,6 +30,11 @@ export const makeCloudClient = (relayUrl: string, token: string | null) =>
 export const makeSignInClient = (relayUrl: string, token: string) =>
   clientOptions(relayUrl, token).pipe(
     Effect.flatMap((options) => HttpApiClient.make(CabriCodeSignInApi, options)),
+  );
+
+export const makeNotificationsClient = (relayUrl: string, token: string) =>
+  clientOptions(relayUrl, token).pipe(
+    Effect.flatMap((options) => HttpApiClient.make(CabriCodeNotificationsApi, options)),
   );
 
 export const signedInTarget = Effect.fnUntraced(function* (

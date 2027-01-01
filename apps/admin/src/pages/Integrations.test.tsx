@@ -44,6 +44,7 @@ const webhook = {
   orgId: "org_acme",
   name: "SIEM",
   url: "https://siem.example.test/in",
+  format: "json",
   events: ["member.*", "session.created"],
   enabled: true,
   failureCount: 0,
@@ -93,7 +94,7 @@ describe("webhooks", () => {
         Response.json({
           webhooks: [
             webhook,
-            { ...webhook, id: "wh_2", name: "Broken", failureCount: 7 },
+            { ...webhook, id: "wh_2", name: "Broken", failureCount: 7, format: "slack" },
             { ...webhook, id: "wh_3", name: "Off", orgId: null, enabled: false, failureCount: 3 },
           ],
         }),
@@ -102,7 +103,7 @@ describe("webhooks", () => {
     expect(cloud.to(`GET ${WEBHOOKS}`)[0]?.query).toEqual({ orgId: "org_acme" });
     expect(cloud.to(`GET ${TOKENS}`)[0]?.query).toEqual({ orgId: "org_acme" });
     expect(html).toContain('href="/integrations"');
-    for (const shown of ["Active", "Failing", "Disabled", "Whole instance", "member.*"]) {
+    for (const shown of ["Active", "Failing", "Disabled", "Slack<", "Whole instance", "member.*"]) {
       expect(html).toContain(shown);
     }
     for (const action of ["Test SIEM", "Deliveries of SIEM", "Edit SIEM", "Delete SIEM"]) {
@@ -120,13 +121,13 @@ describe("webhooks", () => {
       [`DELETE ${at}`]: () => Response.json({ deleted: true }),
     });
     const typed = { name: " SIEM ", url: webhook.url, events: "member.*, session.created" };
-    const sent = { name: "SIEM", url: webhook.url, events: webhook.events };
+    const sent = { name: "SIEM", url: webhook.url, format: "json", events: webhook.events };
     const created = await createWebhook(formOf({ ...typed, orgId: "org_acme", enabled: "on" }));
     expect(created.secret).toBe("whsec_once");
-    await createWebhook(formOf({ ...typed, orgId: "" }));
+    await createWebhook(formOf({ ...typed, orgId: "", format: "slack" }));
     expect(cloud.to(`POST ${WEBHOOKS}`).map(({ body }) => body)).toEqual([
       { ...sent, orgId: "org_acme", enabled: true },
-      { ...sent, orgId: null, enabled: false },
+      { ...sent, orgId: null, enabled: false, format: "slack" },
     ]);
     await updateWebhook("wh_1", formOf(typed));
     expect(cloud.to(`PATCH ${at}`)[0]?.body).toEqual({ ...sent, enabled: false });

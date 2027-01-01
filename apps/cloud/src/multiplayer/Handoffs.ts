@@ -14,6 +14,7 @@ import {
   type CabriCodeRateLimitError,
   type CabriCodeValidationError,
 } from "@t3tools/contracts/cabricodeCloud";
+import { HANDOFFS_PATH } from "@t3tools/shared/cabricodeNotificationPaths";
 import { and, asc, desc, eq, exists, inArray, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as Context from "effect/Context";
@@ -37,7 +38,6 @@ import * as CloudDb from "../db.ts";
 import { findOrgEnvironmentAccess } from "../environments/EnvironmentGrants.ts";
 import * as IssueAccess from "../issues/IssueAccess.ts";
 import { enqueueNotification } from "../notifications/enqueue.ts";
-import { HANDOFFS_PATH } from "../notifications/paths.ts";
 import { member, user } from "../persistence/auth-schema.ts";
 import { decodeCursor, encodeCursor, InstantCursor } from "../persistence/paging.ts";
 import { teamMembers, teams, threadHandoffs } from "../persistence/schema.ts";

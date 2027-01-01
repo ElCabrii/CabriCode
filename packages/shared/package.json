@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./cabricodeMobileOrgTheme": "./src/cabricodeMobileOrgTheme.ts",
+    "./cabricodeNotificationPaths": "./src/cabricodeNotificationPaths.ts",
     "./cabricodeOrgTheme": "./src/cabricodeOrgTheme.ts",
     "./cabricodePkce": "./src/cabricodePkce.ts",
     "./cabricodeSharedText": "./src/cabricodeSharedText.ts",

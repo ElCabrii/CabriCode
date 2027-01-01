@@ -16,6 +16,7 @@ import type {
   RelayClientDeviceRecord,
   RelayDeviceRegistrationRequest,
 } from "@t3tools/contracts/relay";
+import { threadPath } from "@t3tools/shared/cabricodeNotificationPaths";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -781,7 +782,7 @@ export const layer = Layer.effect(
               userIds: [ownerUserId],
               title: state.threadTitle,
               body: `${event.status}: ${state.projectTitle}`,
-              path: `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`,
+              path: threadPath(environmentId, threadId),
               subject: { kind: "thread", environmentId, threadId },
               phoneSwitch: event.phoneSwitch,
             });

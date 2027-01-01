@@ -37,6 +37,7 @@ import type {
   IssueReactionInput,
   IssueTemplateList,
 } from "@t3tools/contracts/issue";
+import { issuePath } from "@t3tools/shared/cabricodeNotificationPaths";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -49,7 +50,6 @@ import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import { enqueueNotification } from "../notifications/enqueue.ts";
-import { issuePath } from "../notifications/paths.ts";
 import { member, user } from "../persistence/auth-schema.ts";
 import {
   decodeCursor,

@@ -11,7 +11,9 @@ import {
   settleAsyncResult,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { checkCloudAddress, type CloudAddressProblem } from "@t3tools/shared/cabricodeCloudAddress";
 import * as Effect from "effect/Effect";
+import { reloadAppAsync } from "expo";
 
 import { runtime } from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -27,9 +29,11 @@ import {
   unregisterAgentAwarenessDeviceForCurrentUser,
 } from "../agent-awareness/remoteRegistration";
 import { getJwt, signOut } from "./cabricodeAuth";
+import { clearStoredSession, cloudAddress } from "./cabricodeCloudAddress";
 import { removeCloudEnvironments } from "./cloud-drafts";
 import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
 import { refreshManagedRelayEnvironments } from "./managedRelayState";
+import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig";
 import { relaySessionRestore } from "./relaySessionRestore";
 
 export function deactivateCloudRelayAccount(): void {
@@ -52,7 +56,7 @@ export function activateCloudRelayAccount(
 }
 
 const cleanUpCloudAccount = async (accountId: string | null, wasActive: boolean) => {
-  storeOrgDefaults(null);
+  const defaultsCleared = storeOrgDefaults(null);
   const removal = await runAtomCommand(appAtomRegistry, removeCloudEnvironments, accountId, {
     reportFailure: false,
     reportDefect: false,
@@ -75,6 +79,7 @@ const cleanUpCloudAccount = async (accountId: string | null, wasActive: boolean)
   for (const result of results) {
     reportAtomCommandResult(result, { label: "cloud account cleanup" });
   }
+  await defaultsCleared;
 };
 
 export const cloudAccountService = createCloudAccountService<CloudAccountSource>({
@@ -137,4 +142,21 @@ export async function signOutOfCloud(): Promise<void> {
   );
   reportAtomCommandResult(unregistered, { label: "cloud account sign-out" });
   await signOut();
+}
+
+/**
+ * Moves this app to the cloud at the entered address. Everything of the old one goes first, then
+ * the app restarts and opens sign-in. Answers what is wrong with an address it did not use.
+ */
+export async function changeCloudAddress(entered: string): Promise<CloudAddressProblem | null> {
+  const checked = await checkCloudAddress(entered);
+  if (checked.status !== "ok") return checked.status;
+  if (checked.relayUrl !== resolveCloudPublicConfig().relay.url) {
+    if (hasCloudPublicConfig()) await signOutOfCloud();
+    await cleanUpCloudAccount(await getComposerCloudAccountId(), false);
+    await clearStoredSession();
+  }
+  cloudAddress.save({ ...checked, signInNext: true });
+  await reloadAppAsync("The CabriCode Cloud address changed");
+  return null;
 }

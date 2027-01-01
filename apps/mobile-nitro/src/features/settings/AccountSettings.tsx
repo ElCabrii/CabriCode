@@ -18,7 +18,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
-import { HOSTED_APP_URL } from "../../cloud/config.ts";
+import { hostedAppUrl } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { copyText, openUrl } from "../../platform/native.ts";
 import {
@@ -78,7 +78,7 @@ async function invite(organization: Organization): Promise<void> {
     ];
   if (role === undefined) return;
   const created = await inviteMember(organization.id, { email, role: role.value });
-  const url = new URL(created.invitePath, HOSTED_APP_URL).toString();
+  const url = new URL(created.invitePath, hostedAppUrl()).toString();
   // The invitation stands either way, so a read that fails only leaves the warning out.
   const preview = await previewInvitation(created.invitation.id).catch(() => null);
   const about = [

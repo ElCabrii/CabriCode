@@ -99,7 +99,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           ],
           {
             version: "0.0.0",
-            cloudEnabled: true,
           },
         ).pipe(
           // TestConsole has no reader for Console.warn.

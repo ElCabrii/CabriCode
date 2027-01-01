@@ -7,7 +7,6 @@ import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { AccountView } from "../cloud/AccountView";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 
 /** Opens sign-in, or the account profile when signed in. Android shows it as a route. */
 export function openAccount() {
@@ -23,7 +22,6 @@ export function AccountSheetHost() {
 export function AccountRouteScreen() {
   const gt = useGT();
   const navigation = useNavigation();
-  if (!hasCloudPublicConfig()) return null;
   const close = () => navigation.goBack();
   return (
     <View collapsable={false} className="flex-1 bg-header">

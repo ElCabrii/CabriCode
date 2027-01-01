@@ -5,6 +5,7 @@ export * from "./cabricodeInvitation.ts";
 export * from "./cloudAccountService.ts";
 export * from "./errorPresentation.ts";
 export * as ManagedRelay from "./managedRelay.ts";
+export * as MovableRelay from "./cabricodeMovableRelay.ts";
 export * from "./managedRelayState.ts";
 export * from "./relaySessionRestore.ts";
 export * from "./hostRequestNotice.ts";

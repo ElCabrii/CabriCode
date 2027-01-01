@@ -9,10 +9,14 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { storeOrgDefaults } from "../../state/cabricodeOrgDefaults";
 import {
   activateCloudRelayAccount,
+  changeCloudAddress,
   changeOrganization,
   cloudAccountService,
   deactivateCloudRelayAccount,
 } from "./cloudAccountService";
+import { reloadAppAsync } from "expo";
+import { signOut } from "./cabricodeAuth";
+import { clearStoredSession, cloudAddress } from "./cabricodeCloudAddress";
 import { setAgentAwarenessRelayTokenProvider } from "../agent-awareness/remoteRegistration";
 import { requestConnectOnboarding } from "./connectOnboarding";
 import {
@@ -61,6 +65,16 @@ vi.mock("./connectOnboarding", () => ({
 vi.mock("../../state/use-composer-drafts", () => ({
   getComposerCloudAccountId: vi.fn(async () => null),
   restoreCloudComposerDrafts: vi.fn(async () => undefined),
+}));
+
+vi.mock("expo", () => ({ reloadAppAsync: vi.fn() }));
+vi.mock("./cabricodeCloudAddress", () => ({
+  clearStoredSession: vi.fn(async () => undefined),
+  cloudAddress: { save: vi.fn() },
+}));
+vi.mock("./publicConfig", () => ({
+  hasCloudPublicConfig: () => true,
+  resolveCloudPublicConfig: () => ({ relay: { url: "https://old.example" } }),
 }));
 
 vi.mock("../agent-awareness/remoteRegistration", () => ({
@@ -171,5 +185,50 @@ describe("cloudAccountService", () => {
     await activated.promise;
     expect(launchIsSettled()).toBe(false);
     expect(vi.mocked(runAtomCommand).mock.calls[0]?.slice(1, 3)).toEqual(["remove", "account-1"]);
+  });
+});
+
+describe("changeCloudAddress", () => {
+  const health = (body: unknown) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(body)),
+    );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the account when the address is not a cloud", async () => {
+    health({ ok: true });
+    expect(await changeCloudAddress("other.example")).toBe("not-cloud");
+    expect(await changeCloudAddress("http://other.example")).toBe("invalid");
+    expect(vi.mocked(signOut)).not.toHaveBeenCalled();
+    expect(vi.mocked(cloudAddress.save)).not.toHaveBeenCalled();
+  });
+
+  it("drops everything of the old cloud before it saves the new one and restarts", async () => {
+    health({ cabricode: { webOrigin: "https://app.new.example" } });
+    vi.mocked(runAtomCommand).mockResolvedValue(AsyncResult.success(undefined));
+    expect(await changeCloudAddress("new.example")).toBeNull();
+
+    const order = [signOut, storeOrgDefaults, runAtomCommand, clearStoredSession].map(
+      (step) => vi.mocked(step).mock.invocationCallOrder[0] ?? Infinity,
+    );
+    const saved = vi.mocked(cloudAddress.save).mock.invocationCallOrder[0]!;
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+    expect(order.at(-1)).toBeLessThan(saved);
+    expect(vi.mocked(cloudAddress.save).mock.calls[0]?.[0]).toMatchObject({
+      relayUrl: "https://new.example",
+      hostedAppUrl: "https://app.new.example",
+    });
+    expect(vi.mocked(reloadAppAsync).mock.invocationCallOrder[0]).toBeGreaterThan(saved);
+  });
+
+  it("stays on the old cloud when its environments could not be removed", async () => {
+    health({ cabricode: { webOrigin: "https://new.example" } });
+    vi.mocked(runAtomCommand).mockResolvedValue(
+      AsyncResult.failure(Cause.fail(new Error("Disk full."))),
+    );
+    await expect(changeCloudAddress("new.example")).rejects.toThrow("Disk full.");
+    expect(vi.mocked(cloudAddress.save)).not.toHaveBeenCalled();
+    expect(vi.mocked(reloadAppAsync)).not.toHaveBeenCalled();
   });
 });

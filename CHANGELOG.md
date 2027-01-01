@@ -10,6 +10,7 @@ This is everything since the fork began, compared with T3 Code. [What is differe
 
 **Cloud**
 
+- One download for every organization: each app and the `cabricode` command ask for your cloud's address, and you can change it later. An organization can fix it with the policy key `connectAddress`.
 - A cloud you host yourself with Docker Compose: accounts, the web app, and access to your machines from anywhere.
 - An administration dashboard for people, organizations, machines, and settings.
 - Organizations with teams and roles, and access to single machines that can end by itself.
@@ -55,12 +56,12 @@ This is everything since the fork began, compared with T3 Code. [What is differe
 - Webhook tasks show the machine's public address. Your cloud can hold their webhooks for up to 24 hours while the machine is offline.
 - `cabricode connect` and `cabricode up` also work without a release to download: they link a new machine and print a command that runs the server.
 - Releases on GitHub: desktop apps for macOS, Windows, and Linux, and the `cabricode` command.
-- A homelab guide, and two ways to build an Android app for your cloud.
+- A homelab guide, and two ways to build the Android app yourself.
 
 ### Changed
 
 - The product is called CabriCode, its command `cabricode`, and its data folder `~/.cabricode`. It runs next to T3 Code without touching its data.
-- Sign-in uses accounts on your own cloud. On a phone it opens in the browser.
+- Sign-in uses accounts on your own cloud. On a phone it opens in the browser, and so do invitation links.
 - Nothing is sent to a telemetry service unless whoever runs the server sets one up.
 - Access through the cloud ends within an hour when the cloud is down.
 - CabriCode has version numbers of its own, from `1.0.0`.

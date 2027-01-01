@@ -10,6 +10,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, useClientSettingsHydrationStatus } from "../../hooks/useSettings";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { canEnterCloudAddress, CloudAddressForm } from "../clerk/CabriCodeCloudAddress";
 import { Button, InlineButton } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
@@ -39,7 +40,7 @@ export function DesktopSignInStep({
   if (
     !enabled ||
     !isElectron ||
-    !hasCloudPublicConfig() ||
+    !(hasCloudPublicConfig() || canEnterCloudAddress()) ||
     !hydrated ||
     onboardingDone ||
     connectDenied ||
@@ -48,16 +49,18 @@ export function DesktopSignInStep({
   ) {
     return children;
   }
-  return (
-    <SignedOutGate
-      onSkip={() => {
-        setSkippedNow(true);
-        setSkipped(true);
-      }}
-    >
-      {children}
-    </SignedOutGate>
-  );
+  const skip = () => {
+    setSkippedNow(true);
+    setSkipped(true);
+  };
+  if (!hasCloudPublicConfig()) {
+    return (
+      <WelcomePage onSkip={skip}>
+        <CloudAddressForm />
+      </WelcomePage>
+    );
+  }
+  return <SignedOutGate onSkip={skip}>{children}</SignedOutGate>;
 }
 
 // Reads the session, which exists only when Connect is configured.
@@ -100,6 +103,30 @@ function SignInPage({
     );
 
   return (
+    <WelcomePage onSkip={onSkip}>
+      <div className="grid gap-2">
+        <Button size="lg" disabled={loading} onClick={() => void signIn()}>
+          {opened ? <T>Open the browser again</T> : <T>Sign in with browser</T>}
+        </Button>
+        {opened ? (
+          <p className="text-center text-sm text-muted-foreground" role="status">
+            <T>Finish signing in there, then come back.</T>
+          </p>
+        ) : null}
+      </div>
+    </WelcomePage>
+  );
+}
+
+function WelcomePage({
+  onSkip,
+  children,
+}: {
+  readonly onSkip: () => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
     <SidebarInset
       {...workspaceAreaProps("home", 1, gt`Welcome`)}
       role="main"
@@ -117,16 +144,7 @@ function SignInPage({
             <p className="mt-2.5 text-sm text-muted-foreground [@media(max-height:30rem)]:mt-1.5">
               <T>Sign in below for the best experience</T>
             </p>
-            <div className="mt-6 grid gap-2 [@media(max-height:30rem)]:mt-3">
-              <Button size="lg" disabled={loading} onClick={() => void signIn()}>
-                {opened ? <T>Open the browser again</T> : <T>Sign in with browser</T>}
-              </Button>
-              {opened ? (
-                <p className="text-center text-sm text-muted-foreground" role="status">
-                  <T>Finish signing in there, then come back.</T>
-                </p>
-              ) : null}
-            </div>
+            <div className="mt-6 [@media(max-height:30rem)]:mt-3">{children}</div>
             <div className="mt-2 flex justify-center text-sm [@media(max-height:30rem)]:mt-0.5">
               <InlineButton tone="muted" onClick={onSkip}>
                 {/* Always underlined; the span also gives Skip its 44px target. */}

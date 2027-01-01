@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Post-install script for a T3OS VM/machine: sets up CabriCode alongside t3,
-# points it at your self-hosted CabriCode Cloud, and initializes native harness sync.
+# Post-install script for a T3OS VM/machine: sets up CabriCode alongside t3
+# and initializes native harness sync.
 set -euo pipefail
-
-: "${T3CODE_RELAY_URL:?Set T3CODE_RELAY_URL=https://cloud.example.com before running.}"
 
 CABRICODE_REPO="${CABRICODE_REPO:-https://github.com/ElCabrii/CabriCode.git}"
 CABRICODE_DIR="${CABRICODE_DIR:-${HOME}/CabriCode}"
@@ -23,7 +21,9 @@ upsert_env() {
   fi
 }
 
-upsert_env "T3CODE_RELAY_URL" "${T3CODE_RELAY_URL}"
+if [[ -n "${T3CODE_RELAY_URL:-}" ]]; then
+  upsert_env "T3CODE_RELAY_URL" "${T3CODE_RELAY_URL}"
+fi
 if [[ "${CABRICODE_ACCEPT_ISSUE_DISPATCH:-false}" == "true" ]]; then
   upsert_env "CABRICODE_ACCEPT_ISSUE_DISPATCH" "true"
 fi
@@ -46,13 +46,11 @@ EOF
   export PATH="${HOME}/.local/bin:${PATH}"
 fi
 
-export T3CODE_RELAY_URL
 cabricode harness init
 cabricode harness sync
 
 echo ""
 echo "CabriCode is ready on this T3OS node."
 echo "Link it to your cloud (prints a device code to approve from your phone/laptop):"
-echo "  export T3CODE_RELAY_URL=${T3CODE_RELAY_URL}"
-echo "  cabricode connect"
+echo "  cabricode connect --cloud cloud.example.com"
 echo "If that can't download the background service, it prints a command to keep running instead."

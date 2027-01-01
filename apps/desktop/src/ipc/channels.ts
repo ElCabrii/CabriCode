@@ -176,4 +176,6 @@ export const CLOUD_AUTH_GET_SESSION_CHANNEL = "desktop:cloud-auth-get-session";
 export const CLOUD_AUTH_GET_JWT_CHANNEL = "desktop:cloud-auth-get-jwt";
 export const CLOUD_AUTH_SIGN_IN_CHANNEL = "desktop:cloud-auth-sign-in";
 export const CLOUD_AUTH_SIGN_OUT_CHANNEL = "desktop:cloud-auth-sign-out";
+export const CLOUD_AUTH_GET_CONNECT_CONFIG_CHANNEL = "desktop:cloud-auth-get-connect-config";
+export const CLOUD_AUTH_SET_ADDRESS_CHANNEL = "desktop:cloud-auth-set-address";
 export const CLOUD_AUTH_SESSION_CHANGED_CHANNEL = "desktop:cloud-auth-session-changed";

@@ -32,9 +32,10 @@ Paste the backend pairing URL into **Add environment → Address**.
   for ad hoc simulator signing. `CODE_SIGNING_ALLOWED=NO` drops entitlements and breaks Keychain
   reads with `-34018`.
 - Check the JS bundle with `vp run bundle:check` in `apps/mobile-nitro`.
-- Accounts need a CabriCode cloud: `T3CODE_RELAY_URL` and `T3CODE_HOSTED_APP_URL`, from the environment
-  or the repo's `.env`, are built into the bundle. Without the first the app has no sign-in. Better
-  Auth's `bearer` plugin is spoken over plain fetch ([cabricodeAuth.ts](src/cloud/cabricodeAuth.ts)),
+- Accounts need a CabriCode cloud. The app asks for its address at sign-in, unless `T3CODE_RELAY_URL`
+  and `T3CODE_HOSTED_APP_URL`, from the environment or the repo's `.env`, are built into the bundle.
+  The address can change while the app runs: call `relayUrl()` from [config.ts](src/cloud/config.ts)
+  where you need it, and never keep its answer. Better Auth's `bearer` plugin is spoken over plain fetch ([cabricodeAuth.ts](src/cloud/cabricodeAuth.ts)),
   so there is no native auth module.
 - `https://` thread links open in the browser and never in this app, whatever `T3CODE_HOSTED_APP_URL` is.
   `AndroidManifest.xml` and `ReactNitro.entitlements` name no host, and iOS would need the Associated

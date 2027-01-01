@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Atom from "effect/reactivity/Atom";
 import { Platform } from "nitro-ui-core";
 
-import { RELAY_URL } from "../cloud/config.ts";
+import { relayUrl } from "../cloud/config.ts";
 import * as Crypto from "../platform/crypto.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { platformFetch } from "../platform/globals.ts";
@@ -32,7 +32,6 @@ const tracedConnectionRequests = new Map([
   ["/api/orchestration/shell", "HTTP shell snapshot"],
 ]);
 
-const relayOrigin = URL.parse(RELAY_URL)?.origin;
 const relayConnectPath = /^\/v1\/environments\/[^/]+\/connect$/;
 let tracedRequestCount = 0;
 
@@ -86,7 +85,7 @@ const traceStartupFetch: typeof platformFetch = (input, init) => {
   if (endpoint === null) return platformFetch(input, init);
   const path = endpoint.pathname;
   const request =
-    endpoint.origin === relayOrigin
+    endpoint.origin === relayUrl()
       ? path === "/v1/client/dpop-token"
         ? "CabriCode Cloud DPoP token"
         : relayConnectPath.test(path)

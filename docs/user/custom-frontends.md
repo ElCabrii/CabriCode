@@ -10,7 +10,7 @@ Save drafts before switching. The window reloads while your agents keep running.
 
 Keep `index.html` at the build root, desktop hash routing and the desktop bridge. Leave `VITE_HTTP_URL` and `VITE_WS_URL` unset. Rebuild against a matching tag after desktop updates.
 
-The frontend inherits the desktop app’s CabriCode Cloud settings by default. Its sign-in goes through the desktop app, so for another cloud use a desktop app [built with that cloud's address](./self-hosting.md#point-your-apps-at-the-cloud).
+The frontend inherits the desktop app’s CabriCode Cloud settings by default. Its sign-in goes through the desktop app, so to use another cloud, [change the address](./self-hosting.md#enter-your-address) in the desktop app.
 
 ## Connect over Tailscale or a LAN
 

@@ -93,26 +93,34 @@ For your team's side of this, such as sharing conversations and handing off thre
 
 ## 6. Link your machines
 
-On each machine that runs agents, [install CabriCode](./install.md). Then tell it where your cloud is, and connect:
+On each machine that runs agents, [install CabriCode](./install.md). Then connect it with your cloud's address:
 
 ```bash
-mkdir -p ~/.cabricode
-echo 'T3CODE_RELAY_URL=https://cloud.example.com' >> ~/.cabricode/service.env
-export T3CODE_RELAY_URL=https://cloud.example.com
-cabricode connect
+cabricode connect --cloud cloud.example.com
 ```
 
-The command signs you in, sets up the background service, and links the machine. On a machine without a browser it prints a code to approve on your phone or laptop. The machine only makes outgoing connections, so it needs no open port.
+Without `--cloud`, the command asks for the address. It remembers it, also for `cabricode serve` and the background service. It then signs you in, sets up the background service, and links the machine. On a machine without a browser it prints a code to approve on your phone or laptop. The machine only makes outgoing connections, so it needs no open port.
 
 If the command can't download the background service, for example because there is no release with the version of [your checkout](./install.md#connect-it-to-your-cloud), it says why. On a new machine it still links the machine and prints a command to run the server yourself. The machine is reachable while that command runs. If an older background service is already installed, that service stays as it was, a new link is undone, and the command fails. Fix the cause and run it again.
 
 Then open `https://cloud.example.com` on any device and sign in. Your machines are listed there. Check one with `cabricode connect status`.
 
-### Point your apps at the cloud
+### Enter your address
+
+Every app is the same for every organization, and asks for your cloud's address the first time you sign in: `cloud.example.com`. Your cloud shows it too. Sign in there in a browser, and open your account.
 
 - **Web app**: open `https://cloud.example.com`. The web app that `cabricode` opens on `localhost` has no cloud sign-in: use it only for that one machine.
-- **`cabricode` command**: set `T3CODE_RELAY_URL` as above, and add the `export` line to your shell profile.
-- **Desktop and mobile apps**: the address is part of the build. Copy `.env.example` in the root of the repository to `.env`, set `T3CODE_RELAY_URL` and `T3CODE_HOSTED_APP_URL` to `https://cloud.example.com`, then [build the app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md).
+- **`cabricode` command**: `cabricode connect --cloud cloud.example.com`. `cabricode connect status` shows the address. To move to another cloud, run `cabricode connect logout` first. `T3CODE_RELAY_URL` still works, and wins over an address that you entered.
+- **Desktop app**: enter the address on the first page, or later under **Settings → Sharing & access → CabriCode Cloud address**.
+- **Mobile app**: choose **Sign in** and enter the address.
+
+**Change** or **Change the address** in the account view moves an app to another cloud. It signs you out of the old one, and its environments, themes, and defaults leave the app. A link such as `cabricode://connect?cloud=cloud.example.com` fills the address in. The app shows it and asks before it uses it.
+
+Update your cloud before the apps. An older cloud can't confirm its address, so the apps refuse it.
+
+If you move from apps with your address built in to the published ones, they find the address by themselves and stay signed in. Two older sign-ins don't say which cloud they belong to: the one in the `mobile-nitro` app, and the one on a machine that only ran `cabricode connect login`. Use this version with your address built in once before you move, or enter the address and sign in again.
+
+To fix the address on computers that your organization manages, set [`connectAddress`](./managed-policy.md) in the policy. You can also build apps with your address in them: copy `.env.example` in the root of the repository to `.env`, set `T3CODE_RELAY_URL` and `T3CODE_HOSTED_APP_URL`, then [build the app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md). People can still change a built-in address.
 
 ## Sign in with your identity provider
 

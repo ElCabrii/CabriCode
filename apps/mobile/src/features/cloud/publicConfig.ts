@@ -1,6 +1,8 @@
 import Constants from "expo-constants";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 
+import { cloudAddress } from "./cabricodeCloudAddress";
+
 export interface CloudPublicConfig {
   readonly relay: {
     readonly url: string | null;
@@ -39,10 +41,18 @@ function normalizeSecureUrl(value: unknown): string | null {
   }
 }
 
+/** The cloud this build was made for, if any. An address entered in the app replaces it. */
+export const builtInRelayUrl = (extra: ExpoExtra = Constants.expoConfig?.extra): string | null =>
+  normalizeSecureRelayUrl(trimNonEmpty(extra?.relay?.url) ?? "");
+
 export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig?.extra) {
   return {
     relay: {
-      url: normalizeSecureRelayUrl(trimNonEmpty(extra?.relay?.url) ?? ""),
+      url:
+        cloudAddress.current()?.relayUrl ??
+        builtInRelayUrl(extra) ??
+        cloudAddress.recover()?.relayUrl ??
+        null,
     },
     observability: {
       tracesUrl: normalizeSecureUrl(extra?.observability?.tracesUrl),
@@ -55,7 +65,9 @@ export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig
 /** Where the web app runs. Without its own setting it shares the cloud's origin. */
 export function configuredHostedAppUrl(): string | null {
   return (
-    trimNonEmpty(Constants.expoConfig?.extra?.hostedAppUrl) ?? resolveCloudPublicConfig().relay.url
+    cloudAddress.current()?.hostedAppUrl ??
+    trimNonEmpty(Constants.expoConfig?.extra?.hostedAppUrl) ??
+    resolveCloudPublicConfig().relay.url
   );
 }
 

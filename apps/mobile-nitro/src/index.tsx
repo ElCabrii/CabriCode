@@ -11,7 +11,7 @@ import {
 import { configureHostedAppUrl } from "@t3tools/shared/connectAuth";
 import { registerApp, ScrollView, ScrollViewContent, Text } from "nitro-ui-renderer";
 
-import { HOSTED_APP_URL } from "./cloud/config.ts";
+import { hostedAppUrl } from "./cloud/config.ts";
 import {
   markPerf,
   markStartupPhase,
@@ -20,7 +20,7 @@ import {
 } from "./platform/startupTrace.ts";
 import { readPreferencesFile } from "./state/preferencesFile.ts";
 
-configureHostedAppUrl(HOSTED_APP_URL);
+configureHostedAppUrl(hostedAppUrl());
 
 // Pool simulators do not stream app logs back, so startup failures render on screen.
 function FailureScreen(props: { readonly error: unknown }) {

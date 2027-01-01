@@ -102,8 +102,8 @@ on:
       release_channel:
         required: true
         type: string
-      # Origins of the CabriCode Cloud and hosted web app the build signs in to.
-      # Empty builds ship with cloud features off (see .env.example).
+      # Origins of a CabriCode Cloud and its web app to build in. Releases leave them
+      # empty, and the app asks for the address.
       relay_url:
         required: false
         default: ""

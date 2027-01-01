@@ -14,6 +14,7 @@ import {
   RESERVED_PROVIDER_ENV_VAR,
 } from "@t3tools/contracts/cabricodeCloud";
 import { CabriCodeMfaChallenge } from "@t3tools/contracts/cabricodeSignIn";
+import type { CloudAddressProblem } from "@t3tools/shared/cabricodeCloudAddress";
 import { pkceChallenge } from "@t3tools/shared/cabricodePkce";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -433,6 +434,15 @@ const isMfaChallenge = Schema.is(CabriCodeMfaChallenge);
 /** The token to send with a code when a right password was not enough to sign in, or null. */
 export const readMfaChallenge = (answer: unknown): string | null =>
   isMfaChallenge(answer) ? answer.challengeToken : null;
+
+/** Why an entered cloud address was not taken. */
+export const CLOUD_ADDRESS_PROBLEMS: Readonly<Record<CloudAddressProblem, string>> = {
+  invalid: msg("Enter an https address, such as code.example.com."),
+  unreachable: msg("No answer from that address. Check it and your connection."),
+  "not-cloud": msg(
+    "That address is not a CabriCode Cloud, or its version is too old for this app. Check it with the person who invited you.",
+  ),
+};
 
 /** What the cloud refuses a sign-in with, by the `code` of its answer. */
 export const SIGN_IN_REFUSALS: Readonly<Record<string, string>> = {

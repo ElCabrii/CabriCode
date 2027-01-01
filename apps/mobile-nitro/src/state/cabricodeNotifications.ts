@@ -5,13 +5,13 @@ import {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
-import { RELAY_URL } from "../cloud/config.ts";
+import { relayUrl } from "../cloud/config.ts";
 import { relayAtomRuntime } from "../connection/runtime.ts";
 import { t3Platform } from "../platform/native.ts";
 
 export const cabricodeNotifications = createNotificationAtoms(relayAtomRuntime, {
   label: "nitro:cabricode",
-  relayUrl: () => RELAY_URL,
+  relayUrl,
 });
 
 /** Whether the cloud can push to this app. Null until it said so. */

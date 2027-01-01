@@ -123,7 +123,7 @@ export interface Attempt {
   readonly error: string | null;
 }
 
-const encodeBody = (payload: unknown) => Buffer.from(JSON.stringify(payload));
+export const encodeBody = (payload: unknown) => Buffer.from(JSON.stringify(payload));
 
 const describe = (cause: unknown) => {
   if (!(cause instanceof Error)) return "The receiver could not be reached.";

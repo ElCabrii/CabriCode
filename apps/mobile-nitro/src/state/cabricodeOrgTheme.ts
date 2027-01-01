@@ -2,7 +2,7 @@
 import { createRemoteOrgDefaultsAtom } from "@t3tools/client-runtime/state/cabricodeOrgWorkspaceDefaults";
 import { sidebarRowLayoutEditedAt } from "@t3tools/client-runtime/thread-row-layout";
 
-import { RELAY_URL } from "../cloud/config.ts";
+import { relayUrl } from "../cloud/config.ts";
 import { relayAtomRuntime } from "../connection/runtime.ts";
 import { onAppStateChange } from "../platform/deviceSignals.ts";
 import { orgDefaults, storeOrgDefaults } from "./cabricodeOrgDefaults.ts";
@@ -12,7 +12,7 @@ import { appAtomRegistry } from "./registry.ts";
 
 const remoteAtom = createRemoteOrgDefaultsAtom(relayAtomRuntime, {
   label: "nitro:cabricode",
-  relayUrl: () => RELAY_URL,
+  relayUrl,
   activeOrgAtom: cabricodeAccount.activeOrgAtom,
 });
 

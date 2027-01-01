@@ -1,26 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { parseInvitationId } from "@t3tools/client-runtime/relay";
-import type { CabriCodeInvitationPreview } from "@t3tools/contracts/cabricodeCloud";
-import type { SecureTextFieldView } from "app-t3uikit";
+import { errorDisplayMessage, translatableError } from "@t3tools/client-runtime/errors";
+import { CLOUD_ADDRESS_PROBLEMS } from "@t3tools/client-runtime/state/cabricodeAccount";
+import { cloudAddressHost } from "@t3tools/shared/cabricodeCloudAddress";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
-import { isWrongMfaCode } from "../../cloud/cabricodeAuth.ts";
+import { relayUrl } from "../../cloud/config.ts";
 import { useMessages } from "../../i18n/messages.ts";
 import {
   cabricodeAccount,
-  completeConnectMfa,
-  joinConnectOrganization,
-  previewInvitation,
+  changeCloudAddress,
+  cloudAccountAtom,
   startBrowserSignIn,
 } from "../../state/cloud.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
-import { SecureTextField } from "../../ui/SecureTextField.tsx";
 import { useTheme } from "../../ui/theme.ts";
 
 /** Runs one request at a time and keeps what went wrong for the form to show. */
@@ -58,109 +55,89 @@ function FormPage(props: { readonly children: ReactNode }) {
   );
 }
 
-/** A right password for an account that also wants a code. */
-interface Challenge {
-  readonly challengeToken: string;
-  readonly invitation?: CabriCodeInvitationPreview;
-}
-
-/** Email and password, or an invitation. `onSignedIn` runs once the account is active here. */
-export function AccountSignInForm(props: { readonly onSignedIn: () => void }) {
-  const [page, setPage] = useState<"sign-in" | "invitation" | CabriCodeInvitationPreview>(
-    "sign-in",
-  );
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
-  if (challenge !== null) {
-    return (
-      <MfaPage
-        challenge={challenge}
-        onSignedIn={props.onSignedIn}
-        onBack={() => setChallenge(null)}
-      />
-    );
-  }
-  if (page === "sign-in") {
-    return <SignInPage onInvitation={() => setPage("invitation")} />;
-  }
-  return page === "invitation" ? (
-    <InvitationLinkPage onFound={setPage} onBack={() => setPage("sign-in")} />
-  ) : (
-    <JoinPage
-      invitation={page}
-      onSignedIn={props.onSignedIn}
-      onChallenge={setChallenge}
-      onBack={() => setPage("invitation")}
-    />
-  );
-}
-
-function MfaPage(props: {
-  readonly challenge: Challenge;
-  readonly onSignedIn: () => void;
-  readonly onBack: () => void;
+/** Which cloud to use, asked before the first sign-in and when someone changes it. */
+export function CloudAddressPage(props: {
+  /** The cloud a link named, for the person to confirm. */
+  readonly offered: string | null;
+  readonly onSaved: () => void;
+  readonly onBack?: () => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const { pending, problem, run } = useRequest();
-  const [code, setCode] = useState("");
-  const [ended, setEnded] = useState(false);
-  const ready = code.trim().length >= 6 && !pending && !ended;
+  const signedIn = useAtomValue(cloudAccountAtom) !== null;
+  const { offered, onBack, onSaved } = props;
+  const initial = offered === null ? "" : cloudAddressHost(offered);
+  const [address, setAddress] = useState(initial);
+  const host = cloudAddressHost(relayUrl());
+  const ready = address.trim() !== "" && !pending;
 
   return (
     <FormPage>
       <View key="about" layout={{ gap: 6 }}>
         <Text fontSize={20} fontWeight="bold" color={theme.foreground} numberOfLines={0}>
-          {m(msg("Two-factor verification"))}
+          {m(msg("Your organization's CabriCode address"))}
         </Text>
         <Text fontSize={14} color={theme.muted} numberOfLines={0}>
-          {m(msg("Enter the code from your authenticator app, or one of your backup codes."))}
+          {offered === null
+            ? m(msg("Ask the person who invited you if you don't know the address."))
+            : m(msg("A link asked for this. Continue only if it is your organization's address."))}
         </Text>
+        {signedIn ? (
+          <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+            {m(msg`You will be signed out of ${{ host }}, and its environments leave this app.`)}
+          </Text>
+        ) : null}
       </View>
       <GroupedSection key="fields" {...(problem === null ? {} : { problem })}>
-        <View key="code" layout={{ paddingHorizontal: 12 }}>
+        <View key="address" layout={{ paddingHorizontal: 12 }}>
           <TextInput
             layout={{ height: 44 }}
             verbatim
-            placeholder={m(msg("Authentication code"))}
-            onTextChanged={({ text }) => setCode(text)}
+            defaultValue={initial}
+            placeholder="code.example.com"
+            onTextChanged={({ text }) => setAddress(text)}
           />
         </View>
       </GroupedSection>
       <Button
         key="submit"
-        label={pending ? m(msg("Verifying…")) : m(msg("Verify"))}
+        label={pending ? m(msg("Checking…")) : m(msg("Continue"))}
         tone="primary"
         fullWidth
         disabled={!ready}
         onPress={() => {
-          if (!ready) return;
           void run(async () => {
-            try {
-              await completeConnectMfa({ ...props.challenge, code });
-            } catch (error) {
-              setEnded(!isWrongMfaCode(error));
-              throw error;
-            }
-            props.onSignedIn();
+            const refused = await changeCloudAddress(address);
+            if (refused !== null) throw translatableError(CLOUD_ADDRESS_PROBLEMS[refused]);
+            onSaved();
           });
         }}
       />
-      <Button
-        key="back"
-        label={m(msg("Back"))}
-        tone="text"
-        fullWidth
-        disabled={pending}
-        onPress={props.onBack}
-      />
+      {onBack ? (
+        <Button
+          key="back"
+          label={m(msg("Back"))}
+          tone="text"
+          fullWidth
+          disabled={pending}
+          onPress={onBack}
+        />
+      ) : null}
     </FormPage>
   );
 }
 
-function SignInPage(props: { readonly onInvitation: () => void }) {
+/** Sign-in happens on the web app in the browser, which opens by itself. */
+export function AccountSignInForm(props: { readonly onChangeAddress: () => void }) {
   const theme = useTheme();
   const m = useMessages();
   const opened = useRef(false);
+  // The browser sign-in page still works when this read fails, so there is nothing to report.
+  const providers = AsyncResult.getOrElse(
+    useAtomValue(cabricodeAccount.ssoProvidersAtom),
+    () => [],
+  );
 
   useEffect(() => {
     if (opened.current) return;
@@ -180,207 +157,20 @@ function SignInPage(props: { readonly onInvitation: () => void }) {
         fullWidth
         onPress={() => startBrowserSignIn()}
       />
-      <ProviderButtons key="providers" />
-      <Button
-        key="invitation"
-        label={m(msg("I have an invitation"))}
-        tone="text"
-        fullWidth
-        onPress={props.onInvitation}
-      />
-    </FormPage>
-  );
-}
-
-function InvitationLinkPage(props: {
-  readonly onFound: (invitation: CabriCodeInvitationPreview) => void;
-  readonly onBack: () => void;
-}) {
-  const m = useMessages();
-  const { pending, problem, run } = useRequest();
-  const [link, setLink] = useState("");
-  const id = parseInvitationId(link);
-
-  return (
-    <FormPage>
-      <GroupedSection key="fields" {...(problem === null ? {} : { problem })}>
-        <View key="link" layout={{ paddingHorizontal: 12 }}>
-          <TextInput
-            layout={{ height: 44 }}
-            verbatim
-            placeholder={m(msg("Invitation link"))}
-            onTextChanged={({ text }) => setLink(text)}
-          />
-        </View>
-      </GroupedSection>
-      <Button
-        key="submit"
-        label={m(msg("Continue"))}
-        tone="primary"
-        fullWidth
-        disabled={id === null || pending}
-        onPress={() => {
-          if (id !== null) void run(async () => props.onFound(await previewInvitation(id)));
-        }}
-      />
-      <Button
-        key="back"
-        label={m(msg("Back"))}
-        tone="text"
-        fullWidth
-        disabled={pending}
-        onPress={props.onBack}
-      />
-    </FormPage>
-  );
-}
-
-/** The browser reopens the app with the sign-in, which then joins. */
-function SsoJoinPage(props: {
-  readonly invitation: CabriCodeInvitationPreview;
-  readonly onBack: () => void;
-}) {
-  const { invitation } = props;
-  const theme = useTheme();
-  const m = useMessages();
-  return (
-    <FormPage>
-      <View key="about" layout={{ gap: 6 }}>
-        <Text fontSize={20} fontWeight="bold" color={theme.foreground} numberOfLines={0}>
-          {m(msg`Join ${{ organization: invitation.organizationName }}`)}
-        </Text>
-        <Text fontSize={14} color={theme.muted} numberOfLines={0}>
-          {m(
-            msg`You are invited as ${{ email: invitation.email }}. Sign in with your organization's single sign-on to join.`,
-          )}
-        </Text>
-      </View>
-      <ProviderButtons key="providers" invitation={invitation} />
-      <Button
-        key="submit"
-        label={m(msg("Sign in"))}
-        tone="text"
-        fullWidth
-        onPress={() => startBrowserSignIn(undefined, invitation)}
-      />
-      <Button key="back" label={m(msg("Back"))} tone="text" fullWidth onPress={props.onBack} />
-    </FormPage>
-  );
-}
-
-/** One button for each way in through an identity provider. */
-function ProviderButtons(props: { readonly invitation?: CabriCodeInvitationPreview }) {
-  const m = useMessages();
-  // The browser sign-in page still works when this read fails, so there is nothing to report.
-  const providers = AsyncResult.getOrElse(
-    useAtomValue(cabricodeAccount.ssoProvidersAtom),
-    () => [],
-  );
-  if (providers.length === 0) return null;
-  return (
-    <View layout={{ gap: 20 }}>
       {providers.map(({ providerId, displayName }) => (
         <Button
-          key={providerId}
+          key={`provider:${providerId}`}
           label={m(msg`Continue with ${{ provider: displayName }}`)}
           fullWidth
-          onPress={() => startBrowserSignIn(providerId, props.invitation)}
+          onPress={() => startBrowserSignIn(providerId)}
         />
       ))}
-    </View>
-  );
-}
-
-function JoinPage(props: {
-  readonly invitation: CabriCodeInvitationPreview;
-  readonly onSignedIn: () => void;
-  readonly onChallenge: (challenge: Challenge) => void;
-  readonly onBack: () => void;
-}) {
-  const { invitation } = props;
-  const theme = useTheme();
-  const m = useMessages();
-  const { pending, problem, run } = useRequest();
-  // Kept out of rendered state, like the sign-in password.
-  const password = useRef("");
-  const passwordField = useRef<SecureTextFieldView | null>(null);
-  const [name, setName] = useState("");
-  const [hasPassword, setHasPassword] = useState(false);
-  const needsAccount = invitation.canCreateAccount === false;
-  const ready = (needsAccount || name.trim() !== "") && hasPassword && !pending;
-
-  if (invitation.requiresSso) return <SsoJoinPage invitation={invitation} onBack={props.onBack} />;
-
-  const submit = async () => {
-    if (!ready) return;
-    await run(async () => {
-      const challengeToken = await joinConnectOrganization({
-        invitation,
-        name: name.trim(),
-        password: password.current,
-      });
-      password.current = "";
-      passwordField.current?.clear();
-      if (challengeToken === null) props.onSignedIn();
-      else props.onChallenge({ challengeToken, invitation });
-    });
-  };
-
-  return (
-    <FormPage>
-      <View key="about" layout={{ gap: 6 }}>
-        <Text fontSize={20} fontWeight="bold" color={theme.foreground} numberOfLines={0}>
-          {m(msg`Join ${{ organization: invitation.organizationName }}`)}
-        </Text>
-        <Text fontSize={14} color={theme.muted} numberOfLines={0}>
-          {m(
-            needsAccount
-              ? msg`You are invited as ${{ email: invitation.email }}. Enter the password of that account. If you have none, ask an administrator of this server for an account. The person who invited you cannot create one.`
-              : msg`You are invited as ${{ email: invitation.email }}. If you already have an account, enter its password.`,
-          )}
-        </Text>
-      </View>
-      <GroupedSection key="fields" separated {...(problem === null ? {} : { problem })}>
-        {needsAccount ? null : (
-          <View key="name" layout={{ paddingHorizontal: 12 }}>
-            <TextInput
-              layout={{ height: 44 }}
-              placeholder={m(msg("Name"))}
-              onTextChanged={({ text }) => setName(text)}
-            />
-          </View>
-        )}
-        <View key="password" layout={{ paddingHorizontal: 12 }}>
-          <SecureTextField
-            credential="password"
-            placeholder={m(msg("Password"))}
-            editable={!pending}
-            onChangeText={(text) => {
-              password.current = text;
-              setHasPassword(text !== "");
-            }}
-            onSubmit={() => void submit()}
-            onMount={(view) => {
-              passwordField.current = view;
-            }}
-          />
-        </View>
-      </GroupedSection>
       <Button
-        key="submit"
-        label={m(msg("Join"))}
-        tone="primary"
-        fullWidth
-        disabled={!ready}
-        onPress={() => void submit()}
-      />
-      <Button
-        key="back"
-        label={m(msg("Back"))}
+        key="address"
+        label={m(msg`Change the address (${{ host: cloudAddressHost(relayUrl()) }})`)}
         tone="text"
         fullWidth
-        disabled={pending}
-        onPress={props.onBack}
+        onPress={props.onChangeAddress}
       />
     </FormPage>
   );

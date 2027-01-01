@@ -20,6 +20,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import * as NetService from "@t3tools/shared/Net";
+import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 
 import { loopbackBindAddress } from "../auth/utils.ts";
 
@@ -73,6 +74,15 @@ export const allowsRemoteClients = (policy: PolicyDocument) =>
 export const allowsConnect = (policy: PolicyDocument) =>
   policy.document?.limits?.connect !== false && allowsRemoteClients(policy);
 
+/** The one CabriCode Cloud the policy lets this machine use, when it names one. */
+export const requiredCloud = (policy: PolicyDocument): string | undefined =>
+  normalizeSecureRelayUrl(policy.document?.limits?.connectAddress ?? "") ?? undefined;
+
+export const allowsCloud = (policy: PolicyDocument, relayUrl: string): boolean => {
+  const required = requiredCloud(policy);
+  return required === undefined || required === normalizeSecureRelayUrl(relayUrl);
+};
+
 const refuse = (policy: PolicyDocument, action: string, detail?: string) =>
   new ManagedPolicyRefusedError({
     organization: policy.document?.organization ?? "Your organization",
@@ -81,6 +91,9 @@ const refuse = (policy: PolicyDocument, action: string, detail?: string) =>
   });
 
 export const refuseConnect = (policy: PolicyDocument) => refuse(policy, "CabriCode Cloud");
+
+export const refuseCloud = (policy: PolicyDocument, relayUrl: string) =>
+  refuse(policy, `${relayUrl} as its CabriCode Cloud`, `only ${requiredCloud(policy)}`);
 
 const isEnotdir = (cause: unknown) =>
   cause instanceof Error && "code" in cause && cause.code === "ENOTDIR";

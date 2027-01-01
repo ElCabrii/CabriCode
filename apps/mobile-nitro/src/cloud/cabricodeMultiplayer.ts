@@ -6,7 +6,7 @@ import { relayAtomRuntime } from "../connection/runtime.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { composerDraftsAtom } from "../state/composerDrafts.ts";
 import { appAtomRegistry } from "../state/registry.ts";
-import { RELAY_URL } from "./config.ts";
+import { relayUrl } from "./config.ts";
 
 export const {
   participantsAtom: threadParticipantsAtom,
@@ -18,7 +18,7 @@ export const {
   remove: deleteHandoff,
 } = createMultiplayerAtoms(relayAtomRuntime, {
   label: "nitro:cabricode",
-  relayUrl: () => RELAY_URL,
+  relayUrl,
   presence: {
     isVisible: () => currentAppState() !== "background",
     onVisibleChange: (listener) => onAppStateChange(listener),

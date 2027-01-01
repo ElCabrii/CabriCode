@@ -4,7 +4,7 @@ Drive CabriCode from your phone, browser, or another desktop app while your agen
 
 ## CabriCode Cloud (recommended)
 
-CabriCode Cloud is a server that you or your organization hosts. There is no public one: [set up your own](./self-hosting.md), then [point your apps at it](./self-hosting.md#point-your-apps-at-the-cloud). Without one, pair over [your local network or Tailscale](#pair-over-a-lan-or-private-network).
+CabriCode Cloud is a server that you or your organization hosts. There is no public one: [set up your own](./self-hosting.md), then [enter its address](./self-hosting.md#enter-your-address) in your apps. Without one, pair over [your local network or Tailscale](#pair-over-a-lan-or-private-network).
 
 It links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster and allows attachments up to 2 GB. This needs no setup. On Windows, allow CabriCode when Windows Firewall asks.
 

@@ -108,6 +108,12 @@ const policies = (): ReadonlyArray<Policy> => [
     toggle: "Connect",
   },
   {
+    id: "ConnectAddress",
+    title: "CabriCode Cloud address",
+    help: "The only CabriCode Cloud this machine may use, such as https://code.example.com. CabriCode then asks nobody for an address, and unlinks the machine from any other cloud.\n\nDisabled or Not Configured lets people enter an address.",
+    elements: [{ kind: "text", name: "ConnectAddress", label: "Address" }],
+  },
+  {
     id: "WebhookTasks",
     title: "Allow webhook tasks",
     help: "Disabled stops scheduled tasks from using webhook triggers. Existing webhook tasks are kept but do not run.",

@@ -2,7 +2,7 @@ import type { CabriCodeDispatchStatus } from "@t3tools/contracts/cabricodeCloud"
 import { and, asc, eq, inArray, isNotNull, lt, notInArray, or, sql } from "drizzle-orm";
 import * as Effect from "effect/Effect";
 
-import { type Reach, sendRequest, webhookUrlProblem } from "../admin/webhookRequest.ts";
+import { encodeBody, type Reach, sendRequest, webhookUrlProblem } from "../admin/webhookRequest.ts";
 import { decryptSecretWithFallback, type SecretUse } from "../auth/secretCrypto.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
@@ -129,11 +129,9 @@ export const sendSlackReplies = Effect.gen(function* () {
         const { error } = yield* sendRequest({
           url,
           headers: { "content-type": "application/json", "user-agent": "CabriCode-ChatOps" },
-          body: Buffer.from(
-            JSON.stringify(
-              ephemeral(
-                replyText(row, issueKey, `${config.publicOrigin}/cabricode/issue/${issueKey}`),
-              ),
+          body: encodeBody(
+            ephemeral(
+              replyText(row, issueKey, `${config.publicOrigin}/cabricode/issue/${issueKey}`),
             ),
           ),
           reach: slackReach(config),

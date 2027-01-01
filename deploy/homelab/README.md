@@ -88,8 +88,7 @@ you can run it again. It doesn't install CabriCode.
 ```bash
 git clone https://github.com/ElCabrii/CabriCode.git ~/CabriCode
 cd ~/CabriCode
-sudo T3CODE_RELAY_URL=https://cloud.example.com \
-  CABRICODE_ACCEPT_ISSUE_DISPATCH=true \
+sudo CABRICODE_ACCEPT_ISSUE_DISPATCH=true \
   bash deploy/homelab/ally-agent-setup.sh
 ```
 
@@ -99,20 +98,19 @@ only on T3OS. Once there is a [release](../../docs/user/install.md#command-line)
 instead.
 
 ```bash
-T3CODE_RELAY_URL=https://cloud.example.com bash deploy/homelab/t3os-postinstall-cabricode.sh
+bash deploy/homelab/t3os-postinstall-cabricode.sh
 ```
 
-Open a new terminal, so that it finds the command, and link the machine:
+Open a new terminal, so that it finds the command, and link the machine with your cloud's address:
 
 ```bash
-export T3CODE_RELAY_URL=https://cloud.example.com
-cabricode connect
+cabricode connect --cloud cloud.example.com
 # Edit ~/.cabricode/harness/AGENTS.md and ~/.cabricode/harness/mcp.json
 cabricode harness sync
 ```
 
-`cabricode connect` also sets up the background service, which starts with the machine and reads both
-settings from `~/.cabricode/service.env`. It runs the release with the same version as your checkout.
+`cabricode connect` also sets up the background service, which starts with the machine and reads
+`CABRICODE_ACCEPT_ISSUE_DISPATCH` from `~/.cabricode/service.env`. It runs the release with the same version as your checkout.
 If it can't download that release, for example because there is none yet, it links the machine all the
 same and prints a command that runs the server. Run that command inside `tmux`, so that it keeps running
 when you log out:
@@ -124,7 +122,6 @@ tmux new -s cabricode
 In the `tmux` session:
 
 ```bash
-export T3CODE_RELAY_URL=https://cloud.example.com
 export CABRICODE_ACCEPT_ISSUE_DISPATCH=true   # only if it may take issues from your dispatch rules
 # Then the command that `cabricode connect` printed
 ```
@@ -149,8 +146,7 @@ and `.mcp.json` while keeping `git status` clean via `.git/info/exclude`.
 4. Boot T3OS, SSH in, copy `deploy/homelab/t3os-postinstall-cabricode.sh` there, and run:
 
 ```bash
-T3CODE_RELAY_URL=https://cloud.example.com \
-  bash t3os-postinstall-cabricode.sh
+bash t3os-postinstall-cabricode.sh
 ```
 
 Link it as in [step 2](#step-2--primary-agent-box-rog-ally--dedicated-linux).
@@ -206,11 +202,9 @@ from CabriCode, each with a private home that keeps their logins. It links itsel
 ## Step 4 — Phone Access & Android APK
 
 - **Instant (PWA):** Open `https://cloud.example.com` on your phone and **Add to Home Screen**.
-- **Native Android APK:** Build a standalone APK pointed at your cloud using
-  `deploy/homelab/build-android-apk.sh`:
+- **Native Android app:** Install the [release's Android app](../../docs/user/install.md#mobile-app), or
+  build a standalone APK yourself. Either asks for `cloud.example.com` when you sign in:
 
 ```bash
-T3CODE_RELAY_URL=https://cloud.example.com \
-  T3CODE_HOSTED_APP_URL=https://cloud.example.com \
-  bash deploy/homelab/build-android-apk.sh
+bash deploy/homelab/build-android-apk.sh
 ```

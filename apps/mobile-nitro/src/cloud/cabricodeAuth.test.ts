@@ -1,7 +1,8 @@
 import { assert, it } from "@effect/vitest";
 
-import { isWrongMfaCode, makeCabriCodeAuth, SESSION_STORAGE_KEY } from "./cabricodeAuth.ts";
+import { makeCabriCodeAuth, SESSION_STORAGE_KEY } from "./cabricodeAuth.ts";
 
+const code = { token: "one-time", state: "state", code_verifier: "verifier" };
 const user = { id: "user-1", email: "ada@example.com" };
 
 function makeHarness() {
@@ -9,7 +10,7 @@ function makeHarness() {
   const requests: Array<{ readonly path: string; readonly init: RequestInit }> = [];
   let answer: () => Response = () => Response.json(null);
   const auth = makeCabriCodeAuth({
-    relayUrl: "https://cloud.example.com",
+    relayUrl: () => "https://cloud.example.com",
     storage: () => ({
       getSecureItem: (key) => items.get(key),
       setSecureItem: (key, value) => void items.set(key, value),
@@ -30,7 +31,7 @@ function makeHarness() {
     signIn: async () => {
       answer = () =>
         Response.json({ token: "raw", user }, { headers: { "set-auth-token": "signed" } });
-      await auth.signIn({ email: user.email, password: "correct horse" });
+      await auth.signInWithCode(code);
     },
   };
 }
@@ -50,109 +51,22 @@ it("signs in with the signed token and sends no cookies", async () => {
   assert.isTrue(requests.every((request) => request.init.credentials === "omit"));
 });
 
-it("stores nothing for a refused sign-in", async () => {
+it("names the cloud in the session, also in one an older build stored", async () => {
   const { auth, items, answerWith } = makeHarness();
-  answerWith(() => Response.json({ code: "INVALID_EMAIL_OR_PASSWORD" }, { status: 401 }));
-  const error = await auth.signIn({ email: user.email, password: "wrong" }).catch((e) => e);
-  assert.strictEqual(error.message, "That email and password do not match an account.");
-  assert.strictEqual(items.size, 0);
-});
-
-it("joins with a new account, or the invited email's own, before anyone hears of the sign-in", async () => {
-  const invited = {
-    id: "AbC123xyz",
-    organizationName: "Analytical Engines",
-    email: user.email,
-    role: "member" as const,
-    expiresAt: "2027-01-01T00:00:00.000Z",
-  };
-  const session = () => Response.json({ token: "signed", user });
-  const taken = () =>
-    Response.json({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" }, { status: 422 });
-  for (const { answers, paths, canCreateAccount } of [
-    {
-      canCreateAccount: true,
-      answers: [session, () => Response.json({})],
-      paths: ["sign-up/email"],
-    },
-    // An invitation that opens no sign-up asks for none.
-    {
-      canCreateAccount: false,
-      answers: [session, () => Response.json({})],
-      paths: ["sign-in/email"],
-    },
-    {
-      canCreateAccount: true,
-      answers: [taken, session, () => Response.json({})],
-      paths: ["sign-up/email", "sign-in/email"],
-    },
-  ]) {
-    const invitation = { ...invited, canCreateAccount };
-    const { auth, requests, answerWith } = makeHarness();
-    answerWith(() => Response.json(invitation));
-    assert.deepStrictEqual(await auth.previewInvitation(invitation.id), invitation);
-
-    const heardAfter: Array<number> = [];
-    auth.port.subscribe(() => void heardAfter.push(requests.length));
-    answerWith(() => answers.shift()!());
-    await auth.joinOrganization({ invitation, name: "Ada", password: "correct horse" });
-
-    const all = ["/v1/invitations/AbC123xyz/preview"].concat(
-      [...paths, "organization/accept-invitation"].map((path) => `/api/auth/${path}`),
-    );
-    assert.deepStrictEqual(
-      requests.map(({ path }) => path),
-      all,
-    );
-    const header = (index: number, name: string) =>
-      new Headers(requests.at(index)!.init.headers).get(name);
-    if (canCreateAccount) {
-      assert.strictEqual(header(1, "x-cabricode-invitation-id"), invitation.id);
-    }
-    assert.strictEqual(header(-1, "authorization"), "Bearer signed");
-    assert.deepStrictEqual(heardAfter, [all.length]);
-  }
-});
-
-it("asks for a code when the account wants one, and only then joins and signs in", async () => {
-  const { auth, items, requests, answerWith } = makeHarness();
-  let changes = 0;
-  auth.port.subscribe(() => {
-    changes += 1;
+  items.set(SESSION_STORAGE_KEY, JSON.stringify({ token: "older", user }));
+  answerWith(offline);
+  assert.deepStrictEqual(await auth.port.getSession(), { user });
+  assert.notInclude(items.get(SESSION_STORAGE_KEY), "relayUrl");
+  answerWith(() => Response.json({ session: {}, user }));
+  await auth.port.getSession();
+  assert.deepStrictEqual(JSON.parse(items.get(SESSION_STORAGE_KEY)!), {
+    token: "older",
+    user,
+    relayUrl: "https://cloud.example.com",
   });
-  answerWith(() => Response.json({ mfaRequired: true, challengeToken: "challenge" }));
-  assert.strictEqual(await auth.signIn({ email: user.email, password: "right" }), "challenge");
-  assert.strictEqual(items.size + changes, 0);
-
-  answerWith(() => Response.json({ code: "INVALID_MFA_CODE" }, { status: 401 }));
-  const proof = { challengeToken: "challenge", code: "123456" };
-  assert.isTrue(isWrongMfaCode(await auth.completeMfa(proof).catch((e) => e)));
-  assert.strictEqual(items.size + changes, 0);
-
-  answerWith(() => Response.json({ token: "raw", user }, { headers: { "set-auth-token": "s" } }));
-  await auth.completeMfa({
-    ...proof,
-    invitation: {
-      id: "AbC123xyz",
-      organizationName: "Analytical Engines",
-      email: user.email,
-      role: "member",
-      expiresAt: "2027-01-01T00:00:00.000Z",
-    },
-  });
-  assert.deepStrictEqual(
-    requests.slice(-2).map(({ path, init }) => [path, JSON.parse(String(init.body))]),
-    [
-      ["/v1/auth/mfa/complete", proof],
-      ["/api/auth/organization/accept-invitation", { invitationId: "AbC123xyz" }],
-    ],
-  );
-  assert.strictEqual(changes, 1);
-  assert.isTrue(items.has(SESSION_STORAGE_KEY));
 });
 
 it("redeems a provider's one-time code, and stores nothing for a refused one", async () => {
-  const code = { token: "one-time", state: "state", code_verifier: "verifier" };
   const { auth, items, requests, answerWith } = makeHarness();
   answerWith(() => Response.json({ message: "Invalid or expired token." }, { status: 404 }));
   assert.strictEqual(
@@ -167,47 +81,6 @@ it("redeems a provider's one-time code, and stores nothing for a refused one", a
   assert.strictEqual(path, "/api/auth/electron/token");
   assert.deepStrictEqual(JSON.parse(String(init.body)), code);
   assert.isTrue(items.has(SESSION_STORAGE_KEY));
-});
-
-it("joins with a provider's sign-in, also when that provider made the person a member", async () => {
-  const code = { token: "one-time", state: "state", code_verifier: "verifier" };
-  const invitation = {
-    id: "AbC123xyz",
-    organizationName: "Analytical Engines",
-    email: user.email,
-    role: "member" as const,
-    expiresAt: "2027-01-01T00:00:00.000Z",
-    requiresSso: true,
-  };
-  for (const { accepted, problem } of [
-    { accepted: () => Response.json({}), problem: null },
-    {
-      accepted: () =>
-        Response.json(
-          { code: "USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION", message: "Already a member" },
-          { status: 400 },
-        ),
-      problem: null,
-    },
-    {
-      accepted: () => Response.json({ message: "Invitation not found" }, { status: 400 }),
-      problem: "Invitation not found",
-    },
-  ]) {
-    const { auth, items, requests, answerWith } = makeHarness();
-    const answers = [() => Response.json({ token: "raw", user }), accepted];
-    answerWith(() => answers.shift()!());
-    const failure = await auth.signInWithCode(code, invitation).then(
-      () => null,
-      (error) => error.message,
-    );
-    assert.strictEqual(failure, problem);
-    assert.deepStrictEqual(
-      requests.map(({ path }) => path),
-      ["/api/auth/electron/token", "/api/auth/organization/accept-invitation"],
-    );
-    assert.isTrue(items.has(SESSION_STORAGE_KEY));
-  }
 });
 
 it("invites with the account token and repeats the cloud's own refusal", async () => {

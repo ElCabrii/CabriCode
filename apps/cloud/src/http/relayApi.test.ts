@@ -46,7 +46,14 @@ const auditOf = (targetId: string) =>
 describe("public metadata", () => {
   it("describes the server at its configured origin", async () => {
     const anonymous = cloud.client();
-    expect((await anonymous("GET", "/health")).status).toBe(200);
+    const health = await anonymous("GET", "/health");
+    expect(health.status).toBe(200);
+    // What an app checks before it accepts an address a person typed.
+    expect(health.json).toEqual({
+      ok: true,
+      service: "relay",
+      cabricode: { webOrigin: "http://app.test" },
+    });
     const metadata = await anonymous("GET", "/.well-known/oauth-authorization-server");
     expect(metadata.json).toMatchObject({
       issuer: ORIGIN,

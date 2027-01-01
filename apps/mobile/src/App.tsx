@@ -30,8 +30,13 @@ import * as Dialog from "./components/ui/Dialog";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLinks";
 import { environmentCatalog } from "./connection/catalog";
-import { AccountSheetHost } from "./features/layout/account-presentation";
+import { AccountSheetHost, openAccount } from "./features/layout/account-presentation";
 import { useAuth } from "./features/cloud/cabricodeAuth";
+import { cloudAddress } from "./features/cloud/cabricodeCloudAddress";
+import {
+  offeredCloudAddressAtom,
+  takeCloudAddressLink,
+} from "./features/cloud/cabricodeCloudAddressLink";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
 import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";
@@ -170,6 +175,7 @@ const linkingConfig = {
 } as const;
 
 function getAppStateFromPath(linked: string, options: Parameters<typeof getStateFromPath>[1]) {
+  if (takeCloudAddressLink(linked)) return undefined;
   const path = readNotificationPath(linked);
   return Function.pipe(
     getStateFromPath(path, options),
@@ -369,9 +375,15 @@ function ConnectLaunch() {
   useLayoutEffect(() => {
     if (decided.current || pending) return;
     decided.current = true;
-    if (!empty || isSignedIn) return;
+    if (isSignedIn) return;
+    if (cloudAddress.takeSignInNext()) {
+      whenRootNavigationReady(openAccount);
+      return;
+    }
+    if (!empty) return;
     whenRootNavigationReady(() => {
       // A notification or link already chose its own destination.
+      if (appAtomRegistry.get(offeredCloudAddressAtom) !== null) return;
       const routes = rootNavigationRef.getRootState()?.routes;
       if (routes?.length !== 1 || routes[0]?.name !== "Home") return;
       holdLaunchSplashForWelcome();
@@ -499,7 +511,7 @@ function AppContent() {
 
   return (
     <>
-      {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
+      <ConnectLaunch />
       <QuickActionsLanguage />
       <AfterLaunch>
         <SubscriptionUsageCoordinator />
@@ -536,7 +548,7 @@ function AppContent() {
               </NativeLayoutMetricsProvider>
             </GlobalVoiceInputControl>
             <OverlayPortalHost />
-            {hasCloudPublicConfig() ? <WelcomeAfterSignOut /> : null}
+            <WelcomeAfterSignOut />
           </SafeAreaProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>

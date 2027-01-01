@@ -423,11 +423,13 @@ const layerHealth = HttpApiBuilder.group(
   "health",
   Effect.fnUntraced(function* (handlers) {
     const db = yield* CloudDb.CloudDb;
+    const { publicOrigin, webOrigins } = yield* CloudConfig.CloudConfig;
+    const cabricode = { webOrigin: webOrigins[0] ?? publicOrigin };
     return handlers.handle("health", () =>
       db
         .run("health", (tx) => tx.execute(sql`select 1`))
         .pipe(
-          Effect.as({ ok: true, service: "relay" as const }),
+          Effect.as({ ok: true, service: "relay" as const, cabricode }),
           Effect.catch(() => internalError("database_unavailable")),
         ),
     );

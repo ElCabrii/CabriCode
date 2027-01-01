@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./cabricodeCloudAddress": "./src/cabricodeCloudAddress.ts",
     "./cabricodeMobileOrgTheme": "./src/cabricodeMobileOrgTheme.ts",
     "./cabricodeOrgTheme": "./src/cabricodeOrgTheme.ts",
     "./cabricodePkce": "./src/cabricodePkce.ts",

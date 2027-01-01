@@ -290,6 +290,52 @@ describe("a delivery", () => {
   });
 });
 
+describe("a webhook in Slack's format", () => {
+  const slack = () =>
+    service((all) =>
+      all.create(ada, { name: "Chat", url: siem.url, events: ["*"], orgId: ACME, format: "slack" }),
+    );
+
+  it("says in one line what is worth a channel, and leaves out the rest", async () => {
+    const { webhook } = await slack();
+    expect(webhook).toMatchObject({ format: "slack" });
+    await record("org.policy_updated");
+    expect(await deliveries()).toEqual([]);
+
+    await db.update(user).set({ name: "Ada <!channel> *L*" }).where(eq(user.id, "ada"));
+    await record("invitation.created", ACME, {
+      email: "<https://evil.test|you>@example.com",
+      role: "member",
+      token: "one-time",
+    });
+    await deliver();
+    await db.update(user).set({ name: "ada" }).where(eq(user.id, "ada"));
+    const [request, ...more] = siem.received;
+    expect(more).toEqual([]);
+    expect(request!.json).toEqual({
+      text: "*org-acme*: *Ada &lt;!channel&gt; L* invited *&lt;https://evil.test|you&gt;@example.com* as member.",
+    });
+    // Slack has no use for them, and its address alone is what admits a message.
+    expect(Object.keys(request!.headers).filter((name) => name.includes("cabricode"))).toEqual([]);
+  });
+
+  it("is retried, tested and changed like the others", async () => {
+    const { webhook } = await slack();
+    siem.state.answer = { status: 500, body: "down" };
+    await record("member.removed");
+    await deliver();
+    expect((await deliveries())[0]).toMatchObject({ status: "pending", attemptCount: 1 });
+    siem.state.answer = { status: 200, body: "ok" };
+    expect(await service((all) => all.test(ada, webhook.id))).toMatchObject({ ok: true });
+    expect(siem.received.at(-1)!.json.text).toContain("sent a test");
+    await service((all) => all.update(ada, webhook.id, { format: "json" }));
+    siem.received.length = 0;
+    await makeDue();
+    await deliver();
+    expect(actionsReceived()).toEqual(["member.removed", "webhook.updated"]);
+  });
+});
+
 /** A receiver that answers each request with these bytes, or never when there are none. */
 const startRawReceiver = async (answer: string | null) => {
   const sockets = new Set<NodeNet.Socket>();
@@ -529,14 +575,19 @@ describe("a webhook's address", () => {
       const { webhook } = await publicly.use((all) =>
         all.create(root, { ...input, url: "https://a.example/" }),
       );
+      const asSlack = { ...input, url: siem.url, format: "slack" as const };
+      const slack = await publicly.use((all) => Effect.flip(all.create(root, asSlack)));
+      expect(slack._tag).toBe("CabriCodeValidationError");
       const change = await publicly.use((all) =>
         Effect.flip(all.update(root, webhook.id, { url: siem.url })),
       );
       expect(change._tag).toBe("CabriCodeValidationError");
       // As if the address had been entered before the server had this rule.
-      await publicly.db.update(webhooks).set({ url: siem.url });
-      const tested = await publicly.use((all) => all.test(root, webhook.id));
-      expect(tested).toMatchObject({ ok: false, statusCode: null });
+      for (const format of ["json", "slack"] as const) {
+        await publicly.db.update(webhooks).set({ url: siem.url, format });
+        const tested = await publicly.use((all) => all.test(root, webhook.id));
+        expect(tested).toMatchObject({ ok: false, statusCode: null });
+      }
       expect(siem.received).toEqual([]);
     } finally {
       await publicly.stop();

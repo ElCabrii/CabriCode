@@ -33,6 +33,7 @@ import {
 import { totpCode, totpStepAt } from "../../apps/cloud/src/auth/totp.ts";
 import * as CloudConfig from "../../apps/cloud/src/config.ts";
 import * as CloudDb from "../../apps/cloud/src/db.ts";
+import { vapidKeyUse } from "../../apps/cloud/src/notifications/Notifications.ts";
 import { reencryptSecrets } from "../../apps/cloud/src/reencryptSecrets.ts";
 import { TEST_CONFIG } from "../../apps/cloud/src/testkit/cloudDb.ts";
 import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
@@ -192,6 +193,7 @@ describe("BETTER_AUTH_SECRET", () => {
       union all select 'mfa', user_id, secret_encrypted from cabricode_user_mfa
       union all select 'policy', id::text, private_key_encrypted from cabricode_org_policy_keys
       union all select 'sandbox', id, secret_encrypted from cabricode_sandbox_templates
+      union all select 'vapid', id, private_key_encrypted from cabricode_vapid_keys
       union all select 'webhook', id::text, secret_encrypted from cabricode_webhooks
       order by 1, 2`);
 
@@ -272,6 +274,8 @@ describe("BETTER_AUTH_SECRET", () => {
         secret: PROVIDER_KEY,
       }),
     );
+    // Makes the key that browsers trust for pushes.
+    await done(owner.api("GET", "/v1/account/notifications"));
     tess = await cloud.signUp("Tess");
     const setup = tess.api("POST", "/v1/account/mfa/setup", { currentPassword: PASSWORD });
     totpSecret = (await done(setup)).json.secret;
@@ -312,12 +316,17 @@ describe("BETTER_AUTH_SECRET", () => {
     authSecret: Redacted.Redacted<string>,
     previousAuthSecrets: ReadonlyArray<Redacted.Redacted<string>> = [],
   ) => {
-    const [held] = (await storedSecrets()).filter(({ kind }) => kind === "held");
-    const use = heldWebhookUse(String(held!.id));
-    expect(
-      decryptSecretWithFallback(authSecret, previousAuthSecrets, use, String(held!.value))
-        .plaintext,
-    ).toContain("/api/hooks/a/token");
+    for (const [kind, useOf, contents] of [
+      ["held", heldWebhookUse, "/api/hooks/a/token"],
+      ["vapid", vapidKeyUse, "PRIVATE KEY"],
+    ] as const) {
+      const found = (await storedSecrets()).find((secret) => secret.kind === kind)!;
+      const use = useOf(String(found.id));
+      expect(
+        decryptSecretWithFallback(authSecret, previousAuthSecrets, use, String(found.value))
+          .plaintext,
+      ).toContain(contents);
+    }
     // The client secret of the provider.
     const cookie = await ssoSignIn(cloud);
     // The tokens of a linked account, and the key that signs session JWTs.
@@ -411,6 +420,7 @@ describe("BETTER_AUTH_SECRET", () => {
           "policy",
           "provider",
           "sandbox",
+          "vapid",
           "webhook",
         ]),
       );
@@ -435,6 +445,7 @@ describe("BETTER_AUTH_SECRET", () => {
         cabricode_org_policy_keys: { total: 1, reencrypted: 1 },
         cabricode_sandbox_templates: { total: 1, reencrypted: 1 },
         cabricode_chatops_endpoints: { total: 1, reencrypted: 1 },
+        cabricode_vapid_keys: { total: 1, reencrypted: 1 },
         cabricode_webhooks: { total: 1, reencrypted: 1 },
         cabricode_held_webhooks: { total: 1, reencrypted: 1 },
       });

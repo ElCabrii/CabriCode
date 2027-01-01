@@ -12,6 +12,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
@@ -65,6 +67,8 @@ const setup = (
     readonly policy?: ManagedPolicyDocument;
     readonly confirm?: boolean;
     readonly onReload?: () => void;
+    /** Runs the local server, which answers through `respond` too. */
+    readonly serverRuns?: boolean;
   } = {},
 ) => {
   const requests: HttpClientRequest.HttpClientRequest[] = [];
@@ -124,6 +128,16 @@ const setup = (
           reveal: () => Effect.sync(() => void sent.push("reveal")),
           sendAll: (channel: string) => Effect.sync(() => void sent.push(channel)),
         } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        Layer.succeed(DesktopBackendPool.DesktopBackendPool, {
+          primary: Effect.succeed({
+            currentConfig: Effect.succeedSome({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
+            snapshot: Effect.succeed({ ready: options.serverRuns === true }),
+          }),
+        } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
+        Layer.succeed(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
+          getBearerToken: Effect.succeed("local-token"),
+          forgetBearerToken: () => Effect.void,
+        }),
         Layer.succeed(
           HttpClient.HttpClient,
           HttpClient.make((request) => {
@@ -281,6 +295,83 @@ describe("DesktopCabriCodeAuth", () => {
         .auth;
       assert.strictEqual((yield* restarted.connectConfig)?.relayUrl, "https://new.example.com");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  const linkState = (relayUrl: string | null) =>
+    Response.json({
+      linked: true,
+      cloudUserId: "user-1",
+      relayUrl,
+      relayIssuer: relayUrl,
+      publishAgentActivity: true,
+    });
+  /** Everything the local server and the old cloud are asked when the address changes. */
+  const move = Effect.fn(function* (
+    linkedTo: string | null,
+    respond: (path: string) => Response | undefined = () => undefined,
+  ) {
+    // Nothing waits for the old cloud, and signing out of it comes last.
+    const signedOut = Promise.withResolvers<void>();
+    const { auth, requests } = setup(
+      ({ url }) => {
+        const { pathname } = new URL(url);
+        if (pathname === "/api/auth/sign-out") signedOut.resolve();
+        return (
+          respond(pathname) ??
+          (pathname === "/api/connect/link-state"
+            ? linkState(linkedTo)
+            : Response.json({ environmentId: "this-mac", token: "jwt" }))
+        );
+      },
+      perAddressKeychain(new Map([[OLD, "old-token"]])),
+      "darwin",
+      { serverRuns: true },
+    );
+    assert.strictEqual(yield* (yield* auth).setAddress("new.example.com"), "ok");
+    yield* Effect.promise(() => signedOut.promise);
+    return requests.map(
+      ({ method, url, headers }) =>
+        `${method} ${new URL(url).host}${new URL(url).pathname} ${headers.authorization}`,
+    );
+  });
+  const readLink = "GET 127.0.0.1:3773/api/connect/link-state Bearer local-token";
+  const unlink = [
+    "GET 127.0.0.1:3773/.well-known/t3/environment Bearer local-token",
+    "POST 127.0.0.1:3773/api/connect/unlink Bearer local-token",
+  ];
+  const signOut = "POST cloud.example.com/api/auth/sign-out Bearer old-token";
+
+  it.effect("unlinks this computer from the old cloud, here and there, before it signs out", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* move("https://cloud.example.com"), [
+        readLink,
+        ...unlink,
+        "GET cloud.example.com/api/auth/token Bearer old-token",
+        "DELETE cloud.example.com/v1/client/environment-links/this-mac Bearer jwt",
+        signOut,
+      ]);
+    }),
+  );
+
+  it.effect("moves on when the old cloud or the local server can't unlink this computer", () =>
+    Effect.gen(function* () {
+      const gone = () => new Response(null, { status: 503 });
+      assert.deepStrictEqual(
+        yield* move("https://cloud.example.com", (path) =>
+          path.startsWith("/api/auth/") ? gone() : undefined,
+        ),
+        [readLink, ...unlink, "GET cloud.example.com/api/auth/token Bearer old-token", signOut],
+      );
+      assert.deepStrictEqual(yield* move("https://cloud.example.com", gone), [readLink, signOut]);
+    }),
+  );
+
+  it.effect.each(["https://third.example.com", null])(
+    "keeps a link that isn't known to be to the old cloud: %s",
+    (linkedTo) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* move(linkedTo), [readLink, signOut]);
+      }),
   );
 
   it.effect("keeps the session of a build that had its address built in", () =>

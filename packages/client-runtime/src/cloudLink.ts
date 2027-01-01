@@ -39,7 +39,11 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "./state/runtime.ts";
-import { cloudChangeReplacesLink } from "./t3ConnectState.ts";
+import {
+  cloudChangeReplacesLink,
+  linkedToOtherCloud,
+  linkStateForCloud,
+} from "./t3ConnectState.ts";
 
 export class CloudEnvironmentLinkError extends Schema.TaggedError<CloudEnvironmentLinkError>()(
   "CloudEnvironmentLinkError",
@@ -118,11 +122,9 @@ const connectRequest = <A, E, R>(
     ),
   ).pipe(Effect.mapError(environmentApiError(failure)));
 
-export const readCloudLinkState = Effect.fn("cloudLink.readCloudLinkState")(function* (input: {
-  readonly target: CloudLinkTarget;
-}) {
-  return yield* connectRequest(
-    input.target,
+const readReportedLinkState = (target: CloudLinkTarget) =>
+  connectRequest(
+    target,
     {
       method: "GET",
       url: (urls) => urls.linkState(),
@@ -134,6 +136,13 @@ export const readCloudLinkState = Effect.fn("cloudLink.readCloudLinkState")(func
         msg`Could not read environment cloud link state: ${{ detail }}`,
     },
   );
+
+/** The environment's link to this client's own cloud. */
+export const readCloudLinkState = Effect.fn("cloudLink.readCloudLinkState")(function* (input: {
+  readonly target: CloudLinkTarget;
+}) {
+  const { relayUrl } = yield* ManagedRelay.ManagedRelayClient;
+  return linkStateForCloud(yield* readReportedLinkState(input.target), relayUrl);
 });
 
 /** What each app brings to linking. */
@@ -426,6 +435,11 @@ const linkEnvironmentToCloud = Effect.fn("linkEnvironment.linkEnvironmentToCloud
     m,
   );
 
+  // The environment refuses another account's link over its own, and accounts differ between
+  // clouds. It goes only now, so a cloud that refuses this environment costs it nothing.
+  if (linkedToOtherCloud(yield* readReportedLinkState(input.target), relayUrl)) {
+    yield* unlinkEnvironmentFromCloud(host, { target: input.target, clerkToken: null });
+  }
   yield* connectRequest(
     input.target,
     {

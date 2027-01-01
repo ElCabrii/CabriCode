@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- `node:crypto` makes the PKCE pair for the browser sign-in.
 import * as NodeCrypto from "node:crypto";
 
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentCloudLinkStateResult } from "@t3tools/contracts/environmentHttp";
 import type {
   DesktopBridge,
   DesktopCloudAddressResult,
@@ -30,6 +32,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { msg } from "gt-i18n";
 
+import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
@@ -71,6 +75,7 @@ const SessionResponse = Schema.NullOr(
     }),
   }),
 );
+const EnvironmentDescriptor = Schema.Struct({ environmentId: EnvironmentId });
 const JwtResponse = Schema.Struct({ token: Schema.NonEmptyString });
 const CallbackToken = Schema.fromJsonString(
   Schema.Struct({ identifier: Schema.NonEmptyString, state: Schema.NonEmptyString }),
@@ -189,6 +194,8 @@ export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const shell = yield* ElectronShell.ElectronShell;
   const httpClient = yield* HttpClient.HttpClient;
+  const backendPool = yield* DesktopBackendPool.DesktopBackendPool;
+  const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
 
   const scheme = ElectronProtocol.getDesktopScheme(environment.isDevelopment);
   let config = initialConfig;
@@ -366,23 +373,99 @@ export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
     }
   }).pipe(Effect.withSpan("DesktopCabriCodeAuth.signIn"));
 
-  /** Forgets the session here and returns the request that also ends it in the cloud. */
-  const dropSession = Effect.gen(function* () {
+  const sendAuthorized = (request: HttpClientRequest.HttpClientRequest, token: string) =>
+    send(HttpClientRequest.bearerToken(request, token)).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+    );
+
+  /**
+   * Unlinks this computer from `cloud`, so that it stops answering there, and returns the
+   * environment to remove in that cloud. Null when there is no such link or nothing could tell.
+   */
+  const unlinkThisComputer = Effect.fn("DesktopCabriCodeAuth.unlinkThisComputer")(function* (
+    cloud: CloudAuthConfig,
+  ) {
+    const backend = yield* backendPool.primary;
+    const started = yield* backend.currentConfig;
+    // Signing in to a server that isn't running waits for it.
+    if (Option.isNone(started) || !(yield* backend.snapshot).ready) return null;
+    const server = started.value.httpBaseUrl;
+    const linked = yield* Effect.gen(function* () {
+      const token = yield* localAuth.getBearerToken;
+      const link = yield* sendAuthorized(
+        HttpClientRequest.get(new URL("/api/connect/link-state", server)),
+        token,
+      ).pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(EnvironmentCloudLinkStateResult)));
+      if (
+        !link.linked ||
+        link.relayUrl === null ||
+        normalizeSecureRelayUrl(link.relayUrl) !== normalizeSecureRelayUrl(cloud.relayUrl)
+      ) {
+        return null;
+      }
+      const { environmentId } = yield* sendAuthorized(
+        HttpClientRequest.get(new URL("/.well-known/t3/environment", server)),
+        token,
+      ).pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(EnvironmentDescriptor)));
+      return { token, environmentId };
+    }).pipe(
+      Effect.timeout("5 seconds"),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not read this computer's cloud link", error).pipe(Effect.as(null)),
+      ),
+    );
+    if (linked === null) return null;
+    yield* sendAuthorized(
+      HttpClientRequest.post(new URL("/api/connect/unlink", server)),
+      linked.token,
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not unlink this computer from its old cloud", error),
+      ),
+    );
+    return linked.environmentId;
+  });
+
+  /**
+   * Forgets the session here and returns the requests that end it in the cloud, after they removed
+   * `unlinked`, this computer, there.
+   */
+  const dropSession = Effect.fnUntraced(function* (unlinked: EnvironmentId | null) {
     const cloud = config;
     const token = yield* readToken.pipe(Effect.orElseSucceed(() => null));
     yield* saveToken(null);
     yield* notifySessionChanged;
     if (token === null || cloud === null) return Effect.void;
-    return send(
+    const removeUnlinked =
+      unlinked === null
+        ? Effect.void
+        : sendAuthorized(
+            HttpClientRequest.get(new URL("/api/auth/token", cloud.relayUrl)),
+            token,
+          ).pipe(
+            Effect.flatMap(HttpClientResponse.schemaBodyJson(JwtResponse)),
+            Effect.flatMap((jwt) =>
+              sendAuthorized(
+                HttpClientRequest.delete(
+                  new URL(
+                    `/v1/client/environment-links/${encodeURIComponent(unlinked)}`,
+                    cloud.relayUrl,
+                  ),
+                ),
+                jwt.token,
+              ),
+            ),
+            Effect.catch((error) =>
+              Effect.logWarning("The old cloud still lists this computer", error),
+            ),
+          );
+    const endSession = sendAuthorized(
       HttpClientRequest.post(new URL("/api/auth/sign-out", cloud.relayUrl)).pipe(
-        HttpClientRequest.bearerToken(token),
         HttpClientRequest.bodyJsonUnsafe({}),
       ),
-    ).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.catch((error) => Effect.logWarning("Could not end the cloud session", error)),
-      Effect.asVoid,
-    );
+      token,
+    ).pipe(Effect.catch((error) => Effect.logWarning("Could not end the cloud session", error)));
+    return removeUnlinked.pipe(Effect.andThen(endSession), Effect.asVoid);
   });
 
   const reloadWindow = electronWindow.main.pipe(
@@ -402,7 +485,8 @@ export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
     const found = yield* check(wanted);
     if (found.status !== "ok") return found.status;
     if (found.relayUrl !== config?.relayUrl) {
-      const endOldSession = yield* dropSession;
+      const unlinked = config === null ? null : yield* unlinkThisComputer(config);
+      const endOldSession = yield* dropSession(unlinked);
       // The old cloud may be gone for good, so nothing waits for its answer.
       yield* Effect.forkDetach(endOldSession);
       yield* Ref.set(pendingSignIn, null);
@@ -543,7 +627,10 @@ export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
       Effect.withSpan("DesktopCabriCodeAuth.getJwt"),
     ),
     signIn,
-    signOut: dropSession.pipe(Effect.flatten, Effect.withSpan("DesktopCabriCodeAuth.signOut")),
+    signOut: dropSession(null).pipe(
+      Effect.flatten,
+      Effect.withSpan("DesktopCabriCodeAuth.signOut"),
+    ),
     receiveCallback: Effect.fn("DesktopCabriCodeAuth.receiveCallback")(function* (callback) {
       yield* electronApp.whenReady.pipe(Effect.ignore);
       yield* exchange(callback).pipe(

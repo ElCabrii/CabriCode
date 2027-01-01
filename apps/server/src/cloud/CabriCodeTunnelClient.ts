@@ -4,6 +4,7 @@
  * request and WebSocket for this machine's public hostname to this server's own loopback listener.
  */
 import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
 
 import { WebSocket } from "@effect/platform-node/NodeWS";
 import {
@@ -196,6 +197,10 @@ class HostTunnel {
       perMessageDeflate: false,
       maxPayload: CABRICODE_TUNNEL_MAX_FRAME_BYTES,
       handshakeTimeout: Duration.toMillis(HANDSHAKE_TIMEOUT),
+      // `ws` connects on its own, past the proxy that Node uses for everything else here.
+      ...(process.env.NODE_USE_ENV_PROXY === "1" && {
+        agent: input.url.protocol === "wss:" ? NodeHttps.globalAgent : NodeHttp.globalAgent,
+      }),
     });
     this.welcomed = new Promise((resolve) => {
       this.#welcome = resolve;

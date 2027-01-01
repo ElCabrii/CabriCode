@@ -23,6 +23,7 @@ import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { connectRedeemCommand } from "./cabricodeSandbox.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import {
   connectSubcommands,
@@ -591,7 +592,7 @@ export const connectCommand = Command.make("connect", {
       { quietLogs: true },
     ),
   ),
-  Command.withSubcommands([...connectSubcommands, connectRequestCommand]),
+  Command.withSubcommands([...connectSubcommands, connectRequestCommand, connectRedeemCommand]),
 );
 
 /** `t3 status --json`, for scripts and agents. */

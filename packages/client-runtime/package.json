@@ -193,6 +193,7 @@
     "./state/cabricodeBudgetStatus": "./src/state/cabricodeBudgetStatus.ts",
     "./state/cabricodeMobileOrgDefaults": "./src/state/cabricodeMobileOrgDefaults.ts",
     "./state/cabricodeMultiplayer": "./src/state/cabricodeMultiplayer.ts",
+    "./state/cabricodeIssueAutomation": "./src/state/cabricodeIssueAutomation.ts",
     "./state/cabricodeNotifications": "./src/state/cabricodeNotifications.ts",
     "./state/cabricodeOrgWorkspaceDefaults": "./src/state/cabricodeOrgWorkspaceDefaults.ts",
     "./state/cabricodeSandboxes": "./src/state/cabricodeSandboxes.ts",

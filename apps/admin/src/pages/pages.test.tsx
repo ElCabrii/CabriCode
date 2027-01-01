@@ -254,6 +254,8 @@ it("offers no action on a revoked environment", async () => {
     policyOrganization: "Acme",
     activeProviders: ["codex"],
     lastHeartbeatAt: AT,
+    acceptsDispatches: true,
+    maxConcurrentDispatches: 2,
   });
   const cloud = fakeCloud({
     ...asSuperadmin,

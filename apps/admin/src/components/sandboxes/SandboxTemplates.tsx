@@ -90,6 +90,17 @@ function TemplateRow({
         {config.injectRequesterCredentials === false && (
           <div className="text-xs text-muted-foreground">No personal provider keys</div>
         )}
+        {config.injectOrganizationSecrets && (
+          <div className="text-xs text-muted-foreground">Gets the organization's secrets</div>
+        )}
+        {config.allowedDomains && (
+          <div className="text-xs text-muted-foreground">
+            May reach{" "}
+            {config.allowedDomains.length === 1
+              ? "1 domain"
+              : `${config.allowedDomains.length} domains`}
+          </div>
+        )}
       </Cell>
       <Cell className="whitespace-nowrap tabular-nums">{config.idleTimeoutMinutes} min</Cell>
       <Cell className="whitespace-nowrap tabular-nums">

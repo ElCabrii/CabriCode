@@ -18,13 +18,17 @@ This is everything since the fork began, compared with T3 Code. [What is differe
 
 **Working together**
 
-- Issues, in every app and for agents, with rules that hand them to agents and webhooks for Slack and scripts.
+- Issues, in every app and for agents, with webhooks for Slack and scripts.
+- Rules that hand issues to agents: by hand from the issue, for new issues and labels, or on a schedule. The issue shows how each run ends, with its result and pull requests.
+- Limits for how many agents work at once, per rule and per machine, and a reason whenever a rule starts none.
+- Deleting issues and comments for good.
 - Read-only copies of conversations, for your organization or by link.
 - Names on messages, who else has a thread open, and handoffs to a teammate.
 - Notifications while CabriCode is closed, about agents, handoffs, issues, budgets, and access to your machines. Browsers get them without any setup, also from the Home Screen of a phone. Email needs your mail server, and a mobile app that you build needs your own Apple or Google key.
 - A Slack channel can get handoffs, budget alerts, invitations, and changes of members.
-- Sandboxes: short-lived machines that members start, and a Docker provisioner to run them on your own hardware.
-- AI provider keys in your account, for your sandboxes.
+- Sandboxes: short-lived machines that members start from any app, and a Docker provisioner to run them on your own hardware. A ready image links itself to whoever started it, and brings the command line tools of the common agents.
+- AI provider keys in your account, for your sandboxes. You see which keys go along before you start one, and can keep them back.
+- Secrets that an organization or a team shares with its sandboxes, and a list of the domains that a sandbox may reach.
 
 **Your account and your machines**
 
@@ -42,7 +46,7 @@ This is everything since the fork began, compared with T3 Code. [What is differe
 - Signed policies and a list of MCP servers, published from the dashboard.
 - Themes, starting models, skills, and prompts for a whole organization. Its skills load into the agents of every linked machine, and each person can turn that off.
 - An audit log with export, webhooks, and read-only tokens.
-- Usage per person and model, and budgets with warnings. Both are off by default.
+- Usage per person and model, and budgets with warnings. Both are off by default. A budget can also stop rules from starting agents, and people from starting sandboxes, once it is used up.
 - New server secrets without signing anyone out.
 
 **On your machines**

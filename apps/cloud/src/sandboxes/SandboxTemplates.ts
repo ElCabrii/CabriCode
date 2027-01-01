@@ -128,6 +128,7 @@ export const toTemplateSummary = (row: TemplateRow): CabriCodeSandboxTemplateSum
     maxConcurrentPerUser: row.maxConcurrentPerUser,
     maxConcurrentPerOrg: row.maxConcurrentPerOrg,
     defaultGrantAccessLevel: row.defaultGrantAccessLevel,
+    canWithholdKeys: true,
   };
 };
 

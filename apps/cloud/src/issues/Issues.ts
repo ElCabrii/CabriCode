@@ -44,7 +44,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
+import { type AuditHeaders, publishIssueEvent, recordAudit } from "../auth/audit.ts";
 import { isActiveUser } from "../auth/organizations.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
@@ -877,6 +877,12 @@ export const layer = Layer.effect(
             authorUserId: principal.userId,
           });
           const queued = await queueTriggered(tx, created, "issue_created", principal.userId);
+          await publishIssueEvent(tx, {
+            action: "issue.created",
+            orgId: scope.orgId,
+            actorUserId: principal.userId,
+            issueKey: issueKeyOf(created),
+          });
           await auditDispatches(tx, created, queued);
           return issueKeyOf(created);
         });
@@ -1016,6 +1022,18 @@ export const layer = Layer.effect(
               detail: state.name,
             },
           ]);
+          await publishIssueEvent(tx, {
+            action: "issue.state_changed",
+            orgId: scope.orgId,
+            actorUserId: principal.userId,
+            issueKey: params.issueKey,
+            metadata: {
+              from: issue.stateName,
+              to: state.name,
+              category: state.category,
+              closeReason: state.closeReason ?? null,
+            },
+          });
         });
       }),
 
@@ -1040,6 +1058,13 @@ export const layer = Layer.effect(
             .update(issues)
             .set({ updatedAt: sql`now()` })
             .where(eq(issues.id, issue.id));
+          await publishIssueEvent(tx, {
+            action: "issue.commented",
+            orgId: issue.orgId,
+            actorUserId: principal.userId,
+            issueKey: params.issueKey,
+            metadata: { commentId: comment!.id },
+          });
           const assignees = await tx
             .select({ id: issueAssignees.userId })
             .from(issueAssignees)

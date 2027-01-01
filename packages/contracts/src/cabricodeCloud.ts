@@ -47,6 +47,7 @@ import {
   ISSUE_CANDIDATES_QUERY_MAX_LENGTH,
   ThreadIssueLinkSource,
 } from "./issue.ts";
+import { RelayHostRequestHostView } from "./relayHostRequests.ts";
 
 /**
  * An org's own sign-in rules: `SESSION_EXPIRED_BY_ORG_POLICY` (401) asks to sign in again,
@@ -407,23 +408,26 @@ export type CabriCodeAccountProviderCredential = typeof CabriCodeAccountProvider
 export const RESERVED_PROVIDER_ENV_VAR =
   /^(?:PATH|HOME|USER|SHELL|ENV|IFS|BASH_ENV|BASH_FUNC.*|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PS4|LD_.*|DYLD_.*|GCONV_PATH|DOCKER_.*|NODE_(?:OPTIONS|PATH|EXTRA_CA_CERTS|TLS_REJECT_UNAUTHORIZED)|PYTHON(?:PATH|HOME|STARTUP)|PERL5?(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|CONFIG.*)|CABRICODE_SANDBOX_.*|BETTER_AUTH_.*)$/;
 
-/**
- * Replaces the caller's credential of the same `envVarName`, if there is one. The cloud refuses a
- * name that `RESERVED_PROVIDER_ENV_VAR` matches.
- */
+/** The cloud refuses a name that `RESERVED_PROVIDER_ENV_VAR` matches. */
+export const CabriCodeSecretEnvVarName = Schema.String.check(
+  Schema.isPattern(/^[A-Z][A-Z0-9_]{1,63}$/),
+);
+/** Never trimmed. A single line: the cloud refuses any `\r`, `\n`, or `\0` in it. */
+export const CabriCodeSecretValue = Schema.RedactedFromValue(
+  Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(4_096),
+    Schema.isPattern(/\S/),
+    Schema.isPattern(/^[^\0]*$/),
+  ),
+);
+
+/** Replaces the caller's credential of the same `envVarName`, if there is one. */
 export const CabriCodeAccountProviderCredentialUpsertInput = Schema.Struct({
   provider: CabriCodeAccountProviderKind,
   label: TrimmedNonEmptyString.check(Schema.isMaxLength(80), Schema.isPattern(/^\P{Cc}*$/u)),
-  envVarName: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{1,63}$/)),
-  /** Never trimmed. A single line: the cloud refuses any `\r`, `\n`, or `\0` in it. */
-  secret: Schema.RedactedFromValue(
-    Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(4_096),
-      Schema.isPattern(/\S/),
-      Schema.isPattern(/^[^\0]*$/),
-    ),
-  ),
+  envVarName: CabriCodeSecretEnvVarName,
+  secret: CabriCodeSecretValue,
 });
 export type CabriCodeAccountProviderCredentialUpsertInput =
   typeof CabriCodeAccountProviderCredentialUpsertInput.Type;
@@ -599,22 +603,39 @@ export const CabriCodeEnvironmentPostureInput = Schema.Struct({
   policyOrganization: Schema.NullOr(shortText(200)),
   /** The kinds of providers that are switched on. */
   activeProviders: Schema.Array(shortText(64)).check(Schema.isMaxLength(32)),
+  /** Whether its operator lets it take up issues. Left out by machines from before this. */
+  acceptsDispatches: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeEnvironmentPostureInput = typeof CabriCodeEnvironmentPostureInput.Type;
 
 // Issue dispatch
 
+/**
+ * `completed` only says that the agent started, on a machine that reports nothing after that.
+ * `finished` and `failed` are how a run ended, and `waiting` is for a person to answer it. Nobody
+ * has heard of a `lost` one for a day, and a `skipped` one never was: its error says why.
+ */
 export const CabriCodeDispatchStatus = Schema.Literals([
   "queued",
   "dispatched",
   "running",
+  "waiting",
   "completed",
+  "finished",
   "failed",
   "cancelled",
+  "skipped",
+  "lost",
 ]);
 export type CabriCodeDispatchStatus = typeof CabriCodeDispatchStatus.Type;
 
-export const CabriCodeDispatchTriggerSource = Schema.Literals(["manual", "auto_rule", "chatops"]);
+/** Machines are told `auto_rule` for `schedule`, which those from before it do not know. */
+export const CabriCodeDispatchTriggerSource = Schema.Literals([
+  "manual",
+  "auto_rule",
+  "chatops",
+  "schedule",
+]);
 export type CabriCodeDispatchTriggerSource = typeof CabriCodeDispatchTriggerSource.Type;
 
 /** What a prompt template may name. Anything else in braces stays as it is written. */
@@ -671,10 +692,14 @@ export const CabriCodeClaimedDispatch = Schema.Struct({
   prompt: Schema.String,
   defaultProvider: Schema.NullOr(Schema.String),
   defaultModel: Schema.NullOr(Schema.String),
+  /** This cloud takes `report`. Without it the machine can only `complete`. */
+  takesReports: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeClaimedDispatch = typeof CabriCodeClaimedDispatch.Type;
 
 const CABRICODE_DISPATCH_ERROR_MAX_LENGTH = 500;
+export const CABRICODE_DISPATCH_RESULT_MAX_LENGTH = 2_000;
+export const CABRICODE_DISPATCH_MAX_PULL_REQUESTS = 10;
 
 /** A failed dispatch may name its thread too: it can have started and then gone wrong. */
 export const CabriCodeDispatchCompleteInput = Schema.Struct({
@@ -689,6 +714,75 @@ export const CabriCodeDispatchCompleteInput = Schema.Struct({
   ),
 });
 export type CabriCodeDispatchCompleteInput = typeof CabriCodeDispatchCompleteInput.Type;
+
+/** How a run goes, as often as that changes. What is left out is not known, or not any more. */
+export const CabriCodeDispatchReportInput = Schema.Struct({
+  ...CabriCodeDispatchCompleteInput.fields,
+  status: Schema.Literals(["running", "waiting", "finished", "failed"]),
+  /** What the agent said last, for the issue. */
+  resultText: Schema.optional(
+    TrimmedNonEmptyString.check(
+      Schema.isMaxLength(CABRICODE_DISPATCH_RESULT_MAX_LENGTH),
+      Schema.isPattern(/^[^\0]*$/),
+    ),
+  ),
+  pullRequestUrls: Schema.optional(
+    Schema.Array(ExternalLink).check(Schema.isMaxLength(CABRICODE_DISPATCH_MAX_PULL_REQUESTS)),
+  ),
+});
+export type CabriCodeDispatchReportInput = typeof CabriCodeDispatchReportInput.Type;
+
+/** What the cloud believes a machine is working on, so the machine can say what is true. */
+export const CabriCodeActiveDispatch = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  scopeKey: CabriCodeIssueScopeKey,
+  issueKey: CabriCodeIssueKey,
+  status: CabriCodeDispatchStatus,
+  /** Null until the machine has said which one it started. */
+  threadId: Schema.NullOr(ThreadId),
+  /** As the machine last said, so it can tell when there are others. */
+  pullRequestUrls: Schema.Array(Schema.String),
+});
+export type CabriCodeActiveDispatch = typeof CabriCodeActiveDispatch.Type;
+
+/** One run of an agent on an issue, or one that did not happen, for everyone who reads the issue. */
+export const CabriCodeIssueRun = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  status: CabriCodeDispatchStatus,
+  triggerSource: CabriCodeDispatchTriggerSource,
+  ruleName: Schema.NullOr(Schema.String),
+  environmentId: EnvironmentId,
+  environmentLabel: Schema.NullOr(Schema.String),
+  threadId: Schema.NullOr(ThreadId),
+  resultText: Schema.NullOr(Schema.String),
+  pullRequestUrls: Schema.Array(Schema.String),
+  /** Why it failed, was cancelled or was skipped. */
+  errorMessage: Schema.NullOr(Schema.String),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type CabriCodeIssueRun = typeof CabriCodeIssueRun.Type;
+
+/** What the person who asks may do with an issue beyond what every tracker offers. */
+export const CabriCodeIssueAutomation = Schema.Struct({
+  /** Newest first, and not all of a long history. */
+  runs: Schema.Array(CabriCodeIssueRun),
+  /** The rules they may start on it by hand. */
+  rules: Schema.Array(
+    Schema.Struct({
+      id: TrimmedNonEmptyString,
+      name: Schema.String,
+      environmentLabel: Schema.String,
+      /** False once its machine has said that it takes up no issues. */
+      acceptsDispatches: Schema.Boolean,
+    }),
+  ),
+  /** Their `login` on the issue, to tell which comments are theirs. */
+  viewer: Schema.String,
+  /** The issue itself and its comments: none, what they wrote, or every one. */
+  mayDelete: Schema.Literals(["none", "own", "all"]),
+});
+export type CabriCodeIssueAutomation = typeof CabriCodeIssueAutomation.Type;
 
 // Inbound ChatOps
 
@@ -1229,6 +1323,13 @@ const SandboxMinutes = (minimum: number, maximum: number, byDefault: number) =>
     Schema.withDecodingDefault(Effect.succeed(byDefault)),
   );
 
+export const CabriCodeSandboxDomain = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(
+    /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/,
+  ),
+);
+
 /** Everything but the two times is for the provisioner to act on. */
 export const CabriCodeSandboxConfig = Schema.Struct({
   image: Schema.optionalKey(SandboxText(512)),
@@ -1258,6 +1359,18 @@ export const CabriCodeSandboxConfig = Schema.Struct({
    * True when absent.
    */
   injectRequesterCredentials: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether the provisioner gets the secrets of the org, and of the teams of whoever launches, as
+   * `organizationEnv`. False when absent.
+   */
+  injectOrganizationSecrets: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The only names a sandbox may reach, `*.` standing for any subdomain. Without them it may reach
+   * everything. The provisioner has to enforce it: nothing else can.
+   */
+  allowedDomains: Schema.optionalKey(
+    Schema.Array(CabriCodeSandboxDomain).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  ),
 });
 export type CabriCodeSandboxConfig = typeof CabriCodeSandboxConfig.Type;
 
@@ -1271,8 +1384,24 @@ export const CabriCodeSandboxTemplateSummary = Schema.Struct({
   maxConcurrentPerUser: PositiveInt,
   maxConcurrentPerOrg: PositiveInt,
   defaultGrantAccessLevel: CabriCodeGrantAccessLevel,
+  /** True from a cloud that obeys `withoutProviderKeys`. An older one ignores it and sends them. */
+  canWithholdKeys: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeSandboxTemplateSummary = typeof CabriCodeSandboxTemplateSummary.Type;
+
+/**
+ * How the repository in a sandbox differs from what was asked for. `kept` is a clone from an earlier
+ * sandbox that stays as it was, because it has changes or could not be updated.
+ */
+export const CabriCodeSandboxRepoProblem = Schema.Literals([
+  "not_cloned",
+  "branch_missing",
+  "kept",
+]);
+export type CabriCodeSandboxRepoProblem = typeof CabriCodeSandboxRepoProblem.Type;
+
+export const CabriCodeSandboxNetworkLimits = Schema.Literals(["requested", "enforced"]);
+export type CabriCodeSandboxNetworkLimits = typeof CabriCodeSandboxNetworkLimits.Type;
 
 export const CabriCodeSandbox = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -1286,8 +1415,18 @@ export const CabriCodeSandbox = Schema.Struct({
   label: Schema.String,
   repoUrl: Schema.NullOr(Schema.String),
   branch: Schema.NullOr(Schema.String),
-  /** What the provisioner says it runs as. A label, which grants nothing. */
+  /** The machine it linked itself as, or else what the provisioner calls it, which grants nothing. */
   environmentId: Schema.NullOr(Schema.String),
+  /** Whether it is linked as the machine of whoever launched it, who can then open it. */
+  linked: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Null without an allow list. `requested` until the provisioner says that it enforces it. */
+  networkLimits: Schema.NullOr(CabriCodeSandboxNetworkLimits).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** What the sandbox said when it linked itself. Null when the repository is as asked for. */
+  repoProblem: Schema.NullOr(CabriCodeSandboxRepoProblem).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   /** The provisioner's own name for it. */
   externalId: Schema.NullOr(Schema.String),
   status: CabriCodeSandboxStatus,
@@ -1312,6 +1451,8 @@ export const CabriCodeSandboxLaunchInput = Schema.Struct({
       Schema.isPattern(/^(?![-/.])(?!.*\.\.)[^\s~^:?*[\\\p{Cc}]+$/u),
     ),
   ),
+  /** Keeps the caller's own provider credentials from the provisioner, whatever the template says. */
+  withoutProviderKeys: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeSandboxLaunchInput = typeof CabriCodeSandboxLaunchInput.Type;
 
@@ -1323,6 +1464,8 @@ export const CabriCodeSandboxCreateAnswer = Schema.Struct({
   externalId: SandboxExternalName,
   status: Schema.optional(Schema.Literals(["provisioning", "running"])),
   environmentId: Schema.optional(Schema.NullOr(SandboxExternalName)),
+  /** True from a provisioner that lets the sandbox reach `allowedDomains` alone. */
+  networkEnforced: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
 export type CabriCodeSandboxCreateAnswer = typeof CabriCodeSandboxCreateAnswer.Type;
 
@@ -1334,8 +1477,21 @@ export const CabriCodeSandboxCallbackInput = Schema.Struct({
   externalId: Schema.optional(Schema.NullOr(SandboxExternalName)),
   environmentId: Schema.optional(Schema.NullOr(SandboxExternalName)),
   errorMessage: Schema.optional(Schema.NullOr(Schema.String)),
+  networkEnforced: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
 export type CabriCodeSandboxCallbackInput = typeof CabriCodeSandboxCallbackInput.Type;
+
+/**
+ * What a sandbox links itself with, once. `proof` is a host request's, whose `address` is the
+ * sandbox's id, signed with the key of the machine that is to be linked.
+ */
+export const CabriCodeSandboxEnrollInput = Schema.Struct({
+  token: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  proof: TrimmedNonEmptyString,
+  /** A `CabriCodeSandboxRepoProblem`. Any other is ignored, so that a newer image still links. */
+  repoProblem: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+});
+export type CabriCodeSandboxEnrollInput = typeof CabriCodeSandboxEnrollInput.Type;
 
 const OrgParams = { orgId: CabriCodeOrgId };
 const ScopeParams = { scopeKey: CabriCodeIssueScopeKey };
@@ -1611,6 +1767,32 @@ const EnvironmentPostureGroup = HttpApiGroup.make("environmentPosture")
 const EnvironmentParams = { environmentId: EnvironmentId };
 const DispatchParams = { ...EnvironmentParams, dispatchId: TrimmedNonEmptyString };
 
+/** What only a person may do to an issue: no agent deletes one, nor starts another agent on it. */
+const IssueAutomationGroup = HttpApiGroup.make("issueAutomation")
+  .add(
+    HttpApiEndpoint.get("get", "/v1/issue-scopes/:scopeKey/issues/:issueKey/automation", {
+      params: IssueParams,
+      success: CabriCodeIssueAutomation,
+      error: OrgReadErrors,
+    }),
+    // For good, with everything on it. Its number is not given out again.
+    HttpApiEndpoint.delete("deleteIssue", "/v1/issue-scopes/:scopeKey/issues/:issueKey", {
+      params: IssueParams,
+      success: HttpApiSchema.NoContent,
+      error: WriteErrors,
+    }),
+    HttpApiEndpoint.delete(
+      "deleteComment",
+      "/v1/issue-scopes/:scopeKey/issues/:issueKey/comments/:commentId",
+      {
+        params: { ...IssueParams, commentId: TrimmedNonEmptyString },
+        success: HttpApiSchema.NoContent,
+        error: WriteErrors,
+      },
+    ),
+  )
+  .middleware(CabriCodeSessionAuth);
+
 /** Conflicts are a suspended org, a machine that is not linked, or work another request took. */
 const IssueDispatchClientGroup = HttpApiGroup.make("issueDispatchClient")
   .add(
@@ -1624,7 +1806,7 @@ const IssueDispatchClientGroup = HttpApiGroup.make("issueDispatchClient")
   // Work for someone's machine is a person's decision: an agent must not start more agents.
   .middleware(CabriCodeSessionAuth)
   .add(
-    // These three only with the credential of this very machine.
+    // The rest only with the credential of this very machine.
     HttpApiEndpoint.get("listQueued", "/v1/environments/:environmentId/dispatches", {
       params: EnvironmentParams,
       success: Schema.Struct({ dispatches: Schema.Array(CabriCodeIssueDispatch) }),
@@ -1642,6 +1824,23 @@ const IssueDispatchClientGroup = HttpApiGroup.make("issueDispatchClient")
         params: DispatchParams,
         payload: CabriCodeDispatchCompleteInput,
         success: CabriCodeIssueDispatch,
+        error: [...WriteErrors, CabriCodeConflictError],
+      },
+    ).middleware(CabriCodeCloudAuth),
+    // Reading it also says that the machine is still there.
+    HttpApiEndpoint.get("listActive", "/v1/environments/:environmentId/active-dispatches", {
+      params: EnvironmentParams,
+      success: Schema.Struct({ dispatches: Schema.Array(CabriCodeActiveDispatch) }),
+      error: [CabriCodeForbiddenError, CabriCodeAuthError],
+    }).middleware(CabriCodeCloudAuth),
+    // Instead of `complete`. The conflict is a run that has ended.
+    HttpApiEndpoint.post(
+      "report",
+      "/v1/environments/:environmentId/dispatches/:dispatchId/report",
+      {
+        params: DispatchParams,
+        payload: CabriCodeDispatchReportInput,
+        success: HttpApiSchema.NoContent,
         error: [...WriteErrors, CabriCodeConflictError],
       },
     ).middleware(CabriCodeCloudAuth),
@@ -1844,6 +2043,13 @@ const SandboxesClientGroup = HttpApiGroup.make("sandboxesClient")
       // A conflict is a sandbox that has ended here, which the provisioner should take down.
       error: [CabriCodeAuthError, CabriCodeValidationError, CabriCodeConflictError],
     }),
+    // No middleware: the token is the credential. Linking then goes on as for a host request.
+    HttpApiEndpoint.post("enroll", "/v1/sandboxes/:instanceId/enroll", {
+      params: { instanceId: TrimmedNonEmptyString },
+      payload: CabriCodeSandboxEnrollInput,
+      success: RelayHostRequestHostView,
+      error: [CabriCodeAuthError, CabriCodeRateLimitError],
+    }),
   );
 
 export const CabriCodeCloudApi = HttpApi.make("CabriCodeCloudApi")
@@ -1856,6 +2062,7 @@ export const CabriCodeCloudApi = HttpApi.make("CabriCodeCloudApi")
     IssueScopesGroup,
     IssuesGroup,
     EnvironmentPostureGroup,
+    IssueAutomationGroup,
     IssueDispatchClientGroup,
     UsageReportsGroup,
     BudgetsClientGroup,

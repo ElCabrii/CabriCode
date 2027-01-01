@@ -10,7 +10,10 @@ import {
   RelayHostRequestInvalidReason,
   RelayHostRequestStatus,
 } from "@t3tools/contracts/relay";
-import type { CabriCodeSignInFacts } from "@t3tools/contracts/cabricodeCloud";
+import {
+  CabriCodeSandboxRepoProblem,
+  type CabriCodeSignInFacts,
+} from "@t3tools/contracts/cabricodeCloud";
 import { hostKeyThumbprint, hostRequestAddressDigest } from "@t3tools/shared/hostRequest";
 import {
   decodeRelayJwt,
@@ -25,6 +28,7 @@ import {
   eq,
   gt,
   inArray,
+  isNull,
   lt,
   lte,
   notInArray,
@@ -51,8 +55,10 @@ import * as RelayTokens from "../auth/RelayTokens.ts";
 import { clientNetwork } from "../clientNetwork.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
-import { organization } from "../persistence/auth-schema.ts";
-import { hostRequests } from "../persistence/schema.ts";
+import { isActiveUser } from "../auth/organizations.ts";
+import { member, organization, user } from "../persistence/auth-schema.ts";
+import { hostRequests, sandboxInstances } from "../persistence/schema.ts";
+import { hashEnrollmentToken } from "../sandboxes/enrollment.ts";
 import { enforceRateLimit, networkSubject } from "../rateLimits.ts";
 import * as EnvironmentLinker from "./EnvironmentLinker.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
@@ -62,6 +68,8 @@ const REQUEST_LIFETIME = { days: 7 } as const;
 const RETENTION_AFTER_EXPIRY = { days: 7 } as const;
 const MAX_PENDING_PER_ADDRESS = 10;
 const MAX_PER_NETWORK_DAY = 5;
+/** From the redeemed token until the sandbox's server has started and links. */
+const SANDBOX_REQUEST_LIFETIME = { minutes: 15 } as const;
 const PROOF_MAX_AGE_SECONDS = 5 * 60;
 /** `verifyRelayJwt` accepts proofs this long after they expire. */
 const PROOF_CLOCK_TOLERANCE_SECONDS = 60;
@@ -148,6 +156,19 @@ export class HostRequests extends Context.Service<
       Omit<RelayEnvironmentLinkResponse, "relayIssuer" | "cloudMintPublicKey" | "ok">,
       HostRequestError | EnvironmentLinker.EnvironmentLinkError
     >;
+    /**
+     * Trades a sandbox's token for the approved request of whoever launched it. The token works for
+     * that sandbox alone, only while it is live, and for the first machine that uses it, which gets
+     * the same request again until it has linked. Any other is not found.
+     */
+    readonly enrollSandbox: (input: {
+      readonly clientIp: string;
+      readonly instanceId: string;
+      readonly token: string;
+      readonly proof: string;
+      readonly repoProblem?: string | undefined;
+      readonly headers: AuditHeaders;
+    }) => Effect.Effect<RelayHostRequestHostView, HostRequestError>;
     readonly list: (
       userId: string,
     ) => Effect.Effect<ReadonlyArray<RelayHostRequest>, HostRequestError>;
@@ -209,6 +230,8 @@ const invalidProof = (cause?: unknown) =>
   new HostRequestInvalid({ reason: "invalid_proof", cause });
 const decodeCreatePayload = Schema.decodeUnknownEffect(RelayHostRequestCreateProofPayload);
 const decodeLinkPayload = Schema.decodeUnknownEffect(RelayEnvironmentLinkProofPayload);
+
+const isRepoProblem = Schema.is(CabriCodeSandboxRepoProblem);
 
 const t = hostRequests;
 
@@ -442,34 +465,46 @@ export const layer = Layer.effect(
       return row;
     });
 
+    /** What a machine that is not known yet says about itself, signed with its own key. */
+    const verifyNewHost = Effect.fn("HostRequests.verifyNewHost")(function* (input: {
+      readonly clientIp: string;
+      readonly proof: string;
+    }) {
+      // Before any proof is verified or stored.
+      yield* enforceRateLimit(
+        db,
+        {
+          bucket: "host-request",
+          subject: networkSubject(config, input.clientIp),
+          max: CREATE_LIMIT,
+          windowSeconds: 60,
+        },
+        "Too many host requests. Try again later.",
+      ).pipe(
+        Effect.catchTags({
+          CabriCodeRateLimitError: ({ retryAfterSeconds }) =>
+            Effect.fail(new HostRequestRateLimited({ retryAfterSeconds })),
+        }),
+      );
+      const unverified = yield* decodeRelayJwt(input.proof).pipe(
+        Effect.flatMap(decodeCreatePayload),
+        Effect.mapError(invalidProof),
+      );
+      return yield* verifyHostProof(
+        RelayHostRequestCreateProofPayload,
+        input.proof,
+        unverified.environmentPublicKey,
+        unverified.environmentId,
+      );
+    });
+    const newRequestId = random.randomBytes(16).pipe(
+      Effect.orDie,
+      Effect.map((bytes) => `hr_${Base64Url.encode(bytes)}`),
+    );
+
     return HostRequests.of({
       create: Effect.fn("HostRequests.create")(function* (input) {
-        // Before any proof is verified or stored.
-        yield* enforceRateLimit(
-          db,
-          {
-            bucket: "host-request",
-            subject: networkSubject(config, input.clientIp),
-            max: CREATE_LIMIT,
-            windowSeconds: 60,
-          },
-          "Too many host requests. Try again later.",
-        ).pipe(
-          Effect.catchTags({
-            CabriCodeRateLimitError: ({ retryAfterSeconds }) =>
-              Effect.fail(new HostRequestRateLimited({ retryAfterSeconds })),
-          }),
-        );
-        const unverified = yield* decodeRelayJwt(input.proof).pipe(
-          Effect.flatMap(decodeCreatePayload),
-          Effect.mapError(invalidProof),
-        );
-        const payload = yield* verifyHostProof(
-          RelayHostRequestCreateProofPayload,
-          input.proof,
-          unverified.environmentPublicKey,
-          unverified.environmentId,
-        );
+        const payload = yield* verifyNewHost(input);
         if (!ADDRESS_PATTERN.test(payload.address)) {
           return yield* new HostRequestInvalid({ reason: "invalid_address" });
         }
@@ -478,7 +513,7 @@ export const layer = Layer.effect(
         const addressDigest = hostRequestAddressDigest(payload.address);
         const encoder = new TextEncoder();
         const row: HostRequestRow = {
-          requestId: `hr_${Base64Url.encode(yield* random.randomBytes(16).pipe(Effect.orDie))}`,
+          requestId: yield* newRequestId,
           environmentId: payload.environmentId,
           environmentPublicKey: payload.environmentPublicKey,
           hostKeyThumbprint: payload.thumbprint,
@@ -499,6 +534,7 @@ export const layer = Layer.effect(
           approverUserId: null,
           approverSignedInAt: null,
           approverAuthMethod: null,
+          sandboxInstanceId: null,
           createdAt: now,
           lastSeenAt: now,
           expiresAt: DateTime.toDateUtc(DateTime.add(createdAt, REQUEST_LIFETIME)),
@@ -601,8 +637,115 @@ export const layer = Layer.effect(
           }),
           headers: input.headers,
           request: { proof: input.proof, ...challengeRequest(row) },
+          sandboxInstanceId: row.sandboxInstanceId,
         });
         return { cloudUserId: approverUserId, ...result };
+      }),
+
+      enrollSandbox: Effect.fn("HostRequests.enrollSandbox")(function* (input) {
+        const { instanceId } = input;
+        const payload = yield* verifyNewHost(input);
+        // Signed for this sandbox, so the proof of another is no use here.
+        if (payload.address !== instanceId) return yield* invalidProof();
+        const at = yield* DateTime.now;
+        const now = DateTime.toDateUtc(at);
+        const requestId = yield* newRequestId;
+        const row = yield* db.transaction("enroll-sandbox", async (tx) => {
+          const [sandbox] = await tx
+            .select({
+              orgId: sandboxInstances.orgId,
+              userId: sandboxInstances.requestedByUserId,
+              signedInAt: sandboxInstances.requesterSignedInAt,
+              authMethod: sandboxInstances.requesterAuthMethod,
+            })
+            .from(sandboxInstances)
+            .innerJoin(organization, eq(organization.id, sandboxInstances.orgId))
+            .innerJoin(user, eq(user.id, sandboxInstances.requestedByUserId))
+            .innerJoin(
+              member,
+              and(eq(member.organizationId, organization.id), eq(member.userId, user.id)),
+            )
+            .where(
+              and(
+                eq(sandboxInstances.id, instanceId),
+                eq(sandboxInstances.enrollmentTokenHash, hashEnrollmentToken(input.token)),
+                gt(sandboxInstances.enrollmentExpiresAt, now),
+                EnvironmentLinks.isLiveSandbox,
+                isNull(organization.suspendedAt),
+                isActiveUser,
+              ),
+            )
+            .for("update", { of: sandboxInstances });
+          if (!sandbox) return undefined;
+          const { environmentId, thumbprint } = payload;
+          const addressDigest = hostRequestAddressDigest(instanceId);
+          const [used] = await tx
+            .select()
+            .from(t)
+            .where(and(eq(t.addressDigest, addressDigest), eq(t.sandboxInstanceId, instanceId)));
+          if (used) {
+            // The same machine again, whose answer may have got lost.
+            return used.environmentId === environmentId &&
+              used.hostKeyThumbprint === thumbprint &&
+              effectiveStatus(used, now) === "approved"
+              ? used
+              : undefined;
+          }
+          if (isRepoProblem(input.repoProblem)) {
+            await tx
+              .update(sandboxInstances)
+              .set({ repoProblem: input.repoProblem, updatedAt: now })
+              .where(eq(sandboxInstances.id, instanceId));
+          }
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(2, hashtext(${`${environmentId}:${thumbprint}`}))`,
+          );
+          await tx
+            .update(t)
+            .set({ status: "cancelled", decidedAt: now })
+            .where(
+              and(
+                eq(t.environmentId, environmentId),
+                eq(t.hostKeyThumbprint, thumbprint),
+                inArray(t.status, [...ACTIVE]),
+              ),
+            );
+          const [created] = await tx
+            .insert(t)
+            .values({
+              requestId,
+              environmentId,
+              environmentPublicKey: payload.environmentPublicKey,
+              hostKeyThumbprint: thumbprint,
+              // Nobody's address, so nobody sees it among the requests to approve.
+              addressDigest,
+              networkDigest: "",
+              managedTunnelsEnabled: payload.managedTunnelsEnabled,
+              reported: sanitizeReported(payload.reported),
+              status: "approved",
+              approverUserId: sandbox.userId,
+              approverSignedInAt: sandbox.signedInAt,
+              approverAuthMethod: sandbox.authMethod,
+              sandboxInstanceId: instanceId,
+              createdAt: now,
+              lastSeenAt: now,
+              expiresAt: DateTime.toDateUtc(DateTime.add(at, SANDBOX_REQUEST_LIFETIME)),
+              decidedAt: now,
+            })
+            .returning();
+          await recordAudit(tx, {
+            action: "sandbox.enrolled",
+            orgId: sandbox.orgId,
+            // The sandbox did it, with what its launch gave it.
+            actorUserId: null,
+            targetType: "sandbox",
+            targetId: instanceId,
+            metadata: { environmentId, requestedByUserId: sandbox.userId },
+            headers: input.headers,
+          });
+          return created!;
+        });
+        return row ? hostView(row, now) : yield* new HostRequestNotFound({});
       }),
 
       list: Effect.fn("HostRequests.list")(function* (userId) {

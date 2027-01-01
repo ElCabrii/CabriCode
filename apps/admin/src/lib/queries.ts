@@ -252,6 +252,15 @@ export const sandboxTemplatesQuery = (orgId: CabriCodeOrgId) =>
     select: ({ templates }) => templates,
   });
 
+/** Their names and teams. No answer ever has a value. */
+export const orgSecretsQuery = (orgId: CabriCodeOrgId) =>
+  queryOptions({
+    queryKey: ["org-secrets", orgId],
+    queryFn: ({ signal }) =>
+      callAdmin((client) => client.sandboxesAdmin.listSecrets({ params: { orgId } }), signal),
+    select: ({ secrets }) => secrets,
+  });
+
 export const sandboxesQuery = (query: Pick<CabriCodeAdminSandboxQuery, "orgId" | "status">) =>
   infiniteQueryOptions({
     queryKey: ["sandboxes", query],

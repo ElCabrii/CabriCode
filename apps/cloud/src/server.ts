@@ -54,10 +54,13 @@ import * as HostRequests from "./environments/HostRequests.ts";
 import { isTunnelHost } from "./environments/TunnelAllocations.ts";
 import * as App from "./http/app.ts";
 import * as ChatOps from "./issues/ChatOps.ts";
-import { failAbandonedDispatches } from "./issues/dispatches.ts";
+import { failAbandonedDispatches } from "./issues/dispatchReports.ts";
 import * as IssueAccess from "./issues/IssueAccess.ts";
+import * as IssueAutomation from "./issues/IssueAutomation.ts";
 import * as IssueDispatchService from "./issues/IssueDispatchService.ts";
 import * as Issues from "./issues/Issues.ts";
+import { runScheduledRules } from "./issues/scheduledRules.ts";
+import { sendSlackReplies } from "./issues/slackReplies.ts";
 import * as IssueStream from "./issues/IssueStream.ts";
 import * as Handoffs from "./multiplayer/Handoffs.ts";
 import * as PresenceHub from "./multiplayer/PresenceHub.ts";
@@ -65,6 +68,7 @@ import * as Mailer from "./notifications/Mailer.ts";
 import * as Notifications from "./notifications/Notifications.ts";
 import * as PhonePush from "./notifications/PhonePush.ts";
 import { pruneRateLimits } from "./rateLimits.ts";
+import * as OrgSecrets from "./sandboxes/OrgSecrets.ts";
 import * as Sandboxes from "./sandboxes/Sandboxes.ts";
 import * as SandboxTemplates from "./sandboxes/SandboxTemplates.ts";
 import * as ScimService from "./scim/ScimService.ts";
@@ -86,6 +90,7 @@ export const layerServices = Layer.mergeAll(
   EnvironmentConnector.layer,
   HostRequests.layer,
   Issues.layer,
+  IssueAutomation.layer,
   IssueDispatchService.layer,
   ChatOps.layer,
   Bootstrap.layer,
@@ -117,6 +122,7 @@ export const layerServices = Layer.mergeAll(
   PresenceHub.layer,
   Sandboxes.layer,
   SandboxTemplates.layer,
+  OrgSecrets.layer,
   TunnelServer.layer,
   TunnelProxy.layer,
   Notifications.layer,
@@ -159,6 +165,7 @@ const prune = Effect.gen(function* () {
   const proofs = yield* DpopProofs.DpopProofs;
   const hostRequests = yield* HostRequests.HostRequests;
   const sharedThreads = yield* SharedThreads.SharedThreads;
+  const issues = yield* IssueStream.IssueStream;
   const jobs = [
     proofs.pruneExpired,
     hostRequests.pruneExpired,
@@ -174,7 +181,16 @@ const prune = Effect.gen(function* () {
     db.run("prune-saml-assertions", pruneSamlAssertions),
     db.run("prune-pending-revocations", EnvironmentSessions.pruneRevocations),
     db.run("prune-held-webhooks", HeldWebhooks.pruneHeldWebhooks),
-    db.run("fail-abandoned-dispatches", failAbandonedDispatches),
+    db.transaction("fail-abandoned-dispatches", failAbandonedDispatches).pipe(
+      Effect.flatMap(
+        Effect.forEach(
+          ({ orgId, ...issue }) => issues.publish(orgId, [{ type: "issue", ...issue }]),
+          {
+            discard: true,
+          },
+        ),
+      ),
+    ),
   ];
   yield* Effect.forEach(
     jobs,
@@ -213,6 +229,16 @@ const deliverHeldWebhooks = Effect.gen(function* () {
 const reapSandboxes = Sandboxes.reapExpiredSandboxes.pipe(
   Effect.catchCause((cause) => Effect.logWarning("Reaping expired sandboxes failed", cause)),
   Effect.repeat(Schedule.spaced("60 seconds")),
+);
+
+const runSchedules = runScheduledRules.pipe(
+  Effect.catchCause((cause) => Effect.logWarning("Running scheduled rules failed", cause)),
+  Effect.repeat(Schedule.spaced("20 seconds")),
+);
+
+const answerSlack = sendSlackReplies.pipe(
+  Effect.catchCause((cause) => Effect.logWarning("Answering Slack commands failed", cause)),
+  Effect.repeat(Schedule.spaced("5 seconds")),
 );
 
 /** Listens until the scope closes. Resolves to the port, which the system picks when it is 0. */
@@ -271,6 +297,8 @@ export const serve = Effect.gen(function* () {
   yield* Effect.forkScoped(deliverHeldWebhooks);
   yield* Effect.forkScoped(Notifications.deliverNotifications);
   yield* Effect.forkScoped(reapSandboxes);
+  yield* Effect.forkScoped(runSchedules);
+  yield* Effect.forkScoped(answerSlack);
   const address = server.address();
   return typeof address === "object" && address ? address.port : config.port;
 });

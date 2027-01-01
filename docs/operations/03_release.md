@@ -12,6 +12,8 @@ How CabriCode is released. `.github/workflows/release.yml` does the work on GitH
 
    For the first release the manifests already say `1.0.0`. In [CHANGELOG.md](../../CHANGELOG.md), put the version and the date in place of **Unreleased**.
 
+   In `deploy/homelab/sandbox-provisioner/sandbox/Dockerfile`, raise the versions of the agents to the latest ones that are at least a week old.
+
 2. **Tag the merged commit.** The tag must equal that version, and the commit must be on `main`. Otherwise the run stops before it builds anything.
 
    ```sh
@@ -20,8 +22,8 @@ How CabriCode is released. `.github/workflows/release.yml` does the work on GitH
    git push origin v1.0.1
    ```
 
-3. **Watch the Release run** in Actions. If a job fails for a passing reason, choose **Re-run failed jobs**. Nothing is public until every file is uploaded.
-4. **After the first release only**, make the three images public, or nobody else can pull them. On GitHub, open your profile, then **Packages**, and for `cabricode-cloud`, `cabricode-web`, and `cabricode-admin` choose **Package settings → Change visibility → Public**.
+3. **Watch the Release run** in Actions. If a job fails for a passing reason, choose **Re-run failed jobs**. Nothing is public until every file is uploaded. Only the sandbox image does not hold up a release: if its job failed, the run still succeeds, so look at it, and rerun it to push the image afterwards.
+4. **After the first release only**, make the four images public, or nobody else can pull them. On GitHub, open your profile, then **Packages**, and for `cabricode-cloud`, `cabricode-web`, `cabricode-admin`, and `cabricode-sandbox` choose **Package settings → Change visibility → Public**.
 5. **Try it:** install the app on a system you have, run `scripts/install.sh` and `cabricode --version`, and run `docker compose pull` in `deploy/`.
 6. **Freeze the policy settings of the release**, in the next pull request. Older machines must keep reading them, so never edit a frozen file.
 

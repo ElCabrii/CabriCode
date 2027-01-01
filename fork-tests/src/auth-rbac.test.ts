@@ -571,13 +571,15 @@ describe("an open instance", () => {
       });
       // These two answer everyone signed in, with what is theirs.
       const listings = ["GET /v1/orgs", "GET /v1/issue-scopes"];
-      // No org role counts for these: fleet-ownership.test.ts, issue-dispatch.test.ts and
+      // No org role counts for these: fleet-ownership.test.ts, dispatch-loop.test.ts and
       // usage-analytics.test.ts have their callers.
       const reports = [
         "POST /v1/environments/:environmentId/posture",
         "GET /v1/environments/:environmentId/dispatches",
         "POST /v1/environments/:environmentId/dispatches/:dispatchId/claim",
         "POST /v1/environments/:environmentId/dispatches/:dispatchId/complete",
+        "POST /v1/environments/:environmentId/dispatches/:dispatchId/report",
+        "GET /v1/environments/:environmentId/active-dispatches",
         "POST /v1/usage/report",
       ];
       expect(guarded.toSorted()).toEqual(

@@ -2,13 +2,19 @@
  * Sandboxes from a template to their end, against a provisioner on this machine: who may do what,
  * what the provisioner is told and may say, and what stops without anyone asking.
  */
-import { type CloudUser, epochSeconds } from "@cabricode/cloud/testkit/cloudServer";
+import {
+  type CloudUser,
+  epochSeconds,
+  isoTime,
+  makeMachine,
+} from "@cabricode/cloud/testkit/cloudServer";
 import {
   isSignedWith,
   type Received,
   startWebhookReceiver,
   type WebhookReceiver,
 } from "@cabricode/cloud/testkit/webhookReceiver";
+import { RELAY_HOST_REQUEST_TYP } from "@t3tools/shared/relayJwt";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { signWebhook } from "../../apps/cloud/src/admin/webhookRequest.ts";
@@ -323,6 +329,11 @@ describe("a sandbox", () => {
         maxLifetimeMinutes: 480,
       },
       callbackUrl: `${ORIGIN}/v1/sandboxes/${sandbox.id}/callback`,
+      enrollment: {
+        token: expect.stringMatching(/^sbxenr_[\w-]{43}$/),
+        cloudUrl: ORIGIN,
+        expiresAt: expect.any(String),
+      },
     });
 
     await change(sandbox.id, "idle_expires_at = now() + interval '1 minute'");
@@ -615,6 +626,400 @@ describe("a provisioner's callback", () => {
   });
 });
 
+/** What a machine inside a sandbox does with the token of its launch. */
+const machineOf = (cloud: Instance["cloud"] = instance.cloud) => {
+  const machine = makeMachine(undefined, ORIGIN);
+  const prove = (claims: object) =>
+    machine.sign(RELAY_HOST_REQUEST_TYP, { environmentPublicKey: machine.publicKeyPem, ...claims });
+  const enroll = (
+    id: string,
+    token: string,
+    { address = id, ...more }: { address?: string; repoProblem?: string } = {},
+  ) =>
+    cloud.client()("POST", `/v1/sandboxes/${id}/enroll`, {
+      ...more,
+      token,
+      proof: prove({
+        action: "create",
+        address,
+        managedTunnelsEnabled: true,
+        reported: { hostName: "box", platform: "linux", arch: "x64", version: "1.0.0" },
+      }),
+    });
+  const link = async (requestId: string) => {
+    const at = `/v1/host-requests/${requestId}`;
+    const proof = prove({ action: "poll", requestId });
+    const { challenge } = (await cloud.client()("POST", `${at}/poll`, { proof })).json;
+    return cloud.client()("POST", `${at}/link`, {
+      proof: machine.linkProof(challenge ?? "none"),
+    });
+  };
+  return { environmentId: machine.environmentId as string, enroll, link };
+};
+const tokenOf = (id: string): string =>
+  provisioner.received.find(({ json }) => json.action === "create" && json.instanceId === id)!.json
+    .enrollment.token;
+const linksOf = (environmentId: string) =>
+  instance.rows(
+    `select owner_user_id as user_id, org_id, sandbox_instance_id, revoked_at is null as live from cabricode_environment_links where environment_id = '${environmentId}'`,
+  );
+
+describe("a sandbox that links itself", () => {
+  const start = async (by: CloudUser = member) => {
+    const { id } = await launched(by);
+    return { id: id as string, token: tokenOf(id) };
+  };
+  const linkedSandbox = async (by: CloudUser = member) => {
+    const { id, token } = await start(by);
+    const machine = machineOf();
+    const { requestId } = (await done(machine.enroll(id, token))).json;
+    const reply = await done(machine.link(requestId));
+    return { id, token, machine, requestId: requestId as string, reply };
+  };
+
+  it("becomes a machine of whoever launched it, in its org, until it ends", async () => {
+    const { id, token, machine, requestId, reply } = await linkedSandbox();
+    expect(reply.json).toMatchObject({ ok: true, cloudUserId: member.id });
+    expect(await linksOf(machine.environmentId)).toEqual([
+      { user_id: member.id, org_id: owner.orgId, sandbox_instance_id: id, live: true },
+    ]);
+    expect((await listed(member)).find((each) => each.id === id)).toMatchObject({
+      linked: true,
+      environmentId: machine.environmentId,
+    });
+    const environments = async (who: CloudUser) =>
+      (await done(who.api("GET", "/v1/environments"))).text;
+    expect(await environments(member)).toContain(machine.environmentId);
+    expect(await environments(outsider)).not.toContain(machine.environmentId);
+    // Neither its token nor its approval links anything again.
+    expect((await machine.enroll(id, token)).status).toBe(401);
+    expect((await machineOf().enroll(id, token)).status).toBe(401);
+    expect((await machine.link(requestId)).status).toBeGreaterThanOrEqual(400);
+
+    const kept = JSON.stringify([
+      await instance.rows("select * from cabricode_sandbox_instances"),
+      await instance.rows("select * from cabricode_host_requests"),
+      await instance.rows("select * from cabricode_audit_logs"),
+    ]);
+    expect(kept).not.toContain(token);
+    expect(await actionsAbout(id)).toEqual([
+      ["sandbox.launched", member.id, null],
+      ["sandbox.enrolled", null, null],
+    ]);
+
+    await done(act(member, id, "stop"));
+    expect(await linksOf(machine.environmentId)).toMatchObject([{ live: false }]);
+    expect(await environments(member)).not.toContain(machine.environmentId);
+    expect(await find(id)).toMatchObject({ status: "stopped", linked: false });
+  });
+
+  it("gets the same answer again when it was lost, and no other machine does", async () => {
+    const { id, token } = await start();
+    const machine = machineOf();
+    const first = (await done(machine.enroll(id, token))).json;
+    expect(first.status).toBe("approved");
+    expect((await machineOf().enroll(id, token)).status).toBe(401);
+    expect((await done(machine.enroll(id, token))).json).toEqual(first);
+    await done(machine.link(first.requestId));
+    expect((await machine.enroll(id, token)).status).toBe(401);
+    expect(await actionsAbout(id)).toEqual([
+      ["sandbox.launched", member.id, null],
+      ["sandbox.enrolled", null, null],
+    ]);
+
+    const late = await start();
+    await done(machine.enroll(late.id, late.token));
+    await change(late.id, "enrollment_expires_at = now()");
+    expect((await machine.enroll(late.id, late.token)).status).toBe(401);
+  });
+
+  it("takes no machine that somebody else has linked", async () => {
+    const theirs = await linkedSandbox(colleague);
+    const mine = await start();
+    const { requestId } = (await done(theirs.machine.enroll(mine.id, mine.token))).json;
+    expect((await theirs.machine.link(requestId)).status).toBeGreaterThanOrEqual(400);
+    expect(await linksOf(theirs.machine.environmentId)).toMatchObject([
+      { user_id: colleague.id, live: true },
+    ]);
+    expect((await find(mine.id)).linked).toBe(false);
+  });
+
+  it("says what became of the repository it was launched with", async () => {
+    const [failed, newer] = [await start(), await start()];
+    expect((await find(failed.id)).repoProblem).toBeNull();
+    await done(machineOf().enroll(failed.id, failed.token, { repoProblem: "not_cloned" }));
+    expect((await find(failed.id)).repoProblem).toBe("not_cloned");
+    await done(machineOf().enroll(newer.id, newer.token, { repoProblem: "sunk" }));
+    expect((await find(newer.id)).repoProblem).toBeNull();
+  });
+
+  it("is refused alike whatever is wrong with its token", async () => {
+    const mine = await start();
+    const other = await start(colleague);
+    const late = await start();
+    await change(late.id, "enrollment_expires_at = now()");
+    const stopped = await start();
+    await done(act(member, stopped.id, "stop"));
+    const failed = await start();
+    expect((await callback(failed.id, { status: "failed" })).status).toBe(204);
+    const machine = machineOf();
+    const answers = await Promise.all([
+      machine.enroll(mine.id, "sbxenr_guess"),
+      machine.enroll(mine.id, other.token),
+      machine.enroll(other.id, mine.token),
+      machine.enroll(mine.id, mine.token, { address: other.id }),
+      machine.enroll(late.id, late.token),
+      machine.enroll(stopped.id, stopped.token),
+      machine.enroll(failed.id, failed.token),
+      machine.enroll("nothing", mine.token),
+    ]);
+    for (const { status, text } of answers) expect([status, text]).toEqual([401, answers[0]!.text]);
+    // None of that used up the token that is good.
+    await done(machine.enroll(mine.id, mine.token));
+    expect(await linksOf(machine.environmentId)).toEqual([]);
+  });
+
+  it("does not link for someone who left, or in an org that is suspended", async () => {
+    const guest = await instance.cloud.signUp("Greta");
+    await instance.cloud.join(owner, guest, "member");
+    const [before, between] = [await start(guest), await start(guest)];
+    const machine = machineOf();
+    const { requestId } = (await done(machine.enroll(between.id, between.token))).json;
+    const { members } = (await done(owner.api("GET", `/v1/admin/orgs/${owner.orgId}/members`)))
+      .json;
+    const row = members.find(({ userId }: { userId: string }) => userId === guest.id);
+    await done(owner.api("DELETE", `/v1/admin/orgs/${owner.orgId}/members/${row.id}`));
+    expect((await machineOf().enroll(before.id, before.token)).status).toBe(401);
+    // It had its approval already, and does not fall back to the guest's own org.
+    expect((await machine.link(requestId)).status).toBeGreaterThanOrEqual(400);
+    expect(await linksOf(machine.environmentId)).toEqual([]);
+
+    const boss = await instance.cloud.signUp("Berta");
+    const { id: templateId } = await addTemplate(boss, boss.orgId, provisioner.url);
+    const input = { templateId, label: "Mine" };
+    const { id } = (await done(boss.api("POST", sandboxesOf(boss.orgId), input))).json;
+    await done(instance.root.api("POST", `/v1/admin/orgs/${boss.orgId}/suspend`, {}));
+    expect((await machineOf().enroll(id, tokenOf(id))).status).toBe(401);
+    await reap();
+  });
+
+  it("does not link once it was stopped, though it had redeemed its token", async () => {
+    const { id, token } = await start();
+    const machine = machineOf();
+    const { requestId } = (await done(machine.enroll(id, token))).json;
+    await done(act(member, id, "stop"));
+    expect((await machine.link(requestId)).status).toBeGreaterThanOrEqual(400);
+    expect(await linksOf(machine.environmentId)).toEqual([]);
+  });
+
+  it("is unlinked however it ends, and leaves other machines alone", async () => {
+    const [kept, byCallback, byReaper, byAdmin, missed] = [
+      await linkedSandbox(),
+      await linkedSandbox(),
+      await linkedSandbox(),
+      await linkedSandbox(),
+      await linkedSandbox(),
+    ];
+    expect((await callback(byCallback.id, { status: "stopped" })).status).toBe(204);
+    await change(byReaper.id, "idle_expires_at = now()");
+    await done(owner.api("POST", `/v1/admin/sandboxes/${byAdmin.id}/stop`));
+    // As when the server went away between the end and the unlinking.
+    await change(missed.id, "status = 'stopped'");
+    await reap();
+    for (const { machine } of [byCallback, byReaper, byAdmin, missed]) {
+      expect(await linksOf(machine.environmentId)).toMatchObject([{ live: false }]);
+    }
+    expect(await linksOf(kept.machine.environmentId)).toMatchObject([{ live: true }]);
+    await done(act(member, kept.id, "stop"));
+  });
+});
+
+describe("what a sandbox is given", () => {
+  const secretsOf = (orgId: string) => `/v1/admin/orgs/${orgId}/secrets`;
+  const saveSecret = (by: CloudUser, envVarName: string, secret: string, more: object = {}) =>
+    by.api("PUT", secretsOf(owner.orgId), { envVarName, secret, ...more });
+  const ownKey = async (by: CloudUser, envVarName: string, secret: string) => {
+    const at = "/v1/account/provider-credentials";
+    const input = { provider: "custom", label: envVarName, envVarName, secret };
+    const { id } = (await done(by.api("PUT", at, input))).json;
+    return () => done(by.api("DELETE", `${at}/${id}`));
+  };
+  const launchedAudit = async (id: string) =>
+    (
+      await instance.rows(
+        `select metadata_json from cabricode_audit_logs where target_id = '${id}' and action = 'sandbox.launched'`,
+      )
+    )[0]!.metadata_json;
+  const asked = () => provisioner.received.at(-1)!.json;
+
+  it("is the org's secrets and the team's, for templates that allow them", async () => {
+    const team = async (name: string, who: CloudUser) => {
+      const path = `/v1/admin/orgs/${owner.orgId}/teams`;
+      const { id } = (await done(owner.api("POST", path, { name }))).json;
+      await done(owner.api("POST", `${path}/${id}/members`, { userId: who.id }));
+      return id as string;
+    };
+    const [platform, design] = [await team("Platform", member), await team("Design", colleague)];
+    await done(saveSecret(owner, "NPM_TOKEN", "org-npm-token"));
+    await done(saveSecret(admin, "REGION_KEY", "org-region-key"));
+    await done(saveSecret(owner, "NPM_TOKEN", "platform-npm-token", { teamId: platform }));
+    await done(saveSecret(owner, "FIGMA_TOKEN", "design-figma-token", { teamId: design }));
+    await done(saveSecret(owner, "SHARED_KEY", "org-shared-key"));
+    const forgetKey = await ownKey(member, "SHARED_KEY", "mias-own-key");
+
+    const { id: templateId } = await addTemplate(owner, owner.orgId, provisioner.url, {
+      config: { injectOrganizationSecrets: true },
+      maxConcurrentPerUser: 20,
+      maxConcurrentPerOrg: 500,
+    });
+    const mine = await launched(member, { templateId });
+    expect(asked().organizationEnv).toEqual({
+      NPM_TOKEN: "platform-npm-token",
+      REGION_KEY: "org-region-key",
+    });
+    expect(asked().providerEnv).toEqual({ SHARED_KEY: "mias-own-key" });
+    expect(await launchedAudit(mine.id)).toMatchObject({
+      providerKeys: ["SHARED_KEY"],
+      organizationSecrets: expect.arrayContaining(["NPM_TOKEN", "REGION_KEY"]),
+    });
+    await launched(colleague, { templateId });
+    expect(asked().organizationEnv).toEqual({
+      NPM_TOKEN: "org-npm-token",
+      REGION_KEY: "org-region-key",
+      FIGMA_TOKEN: "design-figma-token",
+      SHARED_KEY: "org-shared-key",
+    });
+    // Without its keys, the org's secret of the same name is what there is.
+    const without = await launched(member, { templateId, withoutProviderKeys: true });
+    expect(asked()).not.toHaveProperty("providerEnv");
+    expect(asked().organizationEnv.SHARED_KEY).toBe("org-shared-key");
+    expect(await launchedAudit(without.id)).toMatchObject({ providerKeys: [] });
+    await forgetKey();
+    // A template that says nothing about them gets none.
+    await launched(member);
+    expect(asked()).not.toHaveProperty("organizationEnv");
+
+    const list = await done(owner.api("GET", secretsOf(owner.orgId)));
+    expect(list.json.secrets).toHaveLength(5);
+    expect(list.json.secrets).toContainEqual(
+      expect.objectContaining({ envVarName: "NPM_TOKEN", teamId: platform, teamName: "Platform" }),
+    );
+    const seen = JSON.stringify([
+      list.json,
+      await instance.rows("select * from cabricode_org_secrets"),
+      await instance.rows("select * from cabricode_audit_logs"),
+      await instance.rows("select * from cabricode_sandbox_instances"),
+    ]);
+    for (const secret of ["org-npm-token", "platform-npm-token", "org-shared-key"]) {
+      expect(seen).not.toContain(secret);
+    }
+  });
+
+  it("is changed by the org's administrators alone, one secret to a name", async () => {
+    const { id } = (await done(saveSecret(owner, "ROTATED", "first-value"))).json;
+    expect((await done(saveSecret(admin, "ROTATED", "second-value"))).json.id).toBe(id);
+    for (const [who, status] of [
+      [member, 404],
+      [viewer, 404],
+      [outsider, 404],
+    ] as const) {
+      expect((await who.api("GET", secretsOf(owner.orgId))).status).toBe(status);
+      expect((await saveSecret(who, "ROTATED", "theirs")).status).toBe(status);
+      expect((await who.api("DELETE", `${secretsOf(owner.orgId)}/${id}`)).status).toBe(status);
+    }
+    // Of another org, by way of the caller's own.
+    expect((await outsider.api("DELETE", `${secretsOf(outsider.orgId)}/${id}`)).status).toBe(404);
+    const theirTeam = (
+      await done(
+        outsider.api("POST", `/v1/admin/orgs/${outsider.orgId}/teams`, { name: "Strangers" }),
+      )
+    ).json.id;
+    expect((await saveSecret(owner, "THEIRS", "value", { teamId: theirTeam })).status).toBe(404);
+    for (const name of ["PATH", "CABRICODE_SANDBOX_X", "NODE_OPTIONS", "no-dash", ""]) {
+      expect((await saveSecret(owner, name, "value")).status, name).toBe(400);
+    }
+    await done(owner.api("DELETE", `${secretsOf(owner.orgId)}/${id}`));
+    expect((await owner.api("DELETE", `${secretsOf(owner.orgId)}/${id}`)).status).toBe(404);
+    const logged = await instance.rows(
+      `select action from cabricode_audit_logs where target_id = '${id}' order by created_at, id`,
+    );
+    expect(logged.map(({ action }) => action)).toEqual([
+      "org_secret.saved",
+      "org_secret.saved",
+      "org_secret.deleted",
+    ]);
+  });
+
+  it("is what its template lets it reach, with the word of its provisioner for it", async () => {
+    const allowedDomains = ["github.com", "*.npmjs.org"];
+    const { id: templateId, secret } = await addTemplate(owner, owner.orgId, provisioner.url, {
+      config: { allowedDomains },
+      maxConcurrentPerUser: 20,
+      maxConcurrentPerOrg: 500,
+    });
+    const silent = await launched(member, { templateId });
+    // The cloud is always among them, or the sandbox could not link itself.
+    expect(asked().config.allowedDomains).toEqual([...allowedDomains, "127.0.0.1"]);
+    expect(silent.networkLimits).toBe("requested");
+    const report = { status: "running", networkEnforced: true };
+    expect((await callback(silent.id, report, { secret })).status).toBe(204);
+    expect((await find(silent.id)).networkLimits).toBe("enforced");
+
+    provisioner.state.answer = accept({
+      externalId: "box",
+      status: "running",
+      networkEnforced: true,
+    });
+    expect((await launched(member, { templateId })).networkLimits).toBe("enforced");
+    // No limits were asked for, so there are none to enforce.
+    expect((await launched(member)).networkLimits).toBeNull();
+    for (const domain of ["https://github.com", "GitHub.com", "*", "*.", "a b", "github.com:443"]) {
+      const at = `${templatesOf(owner.orgId)}/${templateId}`;
+      const bad = { config: { allowedDomains: [domain] } };
+      expect((await owner.api("PATCH", at, bad)).status, domain).toBe(400);
+    }
+  });
+
+  it("is nothing while a budget pauses new work", async () => {
+    const boss = await instance.cloud.signUp("Bruno");
+    const { id: templateId } = await addTemplate(boss, boss.orgId, provisioner.url);
+    const start = () => boss.api("POST", sandboxesOf(boss.orgId), { templateId, label: "Costly" });
+    await done(
+      boss.api("PATCH", `/v1/admin/orgs/${boss.orgId}/settings`, { usageReportingEnabled: true }),
+    );
+    const budgets = `/v1/admin/orgs/${boss.orgId}/budgets`;
+    const limit = { name: "All", scopeType: "org", monthlyTokenLimit: 10 };
+    const { id } = (await done(boss.api("POST", budgets, limit))).json;
+    const bucket = {
+      bucketDate: isoTime(epochSeconds()).slice(0, 10),
+      provider: "claude",
+      model: "claude-opus-5-6",
+      turnCount: 1,
+      inputTokens: 20,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      estimatedCostUsdMicros: 0,
+    };
+    await done(
+      boss.api("POST", "/v1/usage/report", {
+        orgId: boss.orgId,
+        environmentId: "laptop",
+        buckets: [bucket],
+      }),
+    );
+    // Used up, and it only warns.
+    await done(start());
+    await done(boss.api("PATCH", `${budgets}/${id}`, { pauseAutomation: true }));
+    provisioner.received.length = 0;
+    expect(await start()).toMatchObject({
+      status: 409,
+      json: { detail: expect.stringContaining("budget") },
+    });
+    expect(provisioner.received).toHaveLength(0);
+  });
+});
+
 describe("the limits", () => {
   it("count what is active, for one person and for the org", async () => {
     await instance.rows(
@@ -844,6 +1249,7 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
         "update cabricode_sandbox_templates set default_grant_access_level = 'root'",
         "update cabricode_sandbox_instances set status = 'lost'",
         "update cabricode_sandbox_instances set label = ''",
+        "update cabricode_sandbox_instances set repo_problem = 'sunk'",
         "update cabricode_sandbox_instances set error_message = repeat('x', 501)",
       ]) {
         await expect(db.execute(bad), bad).rejects.toThrow();

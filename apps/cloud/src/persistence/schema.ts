@@ -1,4 +1,9 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CABRICODE_MACHINE_MAX_CONCURRENT,
+  CABRICODE_RULE_MAX_CONCURRENT,
+  type CabriCodeDispatchSchedule,
+} from "@t3tools/contracts/cabricodeAdmin";
 import type {
   CabriCodeAdminTokenScope,
   CabriCodeDispatchTriggerType,
@@ -28,6 +33,8 @@ import type {
   CabriCodeIssueScopeKey,
   CabriCodeOrgSkillKind,
   CabriCodeSandboxDriver,
+  CabriCodeSandboxNetworkLimits,
+  CabriCodeSandboxRepoProblem,
   CabriCodeSandboxStatus,
   CabriCodeSharedThreadContent,
   CabriCodeSharedThreadVisibility,
@@ -114,6 +121,11 @@ export const environmentLinks = pgTable(
      * machine keeps that id after the account is gone.
      */
     hostSubjectUserId: text("host_subject_user_id"),
+    /**
+     * The sandbox that linked itself so, whose end unlinks it. Not a foreign key: deleting a
+     * sandbox would lock links after everything that comes later in the lock order.
+     */
+    sandboxInstanceId: text("sandbox_instance_id"),
     // What the machine last said about itself. All null until it has.
     serverVersion: text("server_version"),
     osPlatform: text("os_platform"),
@@ -122,6 +134,11 @@ export const environmentLinks = pgTable(
     policyOrganization: text("policy_organization"),
     activeProviders: jsonb("active_providers_json").$type<ReadonlyArray<string>>(),
     lastHeartbeatAt: instant("last_heartbeat_at"),
+    /** Whether its operator lets it take up issues. Older machines only show that they do. */
+    acceptsDispatches: boolean("accepts_dispatches"),
+    maxConcurrentDispatches: integer("max_concurrent_dispatches")
+      .notNull()
+      .default(CABRICODE_MACHINE_MAX_CONCURRENT),
     revokedAt: instant("revoked_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -133,9 +150,16 @@ export const environmentLinks = pgTable(
     index("cabricode_environment_links_endpoint").on(table.endpointKey),
     index("cabricode_environment_links_environment").on(table.environmentId),
     index("cabricode_environment_links_org").on(table.orgId),
+    index("cabricode_environment_links_sandbox")
+      .on(table.sandboxInstanceId)
+      .where(sql`${table.sandboxInstanceId} is not null and ${table.revokedAt} is null`),
     check(
       "cabricode_environment_links_ownership_mode",
       sql`${table.ownershipMode} in ('personal', 'org')`,
+    ),
+    check(
+      "cabricode_environment_links_concurrent",
+      sql`${table.maxConcurrentDispatches} between 1 and 50`,
     ),
   ],
 );
@@ -220,6 +244,8 @@ export const hostRequests = pgTable(
     /** How the approver had signed in, for the policy of the org that the machine joins later. */
     approverSignedInAt: instant("approver_signed_in_at"),
     approverAuthMethod: text("approver_auth_method"),
+    /** Set for the request of a sandbox, which its launch approved and which links nothing else. */
+    sandboxInstanceId: text("sandbox_instance_id"),
     createdAt: createdAt(),
     lastSeenAt: instant("last_seen_at").notNull(),
     expiresAt: instant("expires_at").notNull(),
@@ -565,8 +591,10 @@ export const orgBudgets = pgTable(
     monthlyUsdLimitMicros: bigint("monthly_usd_limit_micros", { mode: "number" }),
     monthlyTokenLimit: bigint("monthly_token_limit", { mode: "number" }),
     warnAtPercent: integer("warn_at_percent").notNull().default(80),
-    /** Shows a banner in the apps. Nothing is ever refused. */
+    /** Shows a banner in the apps. Nothing that a person does is ever refused. */
     softWallEnabled: boolean("soft_wall_enabled").notNull().default(true),
+    /** Once it is used up, no agent starts by itself for whom it covers. */
+    pauseAutomation: boolean("pause_automation").notNull().default(false),
     /** `YYYY-MM` of the last alert of each kind, which goes out once a month. */
     lastWarnMonth: text("last_warn_month"),
     lastExceededMonth: text("last_exceeded_month"),
@@ -1520,6 +1548,33 @@ export const sandboxTemplates = pgTable(
   ],
 );
 
+/** For the sandboxes of templates that ask for them. Without a team, for everyone in the org. */
+export const orgSecrets = pgTable(
+  "cabricode_org_secrets",
+  {
+    /** Made before the row, because the secret is encrypted for it. */
+    id: text("id").primaryKey(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "cascade" }),
+    envVarName: text("env_var_name").notNull(),
+    /** Encrypted with `BETTER_AUTH_SECRET`. */
+    secretEncrypted: text("secret_encrypted").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("cabricode_org_secrets_name").on(
+      table.orgId,
+      sql`coalesce(${table.teamId}::text, '')`,
+      table.envVarName,
+    ),
+    index("cabricode_org_secrets_team").on(table.teamId),
+    check("cabricode_org_secrets_name_form", sql`${table.envVarName} ~ '^[A-Z][A-Z0-9_]{1,63}$'`),
+  ],
+);
+
 /** Rows stay once their sandbox has ended, to say who ran what. */
 export const sandboxInstances = pgTable(
   "cabricode_sandbox_instances",
@@ -1547,6 +1602,16 @@ export const sandboxInstances = pgTable(
     errorMessage: text("error_message"),
     /** Whether the provisioner got keys of whoever launched it, which its errors may quote. */
     credentialsInjected: boolean("credentials_injected").notNull().default(false),
+    /** Null for a sandbox that has ended. Its host request says which machine used the token. */
+    enrollmentTokenHash: text("enrollment_token_hash"),
+    enrollmentExpiresAt: instant("enrollment_expires_at"),
+    /** How whoever launched it had signed in, for the org's policy when the sandbox links itself. */
+    requesterSignedInAt: instant("requester_signed_in_at"),
+    requesterAuthMethod: text("requester_auth_method"),
+    /** What the sandbox said about its repository when it used the token. */
+    repoProblem: text("repo_problem").$type<CabriCodeSandboxRepoProblem>(),
+    /** Null when the template had no list of allowed domains. */
+    networkLimits: text("network_limits").$type<CabriCodeSandboxNetworkLimits>(),
     stoppedAt: instant("stopped_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1566,6 +1631,14 @@ export const sandboxInstances = pgTable(
     check(
       "cabricode_sandbox_instances_status",
       sql`${table.status} in ('provisioning', 'running', 'stopping', 'stopped', 'failed')`,
+    ),
+    check(
+      "cabricode_sandbox_instances_network",
+      sql`${table.networkLimits} in ('requested', 'enforced')`,
+    ),
+    check(
+      "cabricode_sandbox_instances_repo_problem",
+      sql`${table.repoProblem} in ('not_cloned', 'branch_missing', 'kept')`,
     ),
     check("cabricode_sandbox_instances_label", sql`char_length(${table.label}) between 1 and 120`),
     check("cabricode_sandbox_instances_branch", sql`char_length(${table.branch}) <= 120`),
@@ -1598,6 +1671,14 @@ export const issueDispatchRules = pgTable(
     promptTemplate: text("prompt_template").notNull(),
     defaultProvider: text("default_provider"),
     defaultModel: text("default_model"),
+    maxConcurrent: integer("max_concurrent").notNull().default(CABRICODE_RULE_MAX_CONCURRENT),
+    schedule: jsonb("schedule_json").$type<CabriCodeDispatchSchedule>(),
+    /** Whoever runs the rule moves it on in the same transaction, so no time fires twice. */
+    nextRunAt: instant("next_run_at"),
+    /** What the schedule's runs are about, as long as it stays open. */
+    scheduleIssueId: uuid("schedule_issue_id").references(() => issues.id, {
+      onDelete: "set null",
+    }),
     enabled: boolean("enabled").notNull().default(true),
     /** Whoever last wrote it: a rule reaches a personal machine only while they may use it. */
     createdByUserId: createdByUserId(),
@@ -1608,10 +1689,22 @@ export const issueDispatchRules = pgTable(
     index("cabricode_issue_dispatch_rules_org").on(table.orgId, table.createdAt),
     index("cabricode_issue_dispatch_rules_scope").on(table.scopeId, table.triggerType),
     index("cabricode_issue_dispatch_rules_creator").on(table.createdByUserId),
+    index("cabricode_issue_dispatch_rules_due")
+      .on(table.nextRunAt)
+      .where(sql`${table.nextRunAt} is not null`),
+    index("cabricode_issue_dispatch_rules_issue").on(table.scheduleIssueId),
     check("cabricode_issue_dispatch_rules_name", sql`length(${table.name}) between 1 and 120`),
     check(
       "cabricode_issue_dispatch_rules_trigger",
-      sql`${table.triggerType} in ('manual', 'issue_created', 'label_added')`,
+      sql`${table.triggerType} in ('manual', 'issue_created', 'label_added', 'schedule')`,
+    ),
+    check(
+      "cabricode_issue_dispatch_rules_schedule",
+      sql`(${table.triggerType} = 'schedule') = (${table.schedule} is not null)`,
+    ),
+    check(
+      "cabricode_issue_dispatch_rules_concurrent",
+      sql`${table.maxConcurrent} between 1 and 50`,
     ),
     check(
       "cabricode_issue_dispatch_rules_label",
@@ -1645,7 +1738,22 @@ export const issueDispatches = pgTable(
     requestedByUserId: text("requested_by_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
+    /** Why it failed, was cancelled or was skipped. */
     errorMessage: text("error_message"),
+    /** What the agent said last. Goes when the comment that says it is deleted. */
+    resultText: text("result_text"),
+    pullRequestUrls: jsonb("pull_request_urls_json")
+      .notNull()
+      .$type<ReadonlyArray<string>>()
+      .default([]),
+    /** The one comment that tells how it goes. */
+    commentId: uuid("comment_id").references(() => issueComments.id, { onDelete: "set null" }),
+    /** Where Slack takes the answer to the command that asked for it. Null once it was sent. */
+    replyUrlEncrypted: text("reply_url_encrypted"),
+    /** The public key of the machine that took it, which stays the same when it is linked again. */
+    machineKey: text("machine_key"),
+    /** When its machine last said anything about it. */
+    lastReportedAt: instant("last_reported_at"),
     dispatchedAt: instant("dispatched_at"),
     completedAt: instant("completed_at"),
     createdAt: createdAt(),
@@ -1663,14 +1771,19 @@ export const issueDispatches = pgTable(
     index("cabricode_issue_dispatches_rule").on(table.ruleId),
     index("cabricode_issue_dispatches_scope").on(table.scopeId, table.createdAt),
     index("cabricode_issue_dispatches_requester").on(table.requestedByUserId),
+    index("cabricode_issue_dispatches_comment").on(table.commentId),
+    index("cabricode_issue_dispatches_reply")
+      .on(table.createdAt)
+      .where(sql`${table.replyUrlEncrypted} is not null`),
     check(
       "cabricode_issue_dispatches_status",
-      sql`${table.status} in ('queued', 'dispatched', 'running', 'completed', 'failed', 'cancelled')`,
+      sql`${table.status} in ('queued', 'dispatched', 'running', 'waiting', 'completed', 'finished', 'failed', 'cancelled', 'skipped', 'lost')`,
     ),
     check(
       "cabricode_issue_dispatches_source",
-      sql`${table.triggerSource} in ('manual', 'auto_rule', 'chatops')`,
+      sql`${table.triggerSource} in ('manual', 'auto_rule', 'chatops', 'schedule')`,
     ),
+    check("cabricode_issue_dispatches_result", sql`length(${table.resultText}) <= 2000`),
     check("cabricode_issue_dispatches_error", sql`length(${table.errorMessage}) <= 500`),
   ],
 );

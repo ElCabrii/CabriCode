@@ -1,5 +1,6 @@
 import {
   CABRICODE_BUDGET_EVENTS,
+  CABRICODE_ISSUE_EVENTS,
   type CabriCodeWebhook,
   type CabriCodeWebhookFormat,
 } from "@t3tools/contracts/cabricodeAdmin";
@@ -31,6 +32,15 @@ const EVENT = String.raw`(\*|[a-z0-9_]+(\.[a-z0-9_]+)*(\.\*)?)`;
 const PRESETS = [
   { label: "All events", events: ["*"] },
   { label: "Budget alerts", events: CABRICODE_BUDGET_EVENTS },
+  {
+    label: "Issues and agents",
+    events: [
+      ...CABRICODE_ISSUE_EVENTS,
+      "issue.dispatch_finished",
+      "issue.dispatch_failed",
+      "issue.dispatch_lost",
+    ],
+  },
 ];
 
 const FORMATS: ReadonlyArray<SelectOption<CabriCodeWebhookFormat>> = [
@@ -143,7 +153,10 @@ export function WebhookFields({ webhook }: { readonly webhook?: CabriCodeWebhook
         <p className="text-xs text-muted-foreground">
           The actions of the audit log: <code>*</code> is all of them, <code>member.*</code> all
           that start with “member.”. Budgets send <code>analytics.budget_warning</code> and{" "}
-          <code>analytics.budget_exceeded</code>.
+          <code>analytics.budget_exceeded</code>. What happens to issues is not in the audit log, so{" "}
+          <code>*</code> leaves it out: name <code>issue.created</code>,{" "}
+          <code>issue.state_changed</code>, <code>issue.commented</code> or{" "}
+          <code>issue.dispatch_waiting</code>, or <code>issue.*</code> for all.
         </p>
       </div>
       <Checkbox

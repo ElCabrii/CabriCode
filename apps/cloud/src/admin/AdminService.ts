@@ -712,6 +712,8 @@ export const layer = Layer.effect(
         serverVersion: link.serverVersion,
         osPlatform: link.osPlatform,
         hostname: link.hostname,
+        acceptsDispatches: link.acceptsDispatches,
+        maxConcurrentDispatches: link.maxConcurrentDispatches,
         policyFingerprint: link.policyFingerprint,
         policyOrganization: link.policyOrganization,
         activeProviders: link.activeProviders ?? [],
@@ -1609,8 +1611,8 @@ export const layer = Layer.effect(
       }),
       updateOwnership: Effect.fn("AdminService.updateOwnership")(function* (caller, target, input) {
         const { orgId, environmentId } = target;
-        if (input.ownershipMode === undefined && input.ownerUserId === undefined) {
-          return yield* invalid("Choose an ownership mode or a new owner.");
+        if (Object.values(input).every((value) => value === undefined)) {
+          return yield* invalid("Choose an ownership mode, a new owner or a limit.");
         }
         yield* requireOrg(caller, orgId);
         const { environment, queued } = yield* transaction("admin-update-ownership", async (tx) => {
@@ -1680,6 +1682,14 @@ export const layer = Layer.effect(
               .set({ ownershipMode, updatedAt: sql`now()` })
               .where(eq(environmentLinks.id, link.id));
           }
+          const { maxConcurrentDispatches: max = link.maxConcurrentDispatches } = input;
+          const limits = max !== link.maxConcurrentDispatches;
+          if (limits) {
+            await tx
+              .update(environmentLinks)
+              .set({ maxConcurrentDispatches: max, updatedAt: sql`now()` })
+              .where(eq(environmentLinks.id, link.id));
+          }
           const queued = await EnvironmentSessions.queueRevocations(tx, {
             hosts: moves && link.managedTunnelsEnabled ? [link] : [],
             actorUserId: link.ownerUserId,
@@ -1698,6 +1708,17 @@ export const layer = Layer.effect(
                 previousOwnerUserId: link.ownerUserId,
                 ownerUserId,
               },
+              headers: caller.headers,
+            });
+          }
+          if (limits) {
+            await recordAudit(tx, {
+              action: "environment.dispatch_limit_updated",
+              orgId,
+              actorUserId: current.principal.userId,
+              targetType: "environment",
+              targetId: environmentId,
+              metadata: { from: link.maxConcurrentDispatches, to: max },
               headers: caller.headers,
             });
           }

@@ -130,7 +130,8 @@ export const readLocalHostRequest = Effect.gen(function* () {
   );
 });
 
-const writeLocalHostRequest = Effect.fnUntraced(function* (record: LocalHostRequest) {
+/** The caller holds `withHostRequestLock`. */
+export const writeLocalHostRequest = Effect.fnUntraced(function* (record: LocalHostRequest) {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const encoded = yield* encodeLocal(record).pipe(Effect.orDie);
   yield* secrets.set(CLOUD_HOST_REQUEST_SECRET, new TextEncoder().encode(encoded));
@@ -202,7 +203,7 @@ export const activateHostRequest = Effect.fn("cloud.host_enrollment.activate")(f
   );
 });
 
-const signHostProof = Effect.fn("cloud.host_enrollment.sign_proof")(function* (
+export const signHostProof = Effect.fn("cloud.host_enrollment.sign_proof")(function* (
   relayUrl: string,
   claims: Readonly<Record<string, unknown>>,
 ) {

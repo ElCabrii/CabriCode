@@ -7,6 +7,10 @@ CabriCode sends no usage events, error reports, or traces to anyone by default. 
 - **Your prompts and code** go to the AI provider you chose, under its terms.
 - **What you do from another device** passes through the CabriCode Cloud you connected to, where its encryption ends. Whoever runs that server could read it. Over your local network or Tailscale it does not pass there.
 - **Downloads and update checks.** CabriCode looks for its own updates on [its GitHub releases](https://github.com/ElCabrii/CabriCode/releases). It reads the list of models from T3 Code's public GitHub repository, and downloads a local voice from T3 Code's GitHub when you install one. None of these requests says who you are, but GitHub sees your address on the internet.
+- **Notifications**, only on devices where you turned on push. Your cloud hands each one to the service that reaches the device:
+  - For a browser, a service of its maker, such as Google, Mozilla, or Apple. The text is encrypted for your browser, so the service sees only when your cloud sends something to it, and how much.
+  - For the mobile app, Apple or Google. They can read the text, and the address inside CabriCode that it opens.
+- **The text of a notification** is at most two short lines: names, and the title of a thread, project, issue, handoff, or budget. Messages, notes, and comments are never in it, but a thread's title often comes from your first message. Agents cause one only while **Publish agent activity** is on for their machine. Email carries the same text through your cloud's mail server, and a Slack channel that an administrator connects gets names and titles too.
 - **Usage events**, only if whoever runs the server [turned them on](#turn-usage-events-on).
 
 ## What your CabriCode Cloud stores
@@ -18,6 +22,7 @@ A cloud belongs to whoever hosts it: you or your organization. Its database hold
 - Issues and comments, the repositories they belong to, handoffs, and the conversations you [chose to share](./team.md#share-a-copy-of-a-conversation).
 - [AI provider keys](./team.md#save-ai-provider-keys-for-sandboxes) that you saved in your account. They are encrypted, but the server can decrypt them to start a sandbox.
 - Sandboxes that you launched, with their name, repository address, and branch.
+- The devices on which you turned on push, and what you chose to be told about. Notifications are kept for up to 7 days, without their text once they are sent.
 - Webhook requests for a machine that is offline, for up to 24 hours, only if you turned on [**Hold webhooks while offline**](./project-settings.md#webhook-automations). They are encrypted, but the server can decrypt them to deliver them.
 - The prompt of every issue that was [handed to an agent](./self-hosting.md#hand-issues-to-agents), which includes the issue's text.
 - What administrators set up: skills, prompts, agent profiles, themes, policies, MCP servers, budgets, dispatch rules, sandbox templates, webhooks, and single sign-on.
@@ -57,7 +62,7 @@ Once a host is set, the first of these that applies decides:
 
 - The mobile app records crashes under **Settings → Diagnostics**. They stay on the phone unless you copy them into a report, so read them first: they can include messages and IDs.
 - The switches **Send crash reports** and **Send connection traces** under **Settings → About CabriCode → Diagnostics** have an effect only in a mobile app that someone built with a receiver of their own. CabriCode Cloud takes neither.
-- **Publish agent activity** under **Settings → Sharing & access** sends the titles, models, and status of threads to your CabriCode Cloud and nowhere else. Turn it off separately on each host.
+- **Publish agent activity** under **Settings → Sharing & access** sends the titles, models, and status of threads to your CabriCode Cloud, which may [notify you](#what-leaves-your-machine) about them. Turn it off separately on each host.
 
 ## Agent feedback
 

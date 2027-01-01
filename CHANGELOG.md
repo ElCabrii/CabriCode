@@ -21,6 +21,8 @@ This is everything since the fork began, compared with T3 Code. [What is differe
 - Issues, in every app and for agents, with rules that hand them to agents and webhooks for Slack and scripts.
 - Read-only copies of conversations, for your organization or by link.
 - Names on messages, who else has a thread open, and handoffs to a teammate.
+- Notifications while CabriCode is closed, about agents, handoffs, issues, and budgets. Browsers get them without any setup, also from the Home Screen of a phone. Email needs your mail server, and a mobile app that you build needs your own Apple or Google key.
+- A Slack channel can get handoffs, budget alerts, invitations, and changes of members.
 - Sandboxes: short-lived machines that members start, and a Docker provisioner to run them on your own hardware.
 - AI provider keys in your account, for your sandboxes.
 
@@ -53,6 +55,6 @@ This is everything since the fork began, compared with T3 Code. [What is differe
 
 ### Removed
 
-- Everything that needs T3 Tools' services: T3 Connect, T3 Chat linking, push notifications and Live Activities, and crash reports from phones.
+- Everything that needs T3 Tools' services: T3 Connect, T3 Chat linking, Live Activities, and crash reports from phones.
 - Passkeys and Sign in with Apple.
 - Installs from npm, Homebrew, winget, and the app stores.

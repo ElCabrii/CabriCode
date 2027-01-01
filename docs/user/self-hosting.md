@@ -62,7 +62,7 @@ Make a second person superadmin under **Users** as soon as you can. They can the
 
 ## 5. Invite your team
 
-Only people you invite can create an account. In the dashboard, open **Organizations**, invite an email address, and send that person the link it shows. It works for 7 days. CabriCode sends no email itself.
+Only people you invite can create an account. In the dashboard, open **Organizations**, invite an email address, and send that person the link it shows. It works for 7 days. If you [set up a mail server](#send-email), the cloud also mails the link.
 
 For someone without an account, a superadmin has to send the invitation. Invitations from an organization's owners and admins only add people who already have one.
 
@@ -89,7 +89,7 @@ For your team's side of this, such as sharing conversations and handing off thre
 
 ### Let anyone create an account
 
-`CABRICODE_ALLOW_PUBLIC_SIGNUP=true` in `.env` lets everyone who can reach the address create an account. It is off by default. CabriCode sends no email, so it can't check that an address belongs to the person who enters it. A new account belongs to no organization and can't link machines until someone invites it. Leave it off on a public address, unless you want strangers to have accounts.
+`CABRICODE_ALLOW_PUBLIC_SIGNUP=true` in `.env` lets everyone who can reach the address create an account. It is off by default. CabriCode doesn't check that an address belongs to the person who enters it. A new account belongs to no organization and can't link machines until someone invites it. Leave it off on a public address, unless you want strangers to have accounts.
 
 ## 6. Link your machines
 
@@ -473,6 +473,8 @@ Your receiver should check each request before it trusts it:
 
 A delivery that fails is tried five times in about 13 minutes. After that, choose **Replay** within 30 days.
 
+**For a Slack channel**, create an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) in Slack, and choose **Slack message** as the format when you add its address. The channel gets one short line for each handoff, budget alert, invitation, issue that goes to an agent, and change of a member. Other events are not sent there. Slack checks no signature, so there is no signing secret: whoever has the address can post to the channel, and the owners and admins of the organization can see it.
+
 **A compliance token** lets a tool read the audit log, environments, members, policies and skills, or usage, and change nothing:
 
 ```sh
@@ -481,6 +483,34 @@ curl -H "Authorization: Bearer $TOKEN" \
 ```
 
 One export holds the newest 10,000 events. A token keeps working when the person who created it leaves, so revoke the ones you no longer need.
+
+## Send notifications
+
+[Notifications in the browser](./remote-access.md#mobile-notifications) work without any setup. The cloud makes its own key for them the first time someone needs it. It has to reach the internet, because browsers receive push through a service of their maker.
+
+After a change in `.env`, run `docker compose up -d`. If only some of the settings of a group are there, the cloud does not start, and its log names the one that is missing.
+
+### Send email
+
+Use any mail server that takes SMTP:
+
+```bash
+CABRICODE_SMTP_URL=smtps://user:password@smtp.example.com:465
+CABRICODE_SMTP_FROM="CabriCode <cabricode@example.com>"
+```
+
+For port 587 write `smtp://`. Write special characters in the name or password as in a web address, such as `%40` for `@`.
+
+The cloud then mails invitations, and tells people about handoffs, assigned issues, and budgets. Everyone can change what they get. An address gets at most 5 invitations a day, and a person at most 30 mails an hour. Mails contain titles and names, no remote images, and nothing that tells you whether someone read them.
+
+### Push to the mobile app
+
+Apple and Google deliver push only for an app that is signed with your own account, so this needs an app that you [build yourself](./install.md#mobile-app). Without it the app hides its push switches and says why. Your team can use the web app on the phone's Home Screen instead.
+
+- **iPhone and iPad**: in your Apple Developer account, create a key for the Apple Push Notifications service. Set `CABRICODE_APNS_TEAM_ID`, `CABRICODE_APNS_KEY_ID`, `CABRICODE_APNS_PRIVATE_KEY` (the content of the `.p8` file on one line, with `\n` for each line break), and `CABRICODE_APNS_BUNDLE_IDS`, the bundle ID of your app.
+- **Android**: in your Firebase project, register the package name of your app and build the app with its `google-services.json`. Create a key for a service account that may send messages. Set `CABRICODE_FCM_SERVICE_ACCOUNT` to the content of that key's JSON file on one line, and `CABRICODE_FCM_PACKAGE_NAMES` to the package name.
+
+Separate several bundle IDs or package names with commas. Put single quotes around the private key and the JSON in `.env`.
 
 ## Use your own reverse proxy
 

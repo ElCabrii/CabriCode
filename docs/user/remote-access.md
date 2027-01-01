@@ -189,7 +189,15 @@ Share one thread with someone who has no account. They follow it live in their b
 
 ## Mobile notifications
 
-CabriCode Cloud doesn't send push notifications, so your phone gets no alerts or Live Activity updates from it while the app is closed. Open the app to see which threads need you.
+Your cloud can tell you when an agent needs you, finishes, or fails, when a teammate hands you a thread, when an issue is assigned to you or gets a comment, and when a budget runs out. It works while CabriCode is closed. Tap a notification to open what it is about.
+
+1. On the computer that runs your agents, turn on **Publish agent activity** under **Settings → Sharing & access**. Without it you hear about handoffs, issues, and budgets, but not about agents. Only the person who linked the machine hears about its agents.
+2. Turn on push on each device:
+   - **In a browser**: open your cloud's web app, go to **Settings → General → Notifications from CabriCode Cloud**, and turn on **Push in this browser**. On an iPhone or iPad, add the web app to the Home Screen first and open it from there.
+   - **In the mobile app**: go to **Settings → Notifications** and turn on **Device Notifications**. If that switch is missing, your cloud has no push key for the app. Whoever runs the cloud can [add one](./self-hosting.md#push-to-the-mobile-app), or you can use the web app on your phone's Home Screen.
+3. In the same settings, choose what to be told about. The choices apply to all your devices. **Email** appears if your cloud [can send mail](./self-hosting.md#send-email).
+
+Signing out of a device ends its notifications. Live Activities on the iPhone and ongoing notifications on Android are not available. [What Apple, Google, and your browser's maker get to see](./telemetry.md#what-leaves-your-machine).
 
 ## Desktop app as a remote only
 

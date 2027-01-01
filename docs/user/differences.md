@@ -8,17 +8,18 @@ The main difference is the cloud. T3 Code connects your devices through a servic
 
 ### For everyone with a cloud
 
-| What                      | In short                                                                                                              | Read more                                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Your own cloud            | Accounts, sign-in, and access to your machines run on your server, from one Docker Compose file and published images. | [Host your own](./self-hosting.md)                                      |
-| Access for other people   | Let a person, a role, or a team use one of your machines, with a level and an end date.                               | [Give other people access](./remote-access.md#give-other-people-access) |
-| Issues                    | Your organization has its own issue tracker, in every app and for your agents.                                        | [Issues](./issues.md)                                                   |
-| Shared conversations      | Publish a read-only copy of a thread, for your organization or for anyone with the link.                              | [Share a copy](./team.md#share-a-copy-of-a-conversation)                |
-| Names and presence        | See who sent each message, and who else has a thread open.                                                            | [Who else is in a thread](./team.md#see-who-else-is-in-a-thread)        |
-| Handoffs                  | Ask a teammate to take over a thread. It waits in their inbox.                                                        | [Hand off a thread](./team.md#hand-off-a-thread)                        |
-| Sandboxes                 | Start a short-lived machine when you need one. In the web and desktop apps only.                                      | [Sandboxes](./self-hosting.md#let-your-team-launch-sandboxes)           |
-| AI provider keys          | Save keys in your account, so that agents in your sandboxes can work.                                                 | [Save keys](./team.md#save-ai-provider-keys-for-sandboxes)              |
-| Two-factor authentication | Protect your password with an authenticator app and backup codes.                                                     | [Second factor](./self-hosting.md#ask-for-a-second-factor)              |
+| What                      | In short                                                                                                               | Read more                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Your own cloud            | Accounts, sign-in, and access to your machines run on your server, from one Docker Compose file and published images.  | [Host your own](./self-hosting.md)                                      |
+| Access for other people   | Let a person, a role, or a team use one of your machines, with a level and an end date.                                | [Give other people access](./remote-access.md#give-other-people-access) |
+| Issues                    | Your organization has its own issue tracker, in every app and for your agents.                                         | [Issues](./issues.md)                                                   |
+| Shared conversations      | Publish a read-only copy of a thread, for your organization or for anyone with the link.                               | [Share a copy](./team.md#share-a-copy-of-a-conversation)                |
+| Names and presence        | See who sent each message, and who else has a thread open.                                                             | [Who else is in a thread](./team.md#see-who-else-is-in-a-thread)        |
+| Handoffs                  | Ask a teammate to take over a thread. It waits in their inbox.                                                         | [Hand off a thread](./team.md#hand-off-a-thread)                        |
+| Notifications             | Hear about agents, handoffs, issues, and budgets while CabriCode is closed: in the browser, by email, or on the phone. | [Mobile notifications](./remote-access.md#mobile-notifications)         |
+| Sandboxes                 | Start a short-lived machine when you need one. In the web and desktop apps only.                                       | [Sandboxes](./self-hosting.md#let-your-team-launch-sandboxes)           |
+| AI provider keys          | Save keys in your account, so that agents in your sandboxes can work.                                                  | [Save keys](./team.md#save-ai-provider-keys-for-sandboxes)              |
+| Two-factor authentication | Protect your password with an authenticator app and backup codes.                                                      | [Second factor](./self-hosting.md#ask-for-a-second-factor)              |
 
 ### For everyone, also without a cloud
 
@@ -44,7 +45,7 @@ The main difference is the cloud. T3 Code connects your devices through a servic
 | Skills and prompts              | Keep skills, prompts, and agent profiles in one place, for everyone or for a team. Skills load into everyone's agents by themselves, and each person can turn that off. | [Share skills](./self-hosting.md#share-skills-and-prompts), [turn them off](./harness.md#skills-of-your-organization) |
 | Agents on issues                | Rules give issues to agents. Slack and scripts can file issues.                                                                                                         | [Hand issues to agents](./self-hosting.md#hand-issues-to-agents)                                                      |
 | Usage and budgets               | See usage per person and model, and get a warning before a budget is used up. Off by default.                                                                           | [Usage](./self-hosting.md#see-how-your-team-uses-its-agents)                                                          |
-| Audit log                       | See who changed what. Export it, or send it to your own tools.                                                                                                          | [Audit events](./self-hosting.md#send-audit-events-to-your-own-tools)                                                 |
+| Audit log                       | See who changed what. Export it, or send it to your own tools or a Slack channel.                                                                                       | [Audit events](./self-hosting.md#send-audit-events-to-your-own-tools)                                                 |
 | New secrets without downtime    | Replace the server's secrets without signing anyone out.                                                                                                                | [Change the secrets](./self-hosting.md#change-the-secrets)                                                            |
 
 ## Changed
@@ -72,7 +73,8 @@ Some names stay as they are in T3 Code, so that projects and scripts work in bot
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App Store and Google Play                  | [Build the mobile app](./install.md#mobile-app), or open your cloud in the phone's browser.                                                             |
 | npm, Homebrew, winget, and others          | [Install it from GitHub](./install.md).                                                                                                                 |
-| Notifications while the app is closed      | Your phone gets [no push notifications or Live Activities](./remote-access.md#mobile-notifications).                                                    |
+| Live Activities                            | Your phone gets [notifications](./remote-access.md#mobile-notifications), but no card on the lock screen that follows an agent.                         |
+| Push to the released mobile app            | It needs [an app that you build with your own keys](./self-hosting.md#push-to-the-mobile-app). Browsers get push without that.                          |
 | Passkeys and Sign in with Apple            | Use a password with a second factor, or your identity provider.                                                                                         |
 | T3 Chat                                    | Your T3 Chat account can't be linked.                                                                                                                   |
 | Crash reports from the mobile app          | They [stay on your phone](./telemetry.md#diagnostics-that-stay-with-you) until you copy them.                                                           |

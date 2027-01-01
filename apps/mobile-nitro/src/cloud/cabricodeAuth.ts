@@ -4,7 +4,11 @@ import {
   CabriCodeAdminInvitationCreated,
   type CabriCodeAdminInvitationCreateInput,
 } from "@t3tools/contracts/cabricodeAdmin";
-import { readMfaChallenge, SIGN_IN_REFUSALS } from "@t3tools/client-runtime/state/cabricodeAccount";
+import {
+  ALREADY_MEMBER_CODE,
+  readMfaChallenge,
+  SIGN_IN_REFUSALS,
+} from "@t3tools/client-runtime/state/cabricodeAccount";
 import { CabriCodeInvitationPreview } from "@t3tools/contracts/cabricodeCloud";
 import { CABRICODE_MFA_COMPLETE_PATH } from "@t3tools/contracts/cabricodeSignIn";
 import * as Schema from "effect/Schema";
@@ -198,7 +202,10 @@ export function makeCabriCodeAuth(input: {
       const accepted = await request("/api/auth/organization/accept-invitation", session.token, {
         invitationId,
       });
-      if (!accepted.ok) throw refused(accepted.status, accepted.body);
+      if (!accepted.ok) {
+        const refusal = refused(accepted.status, accepted.body);
+        if (refusal.code !== ALREADY_MEMBER_CODE) throw refusal;
+      }
     } finally {
       // Not before: the relay tokens listeners ask for belong to the organization joined here.
       notify();
@@ -225,14 +232,21 @@ export function makeCabriCodeAuth(input: {
       if (invitation === undefined) notify();
       else await acceptInvitation(session, invitation);
     },
-    /** Redeems the one-time code the web app's sign-in page handed back. */
-    signInWithCode: async (code: {
-      readonly token: string;
-      readonly state: string;
-      readonly code_verifier: string;
-    }) => {
-      await openSession("/api/auth/electron/token", code);
-      notify();
+    /**
+     * Redeems the one-time code the web app's sign-in page handed back, and joins the organization
+     * it was for.
+     */
+    signInWithCode: async (
+      code: {
+        readonly token: string;
+        readonly state: string;
+        readonly code_verifier: string;
+      },
+      invitation?: CabriCodeInvitationPreview,
+    ) => {
+      const session = await openSession("/api/auth/electron/token", code);
+      if (invitation === undefined) notify();
+      else await acceptInvitation(session, invitation);
     },
     inviteMember: async (
       organizationId: string,

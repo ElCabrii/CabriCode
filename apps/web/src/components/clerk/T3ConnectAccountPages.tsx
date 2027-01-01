@@ -71,7 +71,6 @@ function AccountDialog({
   const gt = useGT();
   const m = useMessages();
   const [signingOut, setSigningOut] = useState(false);
-  const profile = Option.getOrNull(AsyncResult.value(useAtomValue(cabricodeAccount.profileAtom)));
   const dashboardUrl = Option.getOrNull(
     AsyncResult.value(useAtomValue(cabricodeAccount.activeOrgAtom)),
   )?.dashboardUrl;
@@ -95,7 +94,7 @@ function AccountDialog({
     <Dialog open={page !== null} onOpenChange={(open) => (open ? undefined : onPageChange(null))}>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{profile?.name || user?.name || gt`Account`}</DialogTitle>
+          <DialogTitle>{user?.name || gt`Account`}</DialogTitle>
           <DialogDescription>{user?.email}</DialogDescription>
           <ToggleGroup
             aria-label={gt`Account pages`}

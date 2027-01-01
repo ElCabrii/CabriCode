@@ -102,6 +102,10 @@ export function makeCabriCodeAuthStore(loadBackend: () => Promise<CabriCodeAuthB
       return user === null ? null : { user };
     },
     getJwt: async () => (await start().backend).getJwt(),
+    /** The name as this account was just given it. The next read of the session has it too. */
+    rename: (name: string) => {
+      if (state.user !== null) setState({ ...state, user: { ...state.user, name } });
+    },
     signOut: async () => (await start().backend).signOut(),
   };
 }

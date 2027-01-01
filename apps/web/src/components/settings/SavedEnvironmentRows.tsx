@@ -868,7 +868,7 @@ function ConfiguredCloudLinkRow({
                         : gt`CabriCode Cloud is on. Reachability has not been checked yet.`
                     : managedTunnelOutOfSync
                       ? gt`CabriCode Cloud is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn CabriCode Cloud on to repair it.`
-                      : gt`Make this environment available to your other devices through CabriCode Cloud.`
+                      : gt`Make this environment available to your other devices through CabriCode Cloud. Owners and admins of your organization can also share it with its members.`
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
           managed={managedTunnelActive ? undefined : connectDenial}

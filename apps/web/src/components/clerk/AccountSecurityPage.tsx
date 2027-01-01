@@ -7,6 +7,7 @@ import { MonitorIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cabricodeAccount, runAccountCommand } from "../../cloud/cabricodeAccount";
+import { cabricodeAuthStore } from "../../cloud/cabricodeAuth";
 import { useClientSettings } from "../../hooks/useSettings";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
 import {
@@ -85,7 +86,9 @@ function DisplayName() {
   const submit = useAuthSubmit();
   if (profile === null) return null;
   const save = async () => {
-    await runAccountCommand(cabricodeAccount.updateProfile, (draft ?? "").trim());
+    const name = (draft ?? "").trim();
+    await runAccountCommand(cabricodeAccount.updateProfile, name);
+    cabricodeAuthStore.rename(name);
     setDraft(null);
     toastManager.add({ type: "success", title: gt`Name changed` });
   };

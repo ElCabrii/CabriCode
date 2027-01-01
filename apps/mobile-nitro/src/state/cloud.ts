@@ -26,6 +26,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CabriCodeInvitationPreview } from "@t3tools/contracts/cabricodeCloud";
 import type { RelayHostRequest } from "@t3tools/contracts/relay";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
@@ -282,12 +283,23 @@ export async function changeConnectOrganization(change: () => Promise<unknown>):
 }
 
 // Kept in memory only, so a link cannot sign the app in after a restart.
-let pendingSignIn: NativeSignIn | null = null;
+let pendingSignIn:
+  | (NativeSignIn & { readonly invitation: CabriCodeInvitationPreview | undefined })
+  | null = null;
 const signInScheme = () => appUrlScheme(t3Platform().getAppBuild().bundleId);
 
-/** Opens the web app sign-in (or a specific SSO provider) in the system browser. */
-export function startBrowserSignIn(providerId?: string): void {
-  pendingSignIn = createNativeSignIn((length) => new Uint8Array(t3Platform().randomBytes(length)));
+/**
+ * Opens the web app sign-in (or a specific SSO provider) in the system browser. Signing in then
+ * also accepts the invitation.
+ */
+export function startBrowserSignIn(
+  providerId?: string,
+  invitation?: CabriCodeInvitationPreview,
+): void {
+  pendingSignIn = {
+    ...createNativeSignIn((length) => new Uint8Array(t3Platform().randomBytes(length))),
+    invitation,
+  };
   openUrl(
     buildNativeSignInUrl({
       appUrl: HOSTED_APP_URL,
@@ -301,12 +313,16 @@ export function startBrowserSignIn(providerId?: string): void {
 /** Resolves whether `url` answered the sign-in this app started. */
 export async function finishProviderSignIn(url: string): Promise<boolean> {
   if (pendingSignIn === null) return false;
-  const { state, codeVerifier } = pendingSignIn;
+  const { state, codeVerifier, invitation } = pendingSignIn;
   const token = parseNativeSignInCallbackUrl(url, { scheme: signInScheme(), state });
   if (token === null) return false;
   pendingSignIn = null;
-  await auth.signInWithCode({ token, state, code_verifier: codeVerifier });
-  await readAccount();
+  try {
+    await auth.signInWithCode({ token, state, code_verifier: codeVerifier }, invitation);
+  } finally {
+    // A refused invitation leaves the person signed in.
+    await readAccount();
+  }
   return true;
 }
 

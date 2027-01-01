@@ -425,6 +425,9 @@ export function readProviderCredentialDraft(
   return { provider: draft.provider, label, envVarName, secret };
 }
 
+/** Refuses an invitation to an org that the person's provider already added them to. */
+export const ALREADY_MEMBER_CODE = "USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION";
+
 const isMfaChallenge = Schema.is(CabriCodeMfaChallenge);
 
 /** The token to send with a code when a right password was not enough to sign in, or null. */

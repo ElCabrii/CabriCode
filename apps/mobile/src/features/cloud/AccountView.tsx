@@ -224,7 +224,7 @@ function SignInForm(props: { readonly onInvitation: () => void }) {
         loading={pending}
         onPress={() => void run(() => signInInBrowser())}
       />
-      <ProviderSignInButtons request={{ pending, run }} />
+      <ProviderSignInButtons request={{ pending, run }} signIn={signInInBrowser} />
       <Button
         label={gt`I have an invitation`}
         tone="text"
@@ -291,6 +291,7 @@ function MfaForm(props: {
 
 function ProviderSignInButtons(props: {
   readonly request: Pick<ReturnType<typeof useRequest>, "pending" | "run">;
+  readonly signIn: (providerId: string) => Promise<unknown>;
 }) {
   const gt = useGT();
   // The password still works when this read fails, so there is nothing to report.
@@ -305,7 +306,7 @@ function ProviderSignInButtons(props: {
       label={gt`Continue with ${{ provider: displayName }}`}
       fullWidth
       disabled={pending}
-      onPress={() => void run(() => signInInBrowser(providerId))}
+      onPress={() => void run(() => props.signIn(providerId))}
     />
   ));
 }
@@ -392,6 +393,31 @@ function JoinForm(props: {
     });
   };
 
+  if (invitation.requiresSso) {
+    const signInAndJoin = async (providerId?: string) => {
+      if (await signInInBrowser(providerId)) await join();
+    };
+    return (
+      <View className="gap-3">
+        <Text accessibilityRole="header" className="text-lg font-t3-bold">
+          {gt`Join ${{ organization: invitation.organizationName }}`}
+        </Text>
+        <Text className="text-sm text-foreground-muted">
+          {gt`You are invited as ${{ email: invitation.email }}. Sign in with your organization's single sign-on to join.`}
+        </Text>
+        {problem ? <ErrorBanner message={problem} /> : null}
+        <ProviderSignInButtons request={{ pending, run }} signIn={signInAndJoin} />
+        <Button
+          label={gt`Sign in`}
+          tone="text"
+          fullWidth
+          loading={pending}
+          onPress={() => void run(() => signInAndJoin())}
+        />
+        <Button label={gt`Back`} tone="text" fullWidth disabled={pending} onPress={props.onBack} />
+      </View>
+    );
+  }
   if (challenge !== null) {
     return <MfaForm challenge={challenge} onVerified={join} onBack={() => setChallenge(null)} />;
   }

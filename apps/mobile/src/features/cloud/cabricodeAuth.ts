@@ -189,8 +189,8 @@ export const signOut = () =>
     () => undefined,
   );
 
-/** Signs in on the web app in the system browser. Resolves without a session when it is closed. */
-export async function signInInBrowser(providerId?: string): Promise<void> {
+/** Signs in on the web app in the system browser. Resolves with false when that is closed first. */
+export async function signInInBrowser(providerId?: string): Promise<boolean> {
   const appUrl = configuredHostedAppUrl();
   const scheme = [Constants.expoConfig?.scheme].flat()[0];
   if (appUrl === null || scheme === undefined) throw cloudAuthError({});
@@ -204,7 +204,7 @@ export async function signInInBrowser(providerId?: string): Promise<void> {
     }),
     `${scheme}://auth/callback`,
   );
-  if (result.type !== "success") return;
+  if (result.type !== "success") return false;
   const token = parseNativeSignInCallbackUrl(result.url, { scheme, state });
   if (token === null) throw cloudAuthError({ status: 400 });
   // The answer sets the session cookie, which the Expo client stores.
@@ -214,6 +214,7 @@ export async function signInInBrowser(providerId?: string): Promise<void> {
       body: { token, state, code_verifier: codeVerifier },
     }),
   );
+  return true;
 }
 
 const decodeCreatedInvitation = Schema.decodeUnknownPromise(CabriCodeAdminInvitationCreated);

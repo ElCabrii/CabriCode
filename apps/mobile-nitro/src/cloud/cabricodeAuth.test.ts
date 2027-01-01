@@ -169,6 +169,47 @@ it("redeems a provider's one-time code, and stores nothing for a refused one", a
   assert.isTrue(items.has(SESSION_STORAGE_KEY));
 });
 
+it("joins with a provider's sign-in, also when that provider made the person a member", async () => {
+  const code = { token: "one-time", state: "state", code_verifier: "verifier" };
+  const invitation = {
+    id: "AbC123xyz",
+    organizationName: "Analytical Engines",
+    email: user.email,
+    role: "member" as const,
+    expiresAt: "2027-01-01T00:00:00.000Z",
+    requiresSso: true,
+  };
+  for (const { accepted, problem } of [
+    { accepted: () => Response.json({}), problem: null },
+    {
+      accepted: () =>
+        Response.json(
+          { code: "USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION", message: "Already a member" },
+          { status: 400 },
+        ),
+      problem: null,
+    },
+    {
+      accepted: () => Response.json({ message: "Invitation not found" }, { status: 400 }),
+      problem: "Invitation not found",
+    },
+  ]) {
+    const { auth, items, requests, answerWith } = makeHarness();
+    const answers = [() => Response.json({ token: "raw", user }), accepted];
+    answerWith(() => answers.shift()!());
+    const failure = await auth.signInWithCode(code, invitation).then(
+      () => null,
+      (error) => error.message,
+    );
+    assert.strictEqual(failure, problem);
+    assert.deepStrictEqual(
+      requests.map(({ path }) => path),
+      ["/api/auth/electron/token", "/api/auth/organization/accept-invitation"],
+    );
+    assert.isTrue(items.has(SESSION_STORAGE_KEY));
+  }
+});
+
 it("invites with the account token and repeats the cloud's own refusal", async () => {
   const { auth, requests, answerWith, signIn } = makeHarness();
   await signIn();

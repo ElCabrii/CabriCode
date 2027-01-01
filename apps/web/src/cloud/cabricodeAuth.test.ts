@@ -46,6 +46,17 @@ describe("makeCabriCodeAuthStore", () => {
     expect(store.getState()).toEqual({ status: "ready", user });
   });
 
+  it("shows a new name at once, and only to whoever is signed in", async () => {
+    const { store, reads } = setup();
+    await vi.waitUntil(() => reads.length === 1);
+    store.rename("Nobody");
+    expect(store.getState().user).toBeNull();
+    reads[0]!.resolve({ user });
+    await vi.waitUntil(() => store.getState().user !== null);
+    store.rename("Ada Lovelace");
+    expect(store.getState().user).toEqual({ ...user, name: "Ada Lovelace" });
+  });
+
   it("ignores an older read that answers last", async () => {
     const { store, reads, change } = setup();
     await vi.waitUntil(() => reads.length === 1);

@@ -116,8 +116,10 @@ export async function finishAccountSignIn(url: string): Promise<void> {
   try {
     if (await finishProviderSignIn(url)) closeSignInSheet();
   } catch (error) {
+    const signedIn = appAtomRegistry.get(cloudAccountAtom) !== null;
+    if (signedIn) closeSignInSheet();
     await showAlert(
-      mNow(msg("Could not sign in")),
+      mNow(signedIn ? msg("Could not join the organization") : msg("Could not sign in")),
       errorDisplayMessage(error) ?? mNow(msg("Try again in a moment.")),
       [{ title: mNow(msg("OK")), style: "cancel" }],
     );

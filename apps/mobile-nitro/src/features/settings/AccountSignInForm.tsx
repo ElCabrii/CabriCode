@@ -161,11 +161,6 @@ function SignInPage(props: { readonly onInvitation: () => void }) {
   const theme = useTheme();
   const m = useMessages();
   const opened = useRef(false);
-  // The browser sign-in page still works when this read fails, so there is nothing to report.
-  const providers = AsyncResult.getOrElse(
-    useAtomValue(cabricodeAccount.ssoProvidersAtom),
-    () => [],
-  );
 
   useEffect(() => {
     if (opened.current) return;
@@ -185,14 +180,7 @@ function SignInPage(props: { readonly onInvitation: () => void }) {
         fullWidth
         onPress={() => startBrowserSignIn()}
       />
-      {providers.map(({ providerId, displayName }) => (
-        <Button
-          key={`provider:${providerId}`}
-          label={m(msg`Continue with ${{ provider: displayName }}`)}
-          fullWidth
-          onPress={() => startBrowserSignIn(providerId)}
-        />
-      ))}
+      <ProviderButtons key="providers" />
       <Button
         key="invitation"
         label={m(msg("I have an invitation"))}
@@ -247,6 +235,62 @@ function InvitationLinkPage(props: {
   );
 }
 
+/** The browser reopens the app with the sign-in, which then joins. */
+function SsoJoinPage(props: {
+  readonly invitation: CabriCodeInvitationPreview;
+  readonly onBack: () => void;
+}) {
+  const { invitation } = props;
+  const theme = useTheme();
+  const m = useMessages();
+  return (
+    <FormPage>
+      <View key="about" layout={{ gap: 6 }}>
+        <Text fontSize={20} fontWeight="bold" color={theme.foreground} numberOfLines={0}>
+          {m(msg`Join ${{ organization: invitation.organizationName }}`)}
+        </Text>
+        <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+          {m(
+            msg`You are invited as ${{ email: invitation.email }}. Sign in with your organization's single sign-on to join.`,
+          )}
+        </Text>
+      </View>
+      <ProviderButtons key="providers" invitation={invitation} />
+      <Button
+        key="submit"
+        label={m(msg("Sign in"))}
+        tone="text"
+        fullWidth
+        onPress={() => startBrowserSignIn(undefined, invitation)}
+      />
+      <Button key="back" label={m(msg("Back"))} tone="text" fullWidth onPress={props.onBack} />
+    </FormPage>
+  );
+}
+
+/** One button for each way in through an identity provider. */
+function ProviderButtons(props: { readonly invitation?: CabriCodeInvitationPreview }) {
+  const m = useMessages();
+  // The browser sign-in page still works when this read fails, so there is nothing to report.
+  const providers = AsyncResult.getOrElse(
+    useAtomValue(cabricodeAccount.ssoProvidersAtom),
+    () => [],
+  );
+  if (providers.length === 0) return null;
+  return (
+    <View layout={{ gap: 20 }}>
+      {providers.map(({ providerId, displayName }) => (
+        <Button
+          key={providerId}
+          label={m(msg`Continue with ${{ provider: displayName }}`)}
+          fullWidth
+          onPress={() => startBrowserSignIn(providerId, props.invitation)}
+        />
+      ))}
+    </View>
+  );
+}
+
 function JoinPage(props: {
   readonly invitation: CabriCodeInvitationPreview;
   readonly onSignedIn: () => void;
@@ -264,6 +308,8 @@ function JoinPage(props: {
   const [hasPassword, setHasPassword] = useState(false);
   const needsAccount = invitation.canCreateAccount === false;
   const ready = (needsAccount || name.trim() !== "") && hasPassword && !pending;
+
+  if (invitation.requiresSso) return <SsoJoinPage invitation={invitation} onBack={props.onBack} />;
 
   const submit = async () => {
     if (!ready) return;

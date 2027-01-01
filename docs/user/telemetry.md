@@ -10,7 +10,7 @@ CabriCode sends no usage events, error reports, or traces to anyone by default. 
 - **Notifications**, only on devices where you turned on push. Your cloud hands each one to the service that reaches the device:
   - For a browser, a service of its maker, such as Google, Mozilla, or Apple. The text is encrypted for your browser, so the service sees only when your cloud sends something to it, and how much.
   - For the mobile app, Apple or Google. They can read the text, and the address inside CabriCode that it opens.
-- **The text of a notification** is at most two short lines: names, and the title of a thread, project, issue, handoff, or budget. Messages, notes, and comments are never in it, but a thread's title often comes from your first message. Agents cause one only while **Publish agent activity** is on for their machine. Email carries the same text through your cloud's mail server, and a Slack channel that an administrator connects gets names and titles too.
+- **The text of a notification** is at most two short lines: names, and the title of a thread, project, issue, handoff, or budget. Messages, notes, and comments are never in it, but a thread's title often comes from your first message. An agent's thread causes one only while **Publish agent activity** is on for its machine. An agent that works on an issue causes one for the issue's people in any case. Email carries the same text through your cloud's mail server, and a Slack channel that an administrator connects gets names and titles too.
 - **Usage events**, only if whoever runs the server [turned them on](#turn-usage-events-on).
 
 ## What your CabriCode Cloud stores

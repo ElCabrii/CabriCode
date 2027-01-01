@@ -195,7 +195,7 @@ Share one thread with someone who has no account. They follow it live in their b
 
 ## Mobile notifications
 
-Your cloud can tell you when an agent needs you, finishes, or fails, when a teammate hands you a thread, when an issue is assigned to you or gets a comment, when someone gives access to your machine, and when a budget runs out. It works while CabriCode is closed. Tap a notification to open what it is about.
+Your cloud can tell you when an agent needs you, finishes, or fails, when a teammate hands you a thread, when an issue is assigned to you or gets a comment, when an agent stops on an issue of yours or waits for someone there, when someone gives access to your machine, and when a budget runs out. It works while CabriCode is closed. Tap a notification to open what it is about.
 
 1. On the computer that runs your agents, turn on **Publish agent activity** under **Settings → Sharing & access**. Without it you hear about handoffs, issues, and budgets, but not about agents. Only the person who linked the machine hears about its agents.
 2. Turn on push on each device:

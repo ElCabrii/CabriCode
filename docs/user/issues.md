@@ -34,7 +34,7 @@ The app needs a connection to a machine that has a project connected to the scop
 
 - Open the **Issues** page with **Open issues** in the command palette. Open an issue to read it, comment, and change its state, labels, and who it is assigned to.
 - Choose **Link to this thread** to keep an issue with the thread that works on it. The issue then shows its threads on every linked machine, not only yours.
-- People hear of it when you assign them an issue or comment on theirs, if they [turned notifications on](./remote-access.md#mobile-notifications).
+- People hear of it when you assign them an issue, when you comment on theirs, or when an agent on it finishes, fails, or waits for someone, if they [turned notifications on](./remote-access.md#mobile-notifications).
 - You can edit an issue's title and description, but not a comment.
 
 ## Hand an issue to an agent

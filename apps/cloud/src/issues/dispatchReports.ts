@@ -1,16 +1,22 @@
+// oxlint-disable effecttsgo/node-builtin-import -- random ids inside database transactions, which run outside Effect.
+import * as NodeCrypto from "node:crypto";
+
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   CabriCodeDispatchCompleteInput,
   CabriCodeDispatchReportInput,
   CabriCodeIssueKey,
 } from "@t3tools/contracts/cabricodeCloud";
+import { issuePath } from "@t3tools/shared/cabricodeNotificationPaths";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
 import { type AuditHeaders, publishIssueEvent, recordAudit } from "../auth/audit.ts";
 import type { CloudDatabase } from "../db.ts";
+import { enqueueNotification } from "../notifications/enqueue.ts";
 import { user } from "../persistence/auth-schema.ts";
 import {
   environmentLinks,
+  issueAssignees,
   issueComments,
   issueDispatches,
   issues,
@@ -50,6 +56,43 @@ const describeRun = (
   ].join("\n\n");
 };
 
+const RUN_NEWS = {
+  waiting: "An agent waits for a person",
+  finished: "An agent finished",
+  failed: "An agent failed",
+  lost: "An agent went silent",
+};
+
+/** Tells whoever asked for the run, and the issue's author and assignees. Last in its transaction. */
+const notifyRun = async (
+  tx: CloudDatabase,
+  run: Pick<typeof issueDispatches.$inferSelect, "orgId" | "requestedByUserId">,
+  issue: Pick<typeof issues.$inferSelect, "id" | "title" | "authorUserId">,
+  issueKey: string,
+  status: keyof typeof RUN_NEWS,
+  /** Hears the same from the agent's thread. */
+  threadOwnerUserId: string | null,
+) => {
+  const assignees = await tx
+    .select({ id: issueAssignees.userId })
+    .from(issueAssignees)
+    .where(eq(issueAssignees.issueId, issue.id));
+  await enqueueNotification(tx, {
+    type: "issue_run",
+    orgId: run.orgId,
+    // A run that waits again is news again. Only a change of status comes here.
+    key: NodeCrypto.randomUUID(),
+    userIds: [run.requestedByUserId, issue.authorUserId, ...assignees.map(({ id }) => id)].filter(
+      (id) => id !== null,
+    ),
+    actorUserId: threadOwnerUserId,
+    title: `${RUN_NEWS[status]} on ${issueKey}`,
+    body: issue.title,
+    path: issuePath(issueKey),
+    subject: { kind: "issue", issueId: issue.id },
+  });
+};
+
 /**
  * Takes what a machine says about one run: the thread is linked to the issue, and the issue's one
  * comment about the run says how it goes. Null when the run has ended, so there is nothing to say.
@@ -76,11 +119,15 @@ export const applyReport = async (
 ) => {
   const { environmentId, ownerUserId } = machine;
   await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerUserId)).for("key share");
-  await tx.select({ id: issues.id }).from(issues).where(eq(issues.id, issue.id)).for("update");
+  const [lockedIssue] = await tx
+    .select({ id: issues.id, title: issues.title, authorUserId: issues.authorUserId })
+    .from(issues)
+    .where(eq(issues.id, issue.id))
+    .for("update");
   const isThisRun = eq(issueDispatches.id, dispatchId);
   const [row] = await tx.select().from(issueDispatches).where(isThisRun).for("update");
   // A `lost` run comes back with its machine.
-  if (!row || ![...ON_MACHINE, "lost"].includes(row.status)) return null;
+  if (!lockedIssue || !row || ![...ON_MACHINE, "lost"].includes(row.status)) return null;
 
   const threadId = input.threadId ?? row.threadId;
   // Whoever deletes the comment wants none of what the agent says here, and could not delete more.
@@ -166,8 +213,10 @@ export const applyReport = async (
       metadata: told,
     });
   }
-  // NOTIFY: `saved.status` is news for `saved.requestedByUserId` and for the issue's people when it
-  // is `waiting`, `finished` or `failed`, and `isNews`.
+  const { status } = input;
+  if (status !== row.status && status !== "running" && status !== "completed") {
+    await notifyRun(tx, row, lockedIssue, issueKey, status, ownerUserId);
+  }
   return { row: saved!, isNews, isLinked };
 };
 
@@ -210,6 +259,7 @@ export const failAbandonedDispatches = async (tx: CloudDatabase) => {
       isUnlinked: sql<boolean>`${isUnlinked}`,
       label: machineLabel,
       scopeKey: issueScopes.key,
+      issue: { id: issues.id, title: issues.title, authorUserId: issues.authorUserId },
       number: issues.number,
     })
     .from(issueDispatches)
@@ -268,7 +318,6 @@ export const failAbandonedDispatches = async (tx: CloudDatabase) => {
       targetId: `${scopeKey}-${number}`,
       metadata: { dispatchId: row.id, environmentId: row.environmentId, threadId: row.threadId },
     });
-    // NOTIFY: a run nobody hears of any more may matter to whoever asked for it.
   }
   // A skip only explains a day that someone still remembers.
   await tx
@@ -279,6 +328,11 @@ export const failAbandonedDispatches = async (tx: CloudDatabase) => {
         lt(issueDispatches.createdAt, sql`now() - interval '30 days'`),
       ),
     );
+  for (const { row, issue, scopeKey, number } of abandoned) {
+    const status = row.status === "queued" ? "failed" : "lost";
+    // No thread tells of this, so the machine's owner hears of it too.
+    await notifyRun(tx, row, issue, `${scopeKey}-${number}`, status, null);
+  }
   return abandoned.map(({ row: { orgId }, scopeKey, number }) => ({
     orgId,
     scopeKey,

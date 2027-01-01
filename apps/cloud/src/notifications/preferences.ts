@@ -11,6 +11,7 @@ export const NOTIFICATION_DEFAULTS = {
   handoff: { push: true, email: true },
   issue_assigned: { push: true, email: true },
   issue_comment: { push: true, email: false },
+  issue_run: { push: true, email: false },
   budget: { push: true, email: true },
   machine_access: { push: true, email: true },
   // Most of these people have no account yet.

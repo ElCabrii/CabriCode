@@ -251,6 +251,40 @@ describe("a run", () => {
     ]);
   });
 
+  it("tells the people of its issue when it stops or waits, and not the owner of its thread", async () => {
+    const machine = await linkMachine();
+    const scopeKey = await newScope();
+    const { id: ruleId } = await newRule(scopeKey, machine);
+    for (const person of [owner, member, other]) {
+      const choice = { type: "issue_run", channel: "email", enabled: true };
+      await done(person.api("PUT", "/v1/account/notifications/preferences", choice));
+    }
+    const issueKey = await newIssue(scopeKey, member);
+    const { id } = (await done(start(issueKey, { ruleId }))).json;
+    const told = async () =>
+      (
+        await instance.rows(
+          `select n.user_id from cabricode_notifications n join cabricode_issues i on i.id::text = n.subject_json->>'issueId'
+           where n.type = 'issue_run' and i.title = 'Login fails' and i.scope_id = (select id from cabricode_issue_scopes where key = '${scopeKey}')
+           order by n.created_at`,
+        )
+      ).map(({ user_id }) => user_id);
+    await done(machine.claim(id));
+    const running = { status: "running", threadId: "thread-told" };
+    await done(machine.report(id, running));
+    expect(await told()).toEqual([]);
+    await done(machine.report(id, { ...running, status: "waiting" }));
+    await done(machine.report(id, { ...running, status: "waiting" }));
+    expect(await told()).toEqual([member.id]);
+
+    await instance.rows(
+      `update cabricode_issue_dispatches set last_reported_at = now() - interval '25 hours' where id = '${id}'`,
+    );
+    await sweep();
+    // No thread says that a machine went silent, so its owner hears of it here.
+    expect((await told()).slice(1).toSorted()).toEqual([member.id, owner.id].toSorted());
+  });
+
   it("stays with its machine when that is unlinked and linked again, and with no other", async () => {
     const machine = await linkMachine();
     await done(machine.limit(1));

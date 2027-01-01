@@ -19,6 +19,7 @@ export const CabriCodeNotificationType = Schema.Literals([
   "handoff",
   "issue_assigned",
   "issue_comment",
+  "issue_run",
   "budget",
   "machine_access",
   "invitation",

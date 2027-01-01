@@ -1,5 +1,7 @@
 # Product analytics
 
+> **Fork note:** CabriCode has no analytics service and sends nothing unless `T3CODE_TELEMETRY_HOST` is set. What follows applies only then. See [TRD.md](../../TRD.md).
+
 [User promises and precedence](../user/telemetry.md) · [Tier resolution](../../packages/shared/src/otelEnvironment.ts)
 · [Fleet decisions](../../apps/web/src/lib/telemetryFleet.logic.ts)
 

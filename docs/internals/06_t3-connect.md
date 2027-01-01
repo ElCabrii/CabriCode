@@ -1,5 +1,7 @@
 # T3 Connect
 
+> **Fork note:** this describes T3 Tools' relay and Clerk, which CabriCode doesn't run. Its cloud is `apps/cloud`, described in [TRD.md](../../TRD.md). The host's checks of relay proofs, device approval, and direct pairing still apply; outage renewal, webhook forwarding, and T3 Chat don't.
+
 [Setup](../operations/02_connect-setup.md) · [Environment authorization](04_environment-auth.md)
 
 The relay brokers access. Clients redeem one-use DPoP-bound grants directly with the host.
@@ -14,7 +16,7 @@ Offline holding is opt-in and ordered per link.
   Only contact managed allocations, never follow redirects or accept caller-supplied origins.
 - With `requireConnectDeviceApproval` enabled (off by default), new device keys need approval
   from a holder of `access:write`. Revoking a key invalidates its sessions and pending grants.
-- [Outage renewal](../../apps/server/src/cloud/ConnectRenewal.ts) is allowed only within a day of
+- Outage renewal (`ConnectRenewal.ts`, deleted in this fork) is allowed only within a day of
   relay approval. The host must independently confirm relay failure, a connected tunnel,
   the last unrevoked device session with its proof key and a live Clerk token from the same
   sign-in. Send the plain Clerk token only through the HTTPS tunnel, never via LAN.

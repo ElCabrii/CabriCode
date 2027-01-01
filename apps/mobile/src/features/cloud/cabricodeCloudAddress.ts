@@ -8,7 +8,11 @@ const options = (): SecureStore.SecureStoreOptions => ({
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
 });
 
-/** The address entered in this app. Read once: changing it restarts the app. */
+/**
+ * The address entered in this app. Changing it restarts the app.
+ * shortcut: a push between a reboot and the first unlock starts the app without its cloud until it
+ * is closed. Wait for the unlock in `cabricodeAuth.ts` if anyone meets that.
+ */
 export const cloudAddress = createCloudAddressStore({
   read: () => SecureStore.getItem(ADDRESS_KEY, options()),
   write: (json) => SecureStore.setItem(ADDRESS_KEY, json, options()),

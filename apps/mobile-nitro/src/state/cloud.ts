@@ -27,6 +27,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { RelayHostRequest } from "@t3tools/contracts/relay";
+import { checkCloudAddress, type CloudAddressProblem } from "@t3tools/shared/cabricodeCloudAddress";
+import { configureHostedAppUrl } from "@t3tools/shared/connectAuth";
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -38,7 +40,7 @@ import {
   unregisterPushDevice,
 } from "../features/notifications/pushRegistration.ts";
 import { makeCabriCodeAuth } from "../cloud/cabricodeAuth.ts";
-import { HOSTED_APP_URL, RELAY_URL } from "../cloud/config.ts";
+import { cloudAddress, hostedAppUrl, relayUrl } from "../cloud/config.ts";
 import { connectionAtomRuntime, relayAtomRuntime } from "../connection/runtime.ts";
 import { onAppStateChange } from "../platform/deviceSignals.ts";
 import { platformFetch } from "../platform/globals.ts";
@@ -124,7 +126,7 @@ export function useManagedRelayHostRequests() {
 }
 
 const auth = makeCabriCodeAuth({
-  relayUrl: RELAY_URL,
+  relayUrl,
   storage: t3Platform,
   fetch: platformFetch,
 });
@@ -176,8 +178,10 @@ function deactivate(): void {
 }
 
 async function readAccount(): Promise<void> {
+  // Throws while the keychain is locked, where the address cannot be read either.
   const session = await auth.port.getSession();
-  if (session === null) deactivate();
+  // A session without an address is from a build that had its cloud built in.
+  if (session === null || relayUrl() === "") deactivate();
   else activate(session.user);
 }
 
@@ -198,27 +202,6 @@ export function startCloudAccount(): Promise<void> {
       .finally(() => markStartupPhase("Account restore finished"));
   }
   return started;
-}
-
-export async function completeConnectMfa(
-  proof: Parameters<typeof auth.completeMfa>[0],
-): Promise<void> {
-  await auth.completeMfa(proof);
-  await readAccount();
-}
-
-export const previewInvitation = auth.previewInvitation;
-
-/**
- * Joins the inviting organization, with a new account when the invited email has none. Resolves
- * with a challenge for `completeConnectMfa` when the account it has also wants a code.
- */
-export async function joinConnectOrganization(
-  join: Parameters<typeof auth.joinOrganization>[0],
-): Promise<string | null> {
-  const challenge = await auth.joinOrganization(join);
-  if (challenge === null) await readAccount();
-  return challenge;
 }
 
 const resetRelayTokenCache = createRuntimeCommand(connectionAtomRuntime, {
@@ -243,10 +226,25 @@ export async function signOutOfConnect(): Promise<void> {
   await auth.signOut();
 }
 
+/**
+ * Moves this app to the cloud at the entered address, once everything of the old one is gone.
+ * Answers what is wrong with an address it did not use.
+ */
+export async function changeCloudAddress(entered: string): Promise<CloudAddressProblem | null> {
+  const checked = await checkCloudAddress(entered, platformFetch);
+  if (checked.status !== "ok") return checked.status;
+  if (checked.relayUrl !== relayUrl()) await signOutOfConnect();
+  pendingSignIn = null;
+  cloudAddress.save(checked);
+  configureHostedAppUrl(checked.hostedAppUrl);
+  appAtomRegistry.refresh(cabricodeAccount.ssoProvidersAtom);
+  return null;
+}
+
 /** The signed-in person's organizations, password and sessions. */
 export const cabricodeAccount = createAccountAtoms(relayAtomRuntime, {
   label: "nitro:cabricode",
-  relayUrl: () => RELAY_URL,
+  relayUrl,
 });
 
 export const inviteMember = auth.inviteMember;
@@ -290,7 +288,7 @@ export function startBrowserSignIn(providerId?: string): void {
   pendingSignIn = createNativeSignIn((length) => new Uint8Array(t3Platform().randomBytes(length)));
   openUrl(
     buildNativeSignInUrl({
-      appUrl: HOSTED_APP_URL,
+      appUrl: hostedAppUrl(),
       scheme: signInScheme(),
       signIn: pendingSignIn,
       ...(providerId === undefined ? {} : { providerId }),

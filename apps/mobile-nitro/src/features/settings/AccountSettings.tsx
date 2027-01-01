@@ -21,7 +21,7 @@ import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
-import { HOSTED_APP_URL } from "../../cloud/config.ts";
+import { hostedAppUrl } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { copyText, openUrl } from "../../platform/native.ts";
 import {
@@ -103,7 +103,7 @@ async function invite(organization: Organization): Promise<void> {
     ];
   if (role === undefined) return;
   const created = await inviteMember(organization.id, { email, role: role.value });
-  const url = new URL(created.invitePath, HOSTED_APP_URL).toString();
+  const url = new URL(created.invitePath, hostedAppUrl()).toString();
   const choice = await showAlert(
     mNow(msg("Invitation link")),
     `${mNow(msg`Only ${{ email: created.invitation.email }} can use this link.`)}\n\n${url}`,

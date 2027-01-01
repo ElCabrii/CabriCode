@@ -109,7 +109,7 @@ function parseObject(json: string | null | undefined): Record<string, unknown> |
   }
 }
 
-/** The address a phone app keeps. Storage that is still locked reads as no address. */
+/** The address a phone app keeps. Storage that is still locked reads as none, and is read again. */
 export function createCloudAddressStore(storage: {
   readonly read: () => string | null | undefined;
   readonly write: (json: string) => void;
@@ -119,29 +119,38 @@ export function createCloudAddressStore(storage: {
    */
   readonly readOlderTokens?: () => string | null | undefined;
 }) {
-  const load = (): SavedCloudAddress | null => {
+  let saved: SavedCloudAddress | null | undefined;
+  const current = (): SavedCloudAddress | null => {
+    if (saved !== undefined) return saved;
+    let json: string | null | undefined;
     try {
-      const stored = parseObject(storage.read());
-      const relayUrl = secureOrigin(stored?.relayUrl);
-      if (relayUrl === null) return null;
-      const hostedAppUrl = secureOrigin(stored?.hostedAppUrl) ?? relayUrl;
-      return { relayUrl, hostedAppUrl, signInNext: stored?.signInNext === true };
+      json = storage.read();
     } catch {
       return null;
     }
+    const stored = parseObject(json);
+    const relayUrl = secureOrigin(stored?.relayUrl);
+    saved =
+      relayUrl === null
+        ? null
+        : {
+            relayUrl,
+            hostedAppUrl: secureOrigin(stored?.hostedAppUrl) ?? relayUrl,
+            signInNext: stored?.signInNext === true,
+          };
+    return saved;
   };
-  let saved = load();
   const save = (address: SavedCloudAddress) => {
     storage.write(JSON.stringify(address));
     saved = address;
   };
   return {
-    current: (): CloudAddress | null => saved,
+    current: (): CloudAddress | null => current(),
     save: ({ relayUrl, hostedAppUrl, signInNext = false }: SavedCloudAddress) =>
       save({ relayUrl, hostedAppUrl, signInNext }),
     /** For a build without an address: the one an older build used, which is kept from then on. */
     recover: (): CloudAddress | null => {
-      if (saved !== null) return saved;
+      if (current() !== null) return current();
       try {
         const entries = parseObject(storage.readOlderTokens?.())?.entries;
         const relayUrl = Array.isArray(entries) ? secureOrigin(entries.at(-1)?.relayUrl) : null;
@@ -149,12 +158,13 @@ export function createCloudAddressStore(storage: {
       } catch {
         // Locked, so the app asks for the address.
       }
-      return saved;
+      return current();
     },
     /** True once after the restart that follows `signInNext`. */
     takeSignInNext: (): boolean => {
-      if (saved?.signInNext !== true) return false;
-      save({ relayUrl: saved.relayUrl, hostedAppUrl: saved.hostedAppUrl });
+      const address = current();
+      if (address?.signInNext !== true) return false;
+      save({ relayUrl: address.relayUrl, hostedAppUrl: address.hostedAppUrl });
       return true;
     },
   };

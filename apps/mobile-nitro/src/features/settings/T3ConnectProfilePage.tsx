@@ -1,9 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import {
-  errorDisplayMessage,
-  findErrorTraceId,
-  translatableError,
-} from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, findErrorTraceId } from "@t3tools/client-runtime/errors";
 import {
   hostRequestObservedLabel,
   managedRelaySessionAtom,
@@ -22,6 +18,7 @@ import {
   type RelayClientEnvironmentRecord,
   type RelayHostRequest,
 } from "@t3tools/contracts/relay";
+import { cloudAddressHost } from "@t3tools/shared/cabricodeCloudAddress";
 import { T3UIKit } from "app-t3uikit";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -50,9 +47,9 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { RELAY_URL } from "../../cloud/config.ts";
+import { relayUrl } from "../../cloud/config.ts";
 import { AccountOrganizations, AccountSecurity } from "./AccountSettings.tsx";
-import { AccountSignInForm } from "./AccountSignInForm.tsx";
+import { AccountSignInForm, CloudAddressPage } from "./AccountSignInForm.tsx";
 import { requestConnectOnboarding } from "./connectOnboarding.ts";
 import { ProfileButtonRow, ProfileCell, ProfileRow, ProfileSectionHeader } from "./ProfileRows.tsx";
 import { chooseOption, confirmAlert, showAlert } from "../../ui/uikit.ts";
@@ -97,10 +94,28 @@ let native: T3UIKit | undefined;
 const uikit = () => (native ??= new T3UIKit());
 
 /** What the open account sheet shows. Fixed while it is open, so it never swaps as it closes. */
-const accountSheetAtom = Atom.make<"closed" | "sign-in" | "profile">("closed").pipe(
+const accountSheetAtom = Atom.make<"closed" | "sign-in" | "profile" | "address">("closed").pipe(
   Atom.keepAlive,
   Atom.withLabel("nitro:t3-connect:account-sheet"),
 );
+
+/** The cloud a link named. The address page asks the person about it; nothing connects before. */
+const offeredCloudAddressAtom = Atom.make<string | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("nitro:t3-connect:offered-cloud-address"),
+);
+
+/** Opens the address page for `cabricode://connect?cloud=…`. */
+export function offerCloudAddress(offered: string): void {
+  if (offered !== relayUrl()) appAtomRegistry.set(offeredCloudAddressAtom, offered);
+  if (appAtomRegistry.get(accountSheetOpenAtom)) appAtomRegistry.set(accountSheetAtom, firstPage());
+  else openAccount();
+}
+
+function firstPage(): "sign-in" | "profile" | "address" {
+  if (relayUrl() === "" || appAtomRegistry.get(offeredCloudAddressAtom) !== null) return "address";
+  return appAtomRegistry.get(cloudAccountAtom) === null ? "sign-in" : "profile";
+}
 
 export const accountSheetOpenAtom = Atom.make((get) => get(accountSheetAtom) !== "closed").pipe(
   Atom.withLabel("nitro:t3-connect:account-sheet-open"),
@@ -124,13 +139,25 @@ export async function finishAccountSignIn(url: string): Promise<void> {
   }
 }
 
+const changeAddress = () => appAtomRegistry.set(accountSheetAtom, "address");
+
 function AccountSheet() {
   const page = useAtomValue(accountSheetAtom);
+  const offered = useAtomValue(offeredCloudAddressAtom);
+  const showFirstPage = () => {
+    appAtomRegistry.set(offeredCloudAddressAtom, null);
+    appAtomRegistry.set(accountSheetAtom, firstPage());
+  };
   if (page === "closed") return null;
-  return page === "profile" ? (
-    <T3ConnectProfilePage />
-  ) : (
-    <AccountSignInForm onSignedIn={closeSignInSheet} />
+  if (page === "profile") return <T3ConnectProfilePage />;
+  if (page === "sign-in") return <AccountSignInForm onChangeAddress={changeAddress} />;
+  return (
+    <CloudAddressPage
+      key={offered ?? "entered"}
+      offered={offered}
+      onSaved={showFirstPage}
+      {...(relayUrl() === "" ? {} : { onBack: showFirstPage })}
+    />
   );
 }
 
@@ -453,6 +480,11 @@ Trace ID: ${{ traceId }}`)
     >
       <View key="account">
         <ProfileRow title={account?.email ?? ""} subtitle={m(msg("Signed in"))} />
+        <ProfileRow
+          title={cloudAddressHost(relayUrl())}
+          subtitle={m(msg("Your organization's CabriCode address"))}
+        />
+        <ProfileButtonRow label={m(msg("Change the address"))} onPress={changeAddress} />
         <ProfileButtonRow label={m(msg("Sign out"))} destructive onPress={() => void signOut()} />
       </View>
       <AccountOrganizations key="organizations" />
@@ -490,7 +522,6 @@ export function openAccount(): void {
 }
 
 async function presentAccount(): Promise<void> {
-  if (RELAY_URL === "") throw translatableError(msg("This build has no account server."));
   await startCloudAccount();
   if (appAtomRegistry.get(accountSheetOpenAtom)) return;
   if (accountPage === undefined) {
@@ -507,7 +538,7 @@ async function presentAccount(): Promise<void> {
     managedRelayQueries.refreshHostRequests(appAtomRegistry, before);
     managedRelayQueries.refreshEnvironments(appAtomRegistry, before);
   }
-  appAtomRegistry.set(accountSheetAtom, before === null ? "sign-in" : "profile");
+  appAtomRegistry.set(accountSheetAtom, firstPage());
   uikit().presentSheet(
     accountPage,
     mNow(msg("Account")),
@@ -516,6 +547,7 @@ async function presentAccount(): Promise<void> {
     () => {},
     () => {
       appAtomRegistry.set(accountSheetAtom, "closed");
+      appAtomRegistry.set(offeredCloudAddressAtom, null);
       const after = appAtomRegistry.get(cloudAccountAtom)?.userId ?? null;
       if (after !== null && after !== before) {
         void requestConnectOnboarding(after).catch(() => undefined);

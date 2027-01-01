@@ -6,9 +6,9 @@ import {
 import { relayAtomRuntime } from "../connection/runtime.ts";
 import { environmentSession } from "../state/server.ts";
 import { environmentServerConfigsAtom } from "../state/threadList.ts";
-import { HOSTED_APP_URL, RELAY_URL } from "./config.ts";
+import { hostedAppUrl, relayUrl } from "./config.ts";
 
-const options = { label: "nitro:cabricode", relayUrl: () => RELAY_URL };
+const options = { label: "nitro:cabricode", relayUrl };
 
 export const {
   organizationsAtom: sharingOrganizationsAtom,
@@ -28,4 +28,4 @@ export const canShareSnapshotAtom = createCanShareSnapshotAtom({
  * secret is never kept, so for one this is the page its organization's members read.
  */
 export const sharedSnapshotUrl = (id: string) =>
-  new URL(`/shared/${encodeURIComponent(id)}`, HOSTED_APP_URL).toString();
+  new URL(`/shared/${encodeURIComponent(id)}`, hostedAppUrl()).toString();

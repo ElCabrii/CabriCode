@@ -110,9 +110,9 @@ describe("createCloudAddressStore", () => {
   /** Each call is the app after a restart, on the same phone. */
   const phone = (initial: string | null = null, olderTokens: string | null = null) => {
     let stored = initial;
-    return (locked = false) => {
+    return (isLocked = () => false) => {
       const read = (value: string | null) => {
-        if (locked) throw new Error("User interaction is not allowed.");
+        if (isLocked()) throw new Error("User interaction is not allowed.");
         return value;
       };
       return createCloudAddressStore({
@@ -136,9 +136,17 @@ describe("createCloudAddressStore", () => {
     expect(launch().current()).toMatchObject(entered);
   });
 
+  it("reads the address once the phone is unlocked", () => {
+    let locked = true;
+    const store = phone(JSON.stringify(entered))(() => locked);
+    expect(store.current()).toBeNull();
+    locked = false;
+    expect(store.current()).toMatchObject(entered);
+  });
+
   it("keeps the cloud an older build had built in", () => {
     const launch = phone(null, JSON.stringify({ entries: [{ relayUrl: "https://old.example" }] }));
-    expect(launch(true).recover()).toBeNull();
+    expect(launch(() => true).recover()).toBeNull();
     expect(launch().current()).toBeNull();
     expect(launch().recover()?.relayUrl).toBe("https://old.example");
     expect(launch().current()?.relayUrl).toBe("https://old.example");

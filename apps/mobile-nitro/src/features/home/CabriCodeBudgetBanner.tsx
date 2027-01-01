@@ -8,7 +8,7 @@ import {
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
-import { RELAY_URL } from "../../cloud/config.ts";
+import { relayUrl } from "../../cloud/config.ts";
 import { relayAtomRuntime } from "../../connection/runtime.ts";
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { cabricodeAccount } from "../../state/cloud.ts";
@@ -19,7 +19,7 @@ import { useTheme } from "../../ui/theme.ts";
 
 const { noticesAtom } = createBudgetStatusAtoms(relayAtomRuntime, {
   label: "nitro:cabricode",
-  relayUrl: () => RELAY_URL,
+  relayUrl,
   activeOrgAtom: cabricodeAccount.activeOrgAtom,
 });
 

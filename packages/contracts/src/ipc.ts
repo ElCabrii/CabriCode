@@ -1135,8 +1135,9 @@ export interface DesktopCloudAuth {
   signOut: () => Promise<void>;
   onSessionChanged: (listener: () => void) => () => void;
   /**
-   * Checks an address a person entered, then signs out of the current cloud, saves the new one,
-   * reloads the window and opens the sign-in page. Anything but `ok` changed nothing.
+   * Checks an address a person entered, then unlinks this computer from the current cloud, signs out
+   * of it, saves the new one, reloads the window and opens the sign-in page. Anything but `ok`
+   * changed nothing.
    */
   setAddress?: (address: string) => Promise<DesktopCloudAddressResult>;
 }

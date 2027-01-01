@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CLOUD_CLI_OAUTH_TOKEN_SECRET, RELAY_URL_SECRET } from "./config.ts";
 
-export const CLOUD_ADDRESS_SECRET = "cabricode-cloud-address";
+const CLOUD_ADDRESS_SECRET = "cabricode-cloud-address";
 
 const SavedAddress = Schema.fromJsonString(
   Schema.Struct({ relayUrl: Schema.String, hostedAppUrl: Schema.String }),

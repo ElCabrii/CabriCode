@@ -17,7 +17,7 @@ import type {
   RelayDeviceRegistrationRequest,
 } from "@t3tools/contracts/relay";
 import { threadPath } from "@t3tools/shared/cabricodeNotificationPaths";
-import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -764,8 +764,15 @@ export const layer = Layer.effect(
         const now = yield* Clock.currentTimeMillis;
         yield* db.transaction("publish-agent-activity", async (tx) => {
           const event = state && agentEventOf(state.phase);
+          const links = await selectActiveLinks(
+            tx,
+            and(
+              eq(environmentLinks.environmentId, environmentId),
+              eq(environmentLinks.environmentPublicKey, environmentPublicKey),
+            )!,
+          );
           // Answered before anybody was told. A result stays: machines clear a thread after it.
-          if (event?.type !== "agent_needs_you") {
+          if (event?.type !== "agent_needs_you" && links.length > 0) {
             await tx
               .update(notifications)
               .set({ status: "dropped", title: "", body: "", path: "" })
@@ -774,6 +781,12 @@ export const layer = Layer.effect(
                   eq(notifications.status, "pending"),
                   eq(notifications.type, "agent_needs_you"),
                   sql`${notifications.subject} @> ${JSON.stringify({ kind: "thread", environmentId, threadId })}::jsonb`,
+                  // Someone else may have linked another machine under the same id.
+                  or(
+                    ...links.map(({ orgId, ownerUserId }) =>
+                      and(eq(notifications.orgId, orgId), eq(notifications.userId, ownerUserId)),
+                    ),
+                  ),
                 ),
               );
           }
@@ -783,13 +796,6 @@ export const layer = Layer.effect(
             Option.getOrElse(() => 0),
           );
           if (event.type !== "agent_needs_you" && now - updatedAt > RESULT_FRESH_MS) return;
-          const links = await selectActiveLinks(
-            tx,
-            and(
-              eq(environmentLinks.environmentId, environmentId),
-              eq(environmentLinks.environmentPublicKey, environmentPublicKey),
-            )!,
-          );
           for (const { orgId, ownerUserId } of links) {
             await enqueueNotification(tx, {
               type: event.type,

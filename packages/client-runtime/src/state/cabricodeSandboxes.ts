@@ -114,7 +114,7 @@ export const isLiveSandbox = ({ status }: Pick<CabriCodeSandbox, "status">) =>
 export const canExtendSandbox = (
   sandbox: Pick<CabriCodeSandbox, "status" | "idleExpiresAt" | "maxExpiresAt">,
 ) => isLiveSandbox(sandbox) && sandbox.idleExpiresAt !== sandbox.maxExpiresAt;
-export const hasSandboxEnded = ({ status }: Pick<CabriCodeSandbox, "status">) =>
+const hasSandboxEnded = ({ status }: Pick<CabriCodeSandbox, "status">) =>
   status === "stopped" || status === "failed";
 
 /** Enough to see why a launch failed. The dashboard has the rest. */

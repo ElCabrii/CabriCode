@@ -477,7 +477,7 @@ Under **Analytics → Budgets & Alerts**, an owner or admin sets what the organi
 - Months start and end in UTC. A team counts what its current members used in the month.
 - Each budget sends two alerts a month at most: `analytics.budget_warning` and `analytics.budget_exceeded`. Raising a limit doesn't send them again before the next month.
 
-To get the alerts, [add a webhook](#send-audit-events-to-your-own-tools) and choose **Budget alerts** under its events. Slack and PagerDuty expect their own message format, so send the webhook to an automation that turns our JSON into theirs.
+To get the alerts, [add a webhook](#send-audit-events-to-your-own-tools) and choose **Budget alerts** under its events. For a Slack channel, choose **Slack message** as the format. PagerDuty expects its own, so send the webhook to an automation that turns our JSON into it. Owners and admins also get the alerts as [notifications](./remote-access.md#mobile-notifications), and by email if your cloud sends any.
 
 ## Hand issues to agents
 
@@ -688,7 +688,7 @@ docker compose exec -T postgres pg_restore -U cabricode -d cabricode --clean --i
 docker compose up -d
 ```
 
-**Don't replace `BETTER_AUTH_SECRET` in place.** Follow [Change the secrets](#change-the-secrets) instead. It encrypts the key that your linked machines trust, the client secrets of single sign-on, the secrets of authenticator apps, the keys that sign policies, the signing secrets of webhooks, ChatOps webhooks, and sandbox templates, the AI provider keys that people saved, and webhooks that wait for a machine. With another value, the cloud doesn't start until you put the old one back. If the old one is lost, you can't recover any of them: every machine has to be linked again, every client secret entered again in the dashboard, two-factor authentication reset for everyone who uses it, every policy's signing key rotated, with its new bootstrap file installed, every webhook added again, the secret of every ChatOps webhook and sandbox template replaced, and every AI provider key saved again.
+**Don't replace `BETTER_AUTH_SECRET` in place.** Follow [Change the secrets](#change-the-secrets) instead. It encrypts the key that your linked machines trust, the client secrets of single sign-on, the secrets of authenticator apps, the keys that sign policies, the signing secrets of webhooks, ChatOps webhooks, and sandbox templates, the AI provider keys that people saved, the secrets that an organization or a team shares with its sandboxes, the key for browser notifications, and webhooks that wait for a machine. With another value, the cloud doesn't start until you put the old one back. If the old one is lost, you can't recover any of them: every machine has to be linked again, every client secret entered again in the dashboard, two-factor authentication reset for everyone who uses it, every policy's signing key rotated, with its new bootstrap file installed, every webhook added again, the secret of every ChatOps webhook and sandbox template replaced, every AI provider key and shared sandbox secret saved again, and the key for browser notifications [deleted](#if-the-old-value-leaked).
 
 ## Change the secrets
 
@@ -736,6 +736,12 @@ Don't wait in step 5. Whoever has the value and a copy of the database, or of a 
   Everyone has to sign in again, and the cloud then makes a new key. Linked machines stay linked. Afterwards, look through the audit log. If someone else used an account, choose **Revoke sessions** for it in **Users**: that also ends its API keys and what it has open on machines.
 
 - **The mint key**: [rotate it](#rotate-the-mint-key) and revoke the old one.
+- **Browser notifications**: delete their key in the `deploy` folder. The cloud makes a new one by itself. Each browser gets notifications again once CabriCode was opened there.
+
+  ```bash
+  docker compose exec -T postgres psql -U cabricode -d cabricode -c 'delete from cabricode_vapid_keys;'
+  ```
+
 - **Sandbox templates**: choose **Rotate secret** on each, and give the new one to its provisioner.
 - **Sandbox secrets**: replace each token under **Sandboxes → Secrets** where it was issued, and save the new one.
 - **Single sign-on**: create new client secrets at your identity provider, and enter them in the dashboard.

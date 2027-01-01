@@ -251,7 +251,7 @@ describe("a run", () => {
     ]);
   });
 
-  it("tells the people of its issue when it stops or waits, and not the owner of its thread", async () => {
+  it("tells the people of its issue when it stops or waits, and its thread's owner only once", async () => {
     const machine = await linkMachine();
     const scopeKey = await newScope();
     const { id: ruleId } = await newRule(scopeKey, machine);
@@ -273,8 +273,9 @@ describe("a run", () => {
     const running = { status: "running", threadId: "thread-told" };
     await done(machine.report(id, running));
     expect(await told()).toEqual([]);
-    await done(machine.report(id, { ...running, status: "waiting" }));
-    await done(machine.report(id, { ...running, status: "waiting" }));
+    const waiting = { ...running, status: "waiting", publishesActivity: true };
+    await done(machine.report(id, waiting));
+    await done(machine.report(id, waiting));
     expect(await told()).toEqual([member.id]);
 
     await instance.rows(
@@ -283,6 +284,15 @@ describe("a run", () => {
     await sweep();
     // No thread says that a machine went silent, so its owner hears of it here.
     expect((await told()).slice(1).toSorted()).toEqual([member.id, owner.id].toSorted());
+
+    // Nor does one whose activity stays on the machine, or that never began.
+    await done(machine.report(id, { ...running, status: "finished" }));
+    expect((await told()).slice(3).toSorted()).toEqual([member.id, owner.id].toSorted());
+    const again = (await done(start(issueKey, { ruleId }))).json;
+    await done(machine.claim(again.id));
+    const failed = { status: "failed", errorMessage: "No project.", publishesActivity: true };
+    await done(machine.report(again.id, failed));
+    expect((await told()).slice(5).toSorted()).toEqual([member.id, owner.id].toSorted());
   });
 
   it("stays with its machine when that is unlinked and linked again, and with no other", async () => {
@@ -709,6 +719,8 @@ describe("a Slack command", () => {
       }),
     );
     await answer();
+    // The server's own worker may have taken it first, and still be sending.
+    await expect.poll(() => receiver.received.length).toBe(1);
     await answer();
     expect(receiver.received).toHaveLength(1);
     expect(receiver.received[0]!.json.response_type).toBe("ephemeral");
@@ -722,6 +734,7 @@ describe("a Slack command", () => {
       `update cabricode_issue_dispatches set created_at = now() - interval '26 minutes' where status = 'queued' and reply_url_encrypted is not null`,
     );
     await answer();
+    await expect.poll(() => receiver.received.length).toBe(2);
     expect(receiver.received.at(-1)!.json.text).toContain("No machine has taken it yet");
     await receiver.stop();
   });

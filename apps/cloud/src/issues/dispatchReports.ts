@@ -215,7 +215,9 @@ export const applyReport = async (
   }
   const { status } = input;
   if (status !== row.status && status !== "running" && status !== "completed") {
-    await notifyRun(tx, row, lockedIssue, issueKey, status, ownerUserId);
+    const isPublished = threadId !== null && "publishesActivity" in input;
+    const heardOf = isPublished && input.publishesActivity === true ? ownerUserId : null;
+    await notifyRun(tx, row, lockedIssue, issueKey, status, heardOf);
   }
   return { row: saved!, isNews, isLinked };
 };

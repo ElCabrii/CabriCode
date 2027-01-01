@@ -319,6 +319,7 @@ describe("the agents that work on them", () => {
           {
             status: "finished",
             threadId: "thread-2",
+            publishesActivity: false,
             pullRequestUrls: ["https://git.test/web/pull/1"],
             resultText: expect.stringMatching(/^Fixed in (?!.*(ana|abcdefgh))/u),
           },
@@ -349,7 +350,15 @@ describe("the agents that work on them", () => {
       threads["thread-1"] = thread("running", { pullRequests: [{ url, source: "agent" }] });
       yield* pass(60);
       expect(yield* Queue.takeAll(machine.reports)).toEqual([
-        ["d-1", { status: "running", threadId: "thread-1", pullRequestUrls: [url] }],
+        [
+          "d-1",
+          {
+            status: "running",
+            threadId: "thread-1",
+            publishesActivity: false,
+            pullRequestUrls: [url],
+          },
+        ],
       ]);
     }),
   );

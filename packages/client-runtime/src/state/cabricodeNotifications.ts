@@ -23,7 +23,7 @@ import { createAtomCommandScheduler, createRuntimeCommand } from "./runtime.ts";
 export const CLOUD_SENDS_LIVE_ACTIVITIES: boolean = false;
 
 /** In the order to show them. */
-export const NOTIFICATION_TITLES: Readonly<Record<CabriCodeNotificationType, string>> = {
+const NOTIFICATION_TITLES: Readonly<Record<CabriCodeNotificationType, string>> = {
   agent_needs_you: msg("An agent needs an approval or an answer"),
   agent_failed: msg("An agent failed"),
   agent_finished: msg("An agent finished"),

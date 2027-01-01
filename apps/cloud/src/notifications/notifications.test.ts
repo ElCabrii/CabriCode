@@ -230,10 +230,10 @@ const linkMachine = (ownerUserId: string) =>
     wsBaseUrl: "ws://127.0.0.1:1/ws",
     managedTunnelsEnabled: false,
   });
-const publish = (phase: string | null, updatedAt = new Date()) =>
+const publish = (phase: string | null, updatedAt = new Date(), machine = MACHINE) =>
   running.use((all) =>
     all.publishActivity({
-      ...MACHINE,
+      ...machine,
       threadId: "thread-1",
       state:
         phase === null
@@ -524,6 +524,15 @@ describe("agent activity", () => {
     await publish("completed");
     // Machines clear a thread a moment after its result.
     await publish(null);
+    await deliver();
+    expect(services.browser.received).toHaveLength(1);
+  });
+
+  it("is not withdrawn by another machine under the same id", async () => {
+    await linkMachine("ada");
+    await subscribe("ada");
+    await publish("waiting_for_approval");
+    await publish(null, undefined, { ...MACHINE, environmentPublicKey: "another" });
     await deliver();
     expect(services.browser.received).toHaveLength(1);
   });

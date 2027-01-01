@@ -37,6 +37,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { readDispatchProgress } from "./cabricodeDispatchProgress.ts";
+import { readAgentActivityPublishingActive } from "./config.ts";
 
 /** For a change the event stream missed. Otherwise work starts within a second or two. */
 const POLL_INTERVAL_MS = 60_000;
@@ -307,7 +308,10 @@ const run = Effect.gen(function* () {
         errorMessage: "The machine restarted before the agent began.",
       } as const;
     }
-    return yield* readDispatchProgress(threads, threadId);
+    return {
+      ...(yield* readDispatchProgress(threads, threadId)),
+      publishesActivity: yield* readAgentActivityPublishingActive(secrets),
+    };
   });
 
   const unsettled: Unsettled = new Map();

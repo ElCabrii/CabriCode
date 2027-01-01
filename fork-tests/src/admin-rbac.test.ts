@@ -137,6 +137,7 @@ interface Target {
   readonly themeId: string;
   readonly skillId: string;
   readonly sandboxTemplateId: string;
+  readonly secretId: string;
   readonly instanceId: string;
   readonly webhookId: string;
   readonly deliveryId: string;
@@ -253,6 +254,7 @@ const SANDBOX_TEMPLATE = {
   provisionerUrl: "https://provisioner.invalid/hook",
   config: {},
 };
+const SECRET = { envVarName: "MINE", secret: "s3cret" };
 /** In an order in which one target can take them all. */
 const SANDBOX_ROUTES: Record<string, object | undefined> = {
   "GET /v1/admin/orgs/:orgId/sandbox-templates": undefined,
@@ -261,6 +263,9 @@ const SANDBOX_ROUTES: Record<string, object | undefined> = {
   "POST /v1/admin/orgs/:orgId/sandbox-templates/:templateId/rotate-secret": undefined,
   "DELETE /v1/admin/orgs/:orgId/sandbox-templates/:templateId": undefined,
   "POST /v1/admin/sandboxes/:instanceId/stop": undefined,
+  "GET /v1/admin/orgs/:orgId/secrets": undefined,
+  "PUT /v1/admin/orgs/:orgId/secrets": SECRET,
+  "DELETE /v1/admin/orgs/:orgId/secrets/:secretId": undefined,
 };
 
 const RULE = {
@@ -503,7 +508,7 @@ const newSkill = async (by: CloudUser, orgId: string): Promise<string> =>
   ).json.id;
 
 let sandboxes = 0;
-/** A template, and a sandbox that runs without one, as no provisioner answers here. */
+/** A template, a secret, and a sandbox that runs without one, as no provisioner answers here. */
 const newSandbox = async (by: CloudUser, orgId: string) => {
   const slug = `template-${++sandboxes}`;
   const path = `/v1/admin/orgs/${orgId}/sandbox-templates`;
@@ -514,7 +519,9 @@ const newSandbox = async (by: CloudUser, orgId: string) => {
       (id, org_id, requested_by_user_id, label, status, idle_expires_at, max_expires_at, last_activity_at)
     values ('${instanceId}', '${orgId}', '${by.id}', 'Mine', 'running',
       now() + interval '1 hour', now() + interval '1 hour', now())`);
-  return { sandboxTemplateId: made.json.template.id, instanceId };
+  const secret = { ...SECRET, envVarName: `SECRET_${sandboxes}` };
+  const saved = await done(by.api("PUT", `/v1/admin/orgs/${orgId}/secrets`, secret));
+  return { sandboxTemplateId: made.json.template.id, instanceId, secretId: saved.json.id };
 };
 /** An org's admins get no SCIM token, so `ownedBy` makes it for them. */
 const newIntegrations = async (by: CloudUser, orgId: string, ownedBy = by) => {
@@ -630,6 +637,7 @@ const stateOf = async ({ orgId, userId }: Target) => ({
   sandboxTemplates: await rows(
     `select * from cabricode_sandbox_templates where org_id = '${orgId}' order by id`,
   ),
+  secrets: await rows(`select * from cabricode_org_secrets where org_id = '${orgId}' order by id`),
   sandboxes: await rows(
     `select * from cabricode_sandbox_instances where org_id = '${orgId}' order by id`,
   ),
@@ -774,11 +782,11 @@ describe("the admin API", () => {
       expect(await statusesOf(who.api, foreign, theirs)).toEqual(all(foreign, 404));
       // Nor does naming another org's things under one's own org reach them.
       const byChildId = Object.entries(ORG_ROUTES).filter(([route]) =>
-        /:orgId\/(.*:(memberId|teamId|invitationId|environmentId|scopeKey|ruleId|dispatchId|endpointId|keyId|serverId|budgetId|themeId|skillId)|sandbox-templates\/:templateId)/u.test(
+        /:orgId\/(.*:(memberId|teamId|invitationId|environmentId|scopeKey|ruleId|dispatchId|endpointId|keyId|serverId|budgetId|themeId|skillId|secretId)|sandbox-templates\/:templateId)/u.test(
           route,
         ),
       );
-      expect(byChildId).toHaveLength(40);
+      expect(byChildId).toHaveLength(41);
       expect(await statusesOf(who.api, byChildId, { ...theirs, orgId: ours.orgId })).toEqual(
         all(byChildId, 404),
       );

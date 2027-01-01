@@ -24,7 +24,8 @@ A cloud belongs to whoever hosts it: you or your organization. Its database hold
 - Sandboxes that you launched, with their name, repository address, and branch.
 - The devices on which you turned on push, and what you chose to be told about. Notifications are kept for up to 7 days, without their text once they are sent.
 - Webhook requests for a machine that is offline, for up to 24 hours, only if you turned on [**Hold webhooks while offline**](./project-settings.md#webhook-automations). They are encrypted, but the server can decrypt them to deliver them.
-- The prompt of every issue that was [handed to an agent](./self-hosting.md#hand-issues-to-agents), which includes the issue's text.
+- The prompt of every issue that was [handed to an agent](./self-hosting.md#hand-issues-to-agents), which includes the issue's text, and what came of it: the agent's last message, cut to 2,000 characters, which may quote code, and the addresses of its pull requests. Whoever filed the issue with a Slack command gets that message in Slack too.
+- Secrets that your organization or a team shares with its sandboxes. They are encrypted, but the server can decrypt them to start a sandbox.
 - What administrators set up: skills, prompts, agent profiles, themes, policies, MCP servers, budgets, dispatch rules, sandbox templates, webhooks, and single sign-on.
 - Token counts and cost per day and model, only if an administrator turned on [usage analytics](./self-hosting.md#see-how-your-team-uses-its-agents).
 - An audit log of sign-ins and administrative changes, by default for 365 days.

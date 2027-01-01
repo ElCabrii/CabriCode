@@ -719,6 +719,8 @@ export type CabriCodeDispatchCompleteInput = typeof CabriCodeDispatchCompleteInp
 export const CabriCodeDispatchReportInput = Schema.Struct({
   ...CabriCodeDispatchCompleteInput.fields,
   status: Schema.Literals(["running", "waiting", "finished", "failed"]),
+  /** Whether the machine also publishes the thread, which tells its owner the same. */
+  publishesActivity: Schema.optional(Schema.Boolean),
   /** What the agent said last, for the issue. */
   resultText: Schema.optional(
     TrimmedNonEmptyString.check(

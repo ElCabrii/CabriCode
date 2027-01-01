@@ -230,7 +230,8 @@ export const utilization = (limits: Limits, { currentUsdMicros, currentTokens }:
 
 /**
  * Why no agent may start by itself on someone's account now, or undefined. Ask it right before an
- * automatic start, with whoever its usage will count for. A person's own work never asks.
+ * automatic start, with whoever its usage will count for. Of what a person starts, only a
+ * sandbox asks.
  */
 export const automationPause = async (
   tx: CloudDb.CloudDatabase,

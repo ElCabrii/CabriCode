@@ -10,6 +10,7 @@ import {
   type EnvironmentCloudLinkStateResult,
   EnvironmentHttpApi,
 } from "@t3tools/contracts/environmentHttp";
+import { hostedAppUrl } from "@t3tools/shared/connectAuth";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,7 +23,6 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as CloudLink from "../cloud/CloudLink.ts";
-import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
@@ -90,25 +90,26 @@ export const layerWithLinkState = <E = never>(
       const oauth = yield* McpOAuth.McpOAuth;
       const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-      const hostedAppUrl = yield* hostedAppUrlConfig.pipe(Effect.orElseSucceed(() => undefined));
       // T3 Connect serves this host, so the owner can approve on the hosted app by signing in there.
       const hostedApprovalUrl = (issuer: string, search: string) =>
         readLinkState().pipe(
-          Effect.flatMap((state) =>
-            hostedAppUrl !== undefined &&
-            state.linked &&
-            !state.linkRevoked &&
-            state.tunnelHostname === new URL(issuer).hostname
+          Effect.flatMap((state) => {
+            // Read for each request: it follows the link, which can change while the server runs.
+            const appUrl = hostedAppUrl();
+            return appUrl !== undefined &&
+              state.linked &&
+              !state.linkRevoked &&
+              state.tunnelHostname === new URL(issuer).hostname
               ? serverEnvironment.getEnvironmentId.pipe(
                   Effect.map((environmentId) => {
-                    const url = new URL(HOSTED_APPROVAL_PATH, hostedAppUrl);
+                    const url = new URL(HOSTED_APPROVAL_PATH, appUrl);
                     url.search = search;
                     url.searchParams.set("environment", environmentId);
                     return Option.some(url.toString());
                   }),
                 )
-              : Effect.succeedNone,
-          ),
+              : Effect.succeedNone;
+          }),
           Effect.orElseSucceed(Option.none),
         );
       const protectedResource = () =>

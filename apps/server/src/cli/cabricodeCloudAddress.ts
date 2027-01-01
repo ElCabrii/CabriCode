@@ -62,16 +62,19 @@ export const chooseCloudAddress = Effect.fn("cli.connect.choose_cloud")(function
   const policy = yield* ManagedPolicy.ManagedPolicy;
   const check = (value: string) => Effect.promise(() => checkCloudAddress(value, fetchImpl));
 
+  const tokens = yield* CliTokenManager.CloudCliTokenManager;
   const use = (address: CloudAddress) =>
-    store
-      .save({ relayUrl: address.relayUrl, hostedAppUrl: address.hostedAppUrl })
-      .pipe(
-        Effect.andThen(
-          options.interactive === false
-            ? Effect.void
-            : Console.log(`Using ${cloudAddressHost(address.relayUrl)}.`),
-        ),
-      );
+    // A sign-in whose cloud nobody knows must not reach this one.
+    (current === undefined ? tokens.clear : Effect.void).pipe(
+      Effect.andThen(
+        store.save({ relayUrl: address.relayUrl, hostedAppUrl: address.hostedAppUrl }),
+      ),
+      Effect.andThen(
+        options.interactive === false
+          ? Effect.void
+          : Console.log(`Using ${cloudAddressHost(address.relayUrl)}.`),
+      ),
+    );
 
   const named = Option.isSome(options.cloud) ? parseCloudAddress(options.cloud.value) : undefined;
   if (named === null) return yield* fail(PROBLEMS.invalid);
@@ -111,7 +114,6 @@ export const chooseCloudAddress = Effect.fn("cli.connect.choose_cloud")(function
     }
     // A sign-in or link of the old cloud must never reach the new one.
     const secrets = yield* ServerSecretStore.ServerSecretStore;
-    const tokens = yield* CliTokenManager.CloudCliTokenManager;
     if (
       (yield* tokens.hasCredential.pipe(Effect.orElseSucceed(() => true))) ||
       Option.isSome(yield* secrets.get(RELAY_ENVIRONMENT_CREDENTIAL_SECRET))

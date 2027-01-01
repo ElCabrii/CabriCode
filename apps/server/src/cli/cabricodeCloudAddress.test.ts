@@ -123,6 +123,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       }),
     );
 
+    it.effect("never gets a sign-in whose cloud is unknown, and keeps to the one it names", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const token = { accessToken: "a", refreshToken: "of-the-old-cloud", expiresAtEpochMs: 0 };
+        // Signed in with the address in the environment or the build, then neither names it.
+        const unknown = yield* home;
+        yield* writeSecret(unknown, "cloud-cli-oauth-token", JSON.stringify(token));
+        expect((yield* connect(unknown, "other.example.com")).relayUrl).toBe(
+          "https://other.example.com",
+        );
+        expect(yield* fs.exists(`${unknown}/userdata/secrets/cloud-cli-oauth-token.bin`)).toBe(
+          false,
+        );
+
+        const named = yield* home;
+        yield* writeSecret(
+          named,
+          "cloud-cli-oauth-token",
+          JSON.stringify({ ...token, relayUrl: "https://code.example.com" }),
+        );
+        expect((yield* connect(named)).relayUrl).toBe("https://code.example.com");
+        expect((yield* connect(named, "other.example.com")).refused).toContain("connect logout");
+      }),
+    );
+
     it.effect("gives way to T3CODE_RELAY_URL, and never lends it the saved web app", () =>
       Effect.gen(function* () {
         const baseDir = yield* home;

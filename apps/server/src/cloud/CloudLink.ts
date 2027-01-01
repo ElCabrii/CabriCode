@@ -129,6 +129,7 @@ import {
   parseManagedEndpointLocalOrigin,
 } from "./linkChecks.ts";
 import * as CabriCodeOrgSkillLinks from "./CabriCodeOrgSkillLinks.ts";
+import * as CabriCodeWebApp from "./cabricodeWebApp.ts";
 import * as TurnAttributionStore from "./TurnAttributionStore.ts";
 import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "./updateHandoff.ts";
 
@@ -609,6 +610,9 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const attribution = yield* Effect.serviceOption(TurnAttributionStore.TurnAttributionStore);
   const orgSkillLinks = yield* Effect.serviceOption(CabriCodeOrgSkillLinks.CabriCodeOrgSkillLinks);
+  const refreshWebApp = yield* Effect.serviceOption(CabriCodeWebApp.CabriCodeWebApp).pipe(
+    Effect.map(Option.match({ onNone: () => Effect.void, onSome: (webApp) => webApp.refresh })),
+  );
 
   // Relay-signed text must not name a file directly; a digest is also a fixed, safe length.
   // Untraced: it runs twice per proof inside the health and mint spans.
@@ -939,6 +943,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
       // The linked user goes last: it marks a complete link that startup can recover. After a
       // partial write the machine stays unlinked, recovery skips it, and `--for` can ask again.
       yield* secrets.set(CLOUD_LINKED_USER_ID, stringToBytes(payload.cloudUserId));
+      yield* refreshWebApp;
       yield* requestAwarenessCatchUp();
       yield* resendHoldWebhooks;
       if (payload.endpointRuntime === null || options?.confirmedOrigin === undefined) {
@@ -1629,6 +1634,7 @@ const make = Effect.fn("CloudLink.make")(function* (options?: {
             // Also when the caller gives up: once the credential may be gone, its owed activity goes.
           ).pipe(Effect.ensuring(forgetAwarenessLink));
           yield* setCliDesiredCloudLink(false).pipe(withSecrets);
+          yield* refreshWebApp;
           // After the link is gone, so nobody can be let in again behind the sweep.
           yield* endCloudSessions;
           return {

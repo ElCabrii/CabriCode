@@ -96,9 +96,9 @@ const DESKTOP_BACKEND_ENV_NAMES = [
 ] as const;
 
 /**
- * Thread links and MCP approvals name the web app of the cloud in use. Read at launch, so a cloud
- * address changed later reaches the server at its next start. Its relay URL stays the server's own:
- * the `cabricode` command's sign-in belongs to that one.
+ * The web app that thread links name on a machine without a link; a linked server asks its cloud
+ * (`cabricodeWebApp.ts`). The relay URL stays the server's own: the `cabricode` command's sign-in
+ * belongs to that one.
  */
 const hostedAppEnv = (env: NodeJS.ProcessEnv): Record<string, string> => {
   const url = env.T3CODE_HOSTED_APP_URL ?? hostedAppUrl();

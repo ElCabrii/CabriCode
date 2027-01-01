@@ -4,6 +4,7 @@ import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -30,10 +31,10 @@ import { buildConnectOAuthAuthorizeUrl } from "@t3tools/shared/connectAuth";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
-import { cloudCliOAuthConfig, type CloudCliOAuthConfig } from "./publicConfig.ts";
+import { CLOUD_CLI_OAUTH_TOKEN_SECRET } from "./config.ts";
+import { cloudCliOAuthConfig, type CloudCliOAuthConfig, relayUrlConfig } from "./publicConfig.ts";
 import { renderLoopbackAuthorizationCompleteHtml } from "./cliAuthHtml.ts";
 
-const CLOUD_CLI_OAUTH_TOKEN_SECRET = "cloud-cli-oauth-token";
 const CLOUD_CLI_OAUTH_CALLBACK_TIMEOUT = Duration.minutes(10);
 const CLOUD_CLI_OAUTH_REFRESH_EARLY_MS = Duration.toMillis(Duration.minutes(5));
 const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
@@ -123,6 +124,8 @@ const PersistedToken = Schema.Struct({
   refreshToken: Schema.String,
   expiresAtEpochMs: Schema.Number,
   identity: Schema.optional(Schema.String),
+  /** The cloud that issued it. Missing on a token from before addresses could change. */
+  relayUrl: Schema.optional(Schema.String),
 });
 export type PersistedToken = typeof PersistedToken.Type;
 
@@ -283,7 +286,7 @@ const readTokenResponse = Effect.fn("cloud.cli_token.read_token_response")(funct
 
 const UserInfoResponse = Schema.Struct({ email: Schema.NonEmptyString });
 
-/** Adds whose account a new credential is; the cloud's ID token carries no email. */
+/** Adds which cloud and account a new credential is for; the cloud's ID token carries no email. */
 const withIdentity = Effect.fn("cloud.cli_token.with_identity")(function* (
   metadata: Pick<CloudCliOAuthConfig, "relayUrl">,
   token: PersistedToken,
@@ -300,7 +303,8 @@ const withIdentity = Effect.fn("cloud.cli_token.with_identity")(function* (
     // Only shown to the user, so signing in works without it.
     Effect.orElseSucceed(() => null),
   );
-  return { token: identity === null ? token : { ...token, identity }, identity };
+  const issued = { ...token, relayUrl: metadata.relayUrl };
+  return { token: identity === null ? issued : { ...issued, identity }, identity };
 });
 
 const exchangeToken = Effect.fn("cloud.cli_token.exchange")(function* (
@@ -488,7 +492,12 @@ export const make = Effect.gen(function* () {
   const read = Effect.fn("cloud.cli_token.read")(function* () {
     const encoded = yield* secrets.get(CLOUD_CLI_OAUTH_TOKEN_SECRET);
     if (Option.isNone(encoded)) return Option.none<PersistedToken>();
-    return Option.some(yield* decodePersistedToken(bytesToString(encoded.value)));
+    const token = yield* decodePersistedToken(bytesToString(encoded.value));
+    // One cloud must never get the other's token, so a sign-in of another cloud counts as none.
+    const relayUrl = yield* relayUrlConfig.pipe(Config.option);
+    return Option.isSome(relayUrl) && (token.relayUrl ?? relayUrl.value) !== relayUrl.value
+      ? Option.none()
+      : Option.some(token);
   });
 
   const refresh = Effect.fn("cloud.cli_token.refresh")(function* (token: PersistedToken) {
@@ -498,7 +507,11 @@ export const make = Effect.gen(function* () {
       refresh_token: token.refreshToken,
       client_id: metadata.clientId,
     });
-    return token.identity === undefined ? refreshed : { ...refreshed, identity: token.identity };
+    return {
+      ...refreshed,
+      relayUrl: metadata.relayUrl,
+      ...(token.identity === undefined ? {} : { identity: token.identity }),
+    };
   });
 
   const login = Effect.fn("cloud.cli_token.login")(function* () {

@@ -22,11 +22,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
-import { configureHostedAppUrl } from "@t3tools/shared/connectAuth";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
-import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -159,7 +157,6 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
-import { hostedAppUrlConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -241,6 +238,7 @@ import { cabriCodeHookBaseUrl } from "./cloud/cabricodeHookAddress.ts";
 import * as CabriCodeOrgSkillLinks from "./cloud/CabriCodeOrgSkillLinks.ts";
 import * as CabriCodeSkillSync from "./cloud/CabriCodeSkillSync.ts";
 import * as CabriCodeUsageReporter from "./cloud/CabriCodeUsageReporter.ts";
+import * as CabriCodeWebApp from "./cloud/cabricodeWebApp.ts";
 import * as CabriCodeTunnelClient from "./cloud/CabriCodeTunnelClient.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as TurnAttributionStore from "./cloud/TurnAttributionStore.ts";
@@ -956,7 +954,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(
-    Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, CabriCodeOrgSkillLinks.layer),
+    Layer.mergeAll(
+      EnvironmentTheme.layer,
+      HomeWidgets.layer,
+      CabriCodeOrgSkillLinks.layer,
+      CabriCodeWebApp.layer,
+    ),
   ),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
@@ -1137,14 +1140,6 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
-  ),
-  // Thread links agents read and write name this install's web app, when it has one.
-  Layer.effectDiscard(
-    hostedAppUrlConfig.pipe(
-      Config.option,
-      Effect.map((url) => configureHostedAppUrl(Option.getOrUndefined(url))),
-      Effect.ignore,
-    ),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(

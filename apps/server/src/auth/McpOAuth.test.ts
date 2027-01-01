@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { configureHostedAppUrl } from "@t3tools/shared/connectAuth";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -735,6 +736,8 @@ it.effect(
         withRoutes(
           (handler) =>
             Effect.gen(function* () {
+              // Known only after the server started, as when an app links it.
+              configureHostedAppUrl("https://app.example.test");
               const registered = yield* handler(
                 at("/oauth/mcp/register", {
                   method: "POST",
@@ -754,7 +757,7 @@ it.effect(
               return { location: response.headers.get("location")!, query: query.toString() };
             }),
           { ...notLinked, linked: true, tunnelHostname },
-        );
+        ).pipe(Effect.ensuring(Effect.sync(() => configureHostedAppUrl(undefined))));
 
       const onTunnel = yield* handoff("box.example.ts.net");
       const hosted = new URL(onTunnel.location);
@@ -767,13 +770,7 @@ it.effect(
       expect(elsewhere.location).toBe(`/connect-agent?${elsewhere.query}`);
       const peerLink = yield* handoff("box.example.ts.net", true);
       expect(peerLink.location).toBe(`/connect-agent?${peerLink.query}`);
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { T3CODE_HOSTED_APP_URL: "https://app.example.test" } }),
-        ),
-      ),
-    ),
+    }),
 );
 
 it.effect("one-click approves only access the browser session holds the scopes for", () =>

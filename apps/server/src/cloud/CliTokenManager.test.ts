@@ -232,6 +232,32 @@ it.effect(
     }),
 );
 
+it.effect("keeps a sign-in to the cloud that issued it", () => {
+  const sent: string[] = [];
+  return Effect.gen(function* () {
+    const manager = yield* CliTokenManager.CloudCliTokenManager;
+    const renewed = Option.getOrThrow(yield* manager.getExisting);
+    assert.equal(renewed.relayUrl, TEST_ENV.T3CODE_RELAY_URL);
+    assert.equal(sent.length, 1);
+
+    // Both of one of another cloud: one to renew, and one that could still be used.
+    for (const expiresAtEpochMs of [0, Number.MAX_SAFE_INTEGER]) {
+      yield* manager.store({ ...renewed, expiresAtEpochMs, relayUrl: "https://other.example.com" });
+      assert.isTrue(Option.isNone(yield* manager.getExisting));
+      assert.isFalse(yield* manager.hasCredential);
+    }
+    assert.equal(sent.length, 1);
+  }).pipe(
+    provideRefreshManager(
+      HttpClient.make((request) => {
+        sent.push(request.url);
+        const body = { access_token: "a", refresh_token: "b", expires_in: 3600, token_type: "" };
+        return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(body)));
+      }),
+    ),
+  );
+});
+
 it.effect.each([
   { status: 400, code: "invalid_grant", requiresLogin: true, diagnostic: true },
   { status: 403, code: "private-provider-secret", requiresLogin: true, diagnostic: false },

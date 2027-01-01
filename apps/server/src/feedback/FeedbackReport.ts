@@ -235,6 +235,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "cabricode harness sync",
   "cabricode harness status",
   "cabricode harness link-project",
+  "cabricode harness org-skills",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;

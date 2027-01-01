@@ -10,6 +10,7 @@ import {
   type CabriCodeLeaveOrgResult,
   type CabriCodeNotFoundError,
   type CabriCodeOrgId,
+  type CabriCodeProfileInput,
   type CabriCodeRateLimitError,
 } from "@t3tools/contracts/cabricodeCloud";
 import { hashPassword } from "better-auth/crypto";
@@ -29,11 +30,12 @@ import {
 import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
 import { deleteCredentials, deleteSession } from "../auth/credentials.ts";
 import { endMembership, isLastOwner, lockHandOver, lockMembers } from "../auth/memberships.ts";
-import { highestOrgRole } from "../auth/organizations.ts";
+import { highestOrgRole, parseRoles } from "../auth/organizations.ts";
+import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentSessions from "../environments/EnvironmentSessions.ts";
 import * as IssueStream from "../issues/IssueStream.ts";
-import { account, member, organization, session } from "../persistence/auth-schema.ts";
+import { account, member, organization, session, user } from "../persistence/auth-schema.ts";
 import { checkCurrentPassword } from "./currentPassword.ts";
 
 /** A person signed in with a session, and the request it goes into the audit log with. */
@@ -75,6 +77,10 @@ export class AccountService extends Context.Service<
       | CabriCodeRateLimitError
       | CloudDb.CloudDbError
     >;
+    readonly updateProfile: (
+      caller: AccountCaller,
+      input: CabriCodeProfileInput,
+    ) => Effect.Effect<void, CloudDb.CloudDbError>;
     readonly listSessions: (
       caller: AccountCaller,
     ) => Effect.Effect<ReadonlyArray<CabriCodeAccountSession>, CloudDb.CloudDbError>;
@@ -93,6 +99,11 @@ const by = ({ userId, headers }: AccountCaller) => ({ endedByUserId: userId, hea
 const ownSession = ({ userId, sessionId }: AccountCaller) =>
   and(eq(session.id, sessionId), eq(session.userId, userId));
 
+const isSuperadmin = async (tx: CloudDb.CloudDatabase, userId: string) => {
+  const [row] = await tx.select({ role: user.role }).from(user).where(eq(user.id, userId));
+  return parseRoles(row?.role ?? "").has("superadmin");
+};
+
 const readActiveOrg = async (tx: CloudDb.CloudDatabase, caller: AccountCaller) => {
   const [row] = await tx
     .select({ id: session.activeOrganizationId })
@@ -107,6 +118,7 @@ export const layer = Layer.effect(
     const db = yield* CloudDb.CloudDb;
     const sessions = yield* EnvironmentSessions.EnvironmentSessions;
     const streams = yield* IssueStream.IssueStream;
+    const { adminOrigin } = yield* CloudConfig.CloudConfig;
     const transaction = makeTransaction(db);
 
     return AccountService.of({
@@ -141,7 +153,14 @@ export const layer = Layer.effect(
           );
           const active = await readActiveOrg(tx, caller);
           const usable = organizations.some((org) => org.id === active && org.suspendedAt === null);
-          return { activeOrganizationId: usable ? active : null, organizations };
+          const managesAny = organizations.some(({ role }) => role === "owner" || role === "admin");
+          const showsDashboard =
+            adminOrigin !== "" && (managesAny || (await isSuperadmin(tx, caller.userId)));
+          return {
+            activeOrganizationId: usable ? active : null,
+            organizations,
+            ...(showsDashboard && { dashboardUrl: adminOrigin }),
+          };
         }),
       ),
 
@@ -233,6 +252,26 @@ export const layer = Layer.effect(
           revokedApiKeys: ended.revokedApiKeys,
         };
       }, EnvironmentSessions.finishAfterHangup),
+
+      updateProfile: Effect.fn("AccountService.updateProfile")(({ userId, headers }, { name }) =>
+        db.transaction("account-update-profile", async (tx) => {
+          const [before] = await tx
+            .select({ name: user.name })
+            .from(user)
+            .where(eq(user.id, userId))
+            .for("no key update");
+          if (!before || before.name === name) return;
+          await tx.update(user).set({ name, updatedAt: CloudDb.utcNow }).where(eq(user.id, userId));
+          await recordAudit(tx, {
+            action: "account.profile_updated",
+            actorUserId: userId,
+            targetType: "user",
+            targetId: userId,
+            metadata: { changed: ["name"] },
+            headers,
+          });
+        }),
+      ),
 
       listSessions: Effect.fn("AccountService.listSessions")((caller) =>
         db

@@ -12,7 +12,9 @@ import * as Layer from "effect/Layer";
 
 import * as AdminAuth from "../admin/AdminAuth.ts";
 import * as AuthService from "../auth/AuthService.ts";
+import { requestHeaders } from "../auth/audit.ts";
 import * as MfaService from "../auth/MfaService.ts";
+import * as PasswordResets from "../auth/PasswordResets.ts";
 import * as SamlService from "../auth/SamlService.ts";
 import { forwardAcsRequest, SAML_MAX_BODY_BYTES } from "../auth/samlSso.ts";
 import * as CloudConfig from "../config.ts";
@@ -69,6 +71,30 @@ const layerMfaSignIn = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const forward = yield* makeForward;
     return handlers.handleRaw("complete", () => forward("/mfa/complete"));
+  }),
+);
+
+const layerPasswordReset = HttpApiBuilder.group(
+  CabriCodeSignInApi,
+  "passwordReset",
+  Effect.fnUntraced(function* (handlers) {
+    const resets = yield* PasswordResets.PasswordResets;
+    return handlers
+      .handle("availability", () => Effect.succeed({ email: resets.enabled }))
+      .handle("request", ({ payload }) =>
+        requestHeaders.pipe(
+          Effect.flatMap((headers) => resets.request(headers, payload.email)),
+          CloudDb.dieOnDatabaseError,
+          answerRateLimit,
+        ),
+      )
+      .handle("complete", ({ payload }) =>
+        requestHeaders.pipe(
+          Effect.flatMap((headers) => resets.complete(headers, payload)),
+          CloudDb.dieOnDatabaseError,
+          answerRateLimit,
+        ),
+      );
   }),
 );
 
@@ -132,6 +158,13 @@ const layerSamlPublic = HttpApiBuilder.group(
 export const isCookieRoute = (url: string) => url.split("?")[0] === CABRICODE_MFA_COMPLETE_PATH;
 
 export const layer = HttpApiBuilder.layer(CabriCodeSignInApi).pipe(
-  Layer.provide([layerMfaAccount, layerMfaSignIn, layerMfaAdmin, layerSamlAdmin, layerSamlPublic]),
+  Layer.provide([
+    layerMfaAccount,
+    layerMfaSignIn,
+    layerPasswordReset,
+    layerMfaAdmin,
+    layerSamlAdmin,
+    layerSamlPublic,
+  ]),
   Layer.provide([layerSessionAuth, AdminAuth.layer]),
 );

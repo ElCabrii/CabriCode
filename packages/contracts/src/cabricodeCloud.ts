@@ -169,7 +169,8 @@ export class CabriCodeSessionAuth extends HttpApiMiddleware.Service<
 >()("CabriCodeSessionAuth", {
   error: CabriCodeAuthError,
   security: {
-    bearer: HttpApiSecurity.http({ scheme: "bearer" }).pipe(
+    // Another name than above: the API description tells them apart by it.
+    session: HttpApiSecurity.http({ scheme: "bearer" }).pipe(
       HttpApiSecurity.annotate(
         OpenApi.Description,
         "Better Auth session JWT. API keys and environment credentials are refused.",
@@ -224,6 +225,11 @@ export const CabriCodeInvitationPreview = Schema.Struct({
   email: TrimmedNonEmptyString,
   role: CabriCodeOrgRole,
   expiresAt: IsoDateTime,
+  /**
+   * Whether the invitee may make an account with a password if they have none. Absent from a server
+   * older than the client.
+   */
+  canCreateAccount: Schema.optionalKey(Schema.Boolean),
 });
 export type CabriCodeInvitationPreview = typeof CabriCodeInvitationPreview.Type;
 
@@ -273,6 +279,8 @@ export type CabriCodeActiveOrg = typeof CabriCodeActiveOrg.Type;
 export const CabriCodeActiveOrgState = Schema.Struct({
   ...CabriCodeActiveOrg.fields,
   organizations: Schema.Array(CabriCodeAccountOrg),
+  /** Where the admin dashboard is, for whoever may use it, when the server was told. */
+  dashboardUrl: Schema.optionalKey(Schema.String),
 });
 export type CabriCodeActiveOrgState = typeof CabriCodeActiveOrgState.Type;
 
@@ -296,6 +304,63 @@ export const CabriCodeChangePasswordResult = Schema.Struct({
   revokedApiKeys: NonNegativeInt,
 });
 export type CabriCodeChangePasswordResult = typeof CabriCodeChangePasswordResult.Type;
+
+export const CabriCodeProfileInput = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+});
+export type CabriCodeProfileInput = typeof CabriCodeProfileInput.Type;
+
+/** A personal key for scripts. It acts as its owner, with their current roles. */
+export const CabriCodeApiKey = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: Schema.String,
+  /** The first characters, to tell keys apart. */
+  start: Schema.String,
+  createdAt: IsoDateTime,
+  lastUsedAt: Schema.NullOr(IsoDateTime),
+  /** Null works until it is revoked. */
+  expiresAt: Schema.NullOr(IsoDateTime),
+});
+export type CabriCodeApiKey = typeof CabriCodeApiKey.Type;
+
+export const CABRICODE_API_KEY_NAME_MAX_LENGTH = 32;
+export const CabriCodeApiKeyCreateInput = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(CABRICODE_API_KEY_NAME_MAX_LENGTH)),
+  expiresInDays: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 })),
+  ),
+});
+export type CabriCodeApiKeyCreateInput = typeof CabriCodeApiKeyCreateInput.Type;
+
+/** The only answer that ever holds the key itself: the server keeps a hash. */
+export const CabriCodeApiKeyCreated = Schema.Struct({
+  apiKey: CabriCodeApiKey,
+  key: Schema.RedactedFromValue(Schema.String),
+});
+export type CabriCodeApiKeyCreated = typeof CabriCodeApiKeyCreated.Type;
+
+/** Who an org's admins let use a machine, as its owner sees it. */
+export const CabriCodeMachineGrant = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  subjectType: Schema.Literals(["user", "role", "team"]),
+  /** A name for a person or a team, and the role itself for a role. */
+  subjectLabel: Schema.String,
+  accessLevel: CabriCodeGrantAccessLevel,
+  createdAt: IsoDateTime,
+  expiresAt: Schema.NullOr(IsoDateTime),
+  /** Null once that account is gone. */
+  grantedByName: Schema.NullOr(Schema.String),
+});
+export type CabriCodeMachineGrant = typeof CabriCodeMachineGrant.Type;
+
+export const CabriCodeMachineAccess = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  organizationId: CabriCodeOrgId,
+  organizationName: Schema.String,
+  grants: Schema.Array(CabriCodeMachineGrant),
+});
+export type CabriCodeMachineAccess = typeof CabriCodeMachineAccess.Type;
 
 /** Never carries the session's token: whoever reads it could sign in with it. */
 export const CabriCodeAccountSession = Schema.Struct({
@@ -1342,6 +1407,33 @@ const AccountGroup = HttpApiGroup.make("account")
         error: ReadErrors,
       },
     ),
+    HttpApiEndpoint.put("updateProfile", "/v1/account/profile", {
+      payload: CabriCodeProfileInput,
+      success: HttpApiSchema.NoContent,
+    }),
+    HttpApiEndpoint.get("listApiKeys", "/v1/account/api-keys", {
+      success: Schema.Struct({ apiKeys: Schema.Array(CabriCodeApiKey) }),
+    }),
+    HttpApiEndpoint.post("createApiKey", "/v1/account/api-keys", {
+      payload: CabriCodeApiKeyCreateInput,
+      success: CabriCodeApiKeyCreated,
+      // Refused by an org that turned keys off, or whose sign-in rules this session does not meet.
+      error: [CabriCodeAuthError, CabriCodeForbiddenError, CabriCodeConflictError],
+    }),
+    HttpApiEndpoint.delete("revokeApiKey", "/v1/account/api-keys/:apiKeyId", {
+      params: { apiKeyId: TrimmedNonEmptyString },
+      success: HttpApiSchema.NoContent,
+      error: CabriCodeNotFoundError,
+    }),
+    // The caller's own machines only, which the admin API answers on no other origin.
+    HttpApiEndpoint.get("listMachineAccess", "/v1/environment-grants", {
+      success: Schema.Struct({ machines: Schema.Array(CabriCodeMachineAccess) }),
+    }),
+    HttpApiEndpoint.delete("revokeMachineAccess", "/v1/environment-grants/:grantId", {
+      params: { grantId: TrimmedNonEmptyString },
+      success: HttpApiSchema.NoContent,
+      error: CabriCodeNotFoundError,
+    }),
   )
   .middleware(CabriCodeSessionAuth);
 
@@ -1748,25 +1840,27 @@ const SandboxesClientGroup = HttpApiGroup.make("sandboxesClient")
     }),
   );
 
-export const CabriCodeCloudApi = HttpApi.make("CabriCodeCloudApi").add(
-  BootstrapGroup,
-  InvitationsGroup,
-  OrgsGroup,
-  AccountGroup,
-  SsoDiscoveryGroup,
-  IssueScopesGroup,
-  IssuesGroup,
-  EnvironmentPostureGroup,
-  IssueDispatchClientGroup,
-  UsageReportsGroup,
-  BudgetsClientGroup,
-  OrgWorkspaceDefaultsGroup,
-  OrgSkillsClientGroup,
-  SharedThreadsGroup,
-  SharedThreadReaderGroup,
-  GuestPolicyGroup,
-  HandoffsGroup,
-  PresenceGroup,
-  SandboxesClientGroup,
-);
+export const CabriCodeCloudApi = HttpApi.make("CabriCodeCloudApi")
+  .add(
+    BootstrapGroup,
+    InvitationsGroup,
+    OrgsGroup,
+    AccountGroup,
+    SsoDiscoveryGroup,
+    IssueScopesGroup,
+    IssuesGroup,
+    EnvironmentPostureGroup,
+    IssueDispatchClientGroup,
+    UsageReportsGroup,
+    BudgetsClientGroup,
+    OrgWorkspaceDefaultsGroup,
+    OrgSkillsClientGroup,
+    SharedThreadsGroup,
+    SharedThreadReaderGroup,
+    GuestPolicyGroup,
+    HandoffsGroup,
+    PresenceGroup,
+    SandboxesClientGroup,
+  )
+  .annotate(OpenApi.Title, "CabriCode cloud");
 export type CabriCodeCloudApi = typeof CabriCodeCloudApi;

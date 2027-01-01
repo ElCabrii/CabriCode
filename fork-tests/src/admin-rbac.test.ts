@@ -359,6 +359,7 @@ const inOrg = (route: string) => `${route}${route.includes("?") ? "&" : "?"}orgI
 const SUPERADMIN_ROUTES: Record<string, object | undefined> = {
   "POST /v1/admin/orgs": { name: "Mine" },
   "GET /v1/admin/users": undefined,
+  "PATCH /v1/admin/users/:userId": { name: "Renamed" },
   "PATCH /v1/admin/users/:userId/role": { role: "superadmin" },
   "POST /v1/admin/users/:userId/ban": {},
   "POST /v1/admin/users/:userId/unban": undefined,

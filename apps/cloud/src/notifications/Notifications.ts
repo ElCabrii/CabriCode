@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 
 import { type Reach, sendRequest, webhookUrlProblem } from "../admin/webhookRequest.ts";
 import { findPendingInvitation } from "../auth/auth.ts";
+import { isGrantOnOwnMachine } from "./machineAccess.ts";
 import { findRefusingOrgs, signInOf } from "../auth/orgAccessPolicy.ts";
 import { highestOrgRole, isActiveUser } from "../auth/organizations.ts";
 import { decryptSecretWithFallback, encryptSecret, type SecretUse } from "../auth/secretCrypto.ts";
@@ -236,6 +237,8 @@ const mayStillSee = async (
         .where(and(eq(orgBudgets.id, subject.budgetId), eq(orgBudgets.orgId, orgId)));
       return rows.length > 0;
     }
+    case "grant":
+      return isGrantOnOwnMachine(tx, userId, subject.grantId);
     case "invitation":
       return false;
   }

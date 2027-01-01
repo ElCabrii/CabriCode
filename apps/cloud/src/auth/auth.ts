@@ -59,6 +59,9 @@ import {
 export const SESSION_JWT_AUDIENCE = "cabricode:relay-session";
 export const CLI_OAUTH_CLIENT_ID = "cabricode-cli";
 export const CLI_LOOPBACK_REDIRECT_URI = "http://127.0.0.1:34338/callback";
+export const API_KEY_PREFIX = "cabri_";
+/** How much of a key is kept to tell it apart: the prefix and a few characters. */
+export const API_KEY_START_LENGTH = API_KEY_PREFIX.length + 4;
 export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 /** Sent with `/sign-up/email` by someone who was invited. */
 export const INVITATION_HEADER = "x-cabricode-invitation-id";
@@ -81,7 +84,7 @@ const linked = <P>(plugin: P) => plugin as P & Omit<BetterAuthPlugin, "endpoints
  * whether a guess is right, past our limit.
  */
 const REPLACED_PATH =
-  /^\/api\/auth\/(admin|organization\/(create|update-member-role|remove-member|delete|leave)|change-password|verify-password|list-sessions|revoke-session|revoke-sessions|revoke-other-sessions)(\/|$)/;
+  /^\/api\/auth\/(admin|organization\/(create|update-member-role|remove-member|delete|leave)|change-password|verify-password|update-user|change-email|request-password-reset|reset-password|list-sessions|revoke-session|revoke-sessions|revoke-other-sessions)(\/|$)/;
 
 /** It becomes a segment of the policy's address, where `..` would lead elsewhere. */
 const ORG_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/;
@@ -152,6 +155,12 @@ const selectPendingInvitations = (db: CloudDatabase, match: SQL) => {
     )
     .limit(1);
 };
+
+/** Whether an invitation from someone with this role lets in who has no account yet. */
+export const opensSignUp = (
+  { allowPublicSignup }: Pick<CloudConfig.CloudConfig["Service"], "allowPublicSignup">,
+  inviterRole: string | null | undefined,
+) => allowPublicSignup || isSuperadmin(inviterRole);
 
 export const findPendingInvitation = async (db: CloudDatabase, id: string) =>
   (await selectPendingInvitations(db, eq(authSchema.invitation.id, id)))[0];
@@ -234,7 +243,7 @@ const findOrgRefusal = async (
 };
 
 /** Whether the org keeps API keys to those who manage it, and this person does not. */
-const refusesApiKeysOf = async (db: CloudDatabase, userId: string, orgId: string) => {
+export const refusesApiKeysOf = async (db: CloudDatabase, userId: string, orgId: string) => {
   const { member, user } = authSchema;
   const rows = await db
     .select({ orgId: orgSettings.orgId })
@@ -805,7 +814,8 @@ export const makeAuth = (
       // Issue polling makes several requests a second at worst; the default is ten a day.
       linked(
         apiKey({
-          defaultPrefix: "cabri_",
+          defaultPrefix: API_KEY_PREFIX,
+          startingCharactersConfig: { shouldStore: true, charactersLength: API_KEY_START_LENGTH },
           rateLimit: { enabled: true, timeWindow: 60_000, maxRequests: 1_200 },
         }),
       ),

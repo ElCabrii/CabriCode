@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import { hashAdminToken, instanceRoleOf } from "../admin/AdminAuth.ts";
 import { isLastSuperadmin, lockMemberships, lockSuperadmins } from "../admin/guards.ts";
 import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
-import { deleteCredentials } from "../auth/credentials.ts";
+import { saveProfile } from "../auth/credentials.ts";
 import {
   addMember,
   auditHandOver,
@@ -415,7 +415,7 @@ const lockUser = async (
  * and which invitations are theirs, so a new one ends all that the old one signed in with. Pass
  * `renamed` on to `queueRevocationsEverywhere`.
  */
-const saveProfile = async (
+const saveUser = async (
   tx: CloudDb.CloudDatabase,
   caller: ScimCaller,
   target: UserRow,
@@ -441,18 +441,8 @@ const saveProfile = async (
       );
     }
   }
-  const { externalId: _, ...profile } = next;
-  await tx
-    .update(user)
-    .set({
-      ...profile,
-      updatedAt: CloudDb.utcNow,
-      // The directory vouches for the address, as when it created the account.
-      ...(renamed && { emailVerified: true }),
-    })
-    .where(eq(user.id, target.id));
   if (changed.includes("externalId")) await saveExternalId(tx, target.id, next.externalId);
-  const ended = renamed ? await deleteCredentials(tx, target.id) : {};
+  const ended = await saveProfile(tx, target.id, next, { moved: renamed });
   return {
     renamed,
     metadata: { changed, ...(renamed && { from: target.email, to: next.email }), ...ended },
@@ -833,7 +823,7 @@ export const layer = Layer.effect(
               changesAccess: changes.active !== undefined,
               endsAccess: changes.active === false,
             });
-            const profile = await saveProfile(tx, caller, target, changes);
+            const profile = await saveUser(tx, caller, target, changes);
             let departure: Departure | undefined;
             const outranksOrgs =
               caller.orgId === null && changes.active === false && target.isDeactivated;

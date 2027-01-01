@@ -20,6 +20,7 @@ export const CabriCodeNotificationType = Schema.Literals([
   "issue_assigned",
   "issue_comment",
   "budget",
+  "machine_access",
   "invitation",
 ]);
 export type CabriCodeNotificationType = typeof CabriCodeNotificationType.Type;

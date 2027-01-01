@@ -37,6 +37,11 @@ const environment = Config.all({
   publicOrigin: Config.schema(Origin, "CABRICODE_PUBLIC_ORIGIN"),
   /** The web app first, then any other browser origin allowed to call this server. */
   webOrigins: Config.Array(Origin, "CABRICODE_WEB_ORIGINS"),
+  /** Where the admin dashboard is, for the link to it. Empty when nobody said. */
+  adminOrigin: Config.schema(
+    Schema.Union([Schema.Literal(""), Origin]),
+    "CABRICODE_ADMIN_ORIGIN",
+  ).pipe(Config.withDefault("")),
   tunnelBaseDomain: Config.schema(Hostname, "TUNNEL_BASE_DOMAIN"),
   authSecret: Config.schema(
     Schema.RedactedFromValue(Schema.String.check(Schema.isMinLength(32))),

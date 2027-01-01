@@ -3,6 +3,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { createSuperadminResetLink } from "./auth/PasswordResets.ts";
 import * as CloudConfig from "./config.ts";
 import * as CloudDb from "./db.ts";
 import { migrate } from "./persistence/migrate.ts";
@@ -36,11 +37,25 @@ const runReencryption = Effect.gen(function* () {
   yield* Effect.sync(() => process.stdout.write(lines.join("")));
 }).pipe(Effect.provide(layerDatabase));
 
-const command = process.argv[2];
+/** Printed, not logged: whoever reads the link can set the password. */
+const runResetLink = (email: string) =>
+  createSuperadminResetLink(email).pipe(
+    Effect.flatMap((link) =>
+      Effect.sync(() =>
+        process.stdout.write(`Open this link within 30 minutes. It works once.\n${link}\n`),
+      ),
+    ),
+    Effect.provide(layerDatabase),
+  );
+
+const [command, email] = process.argv.slice(2);
 if (command === "migrate") NodeRuntime.runMain(runMigrations);
 else if (command === "serve") NodeRuntime.runMain(runServer);
 else if (command === "reencrypt-secrets") NodeRuntime.runMain(runReencryption);
+else if (command === "reset-link" && email) NodeRuntime.runMain(runResetLink(email));
 else {
-  process.stderr.write("Usage: node src/main.ts <migrate|serve|reencrypt-secrets>\n");
+  process.stderr.write(
+    "Usage: node src/main.ts <migrate|serve|reencrypt-secrets|reset-link <email>>\n",
+  );
   process.exitCode = 1;
 }

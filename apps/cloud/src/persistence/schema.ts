@@ -879,6 +879,24 @@ export const mfaChallenges = pgTable(
   ],
 );
 
+/** Links that set a new password, once. */
+export const passwordResets = pgTable(
+  "cabricode_password_resets",
+  {
+    /** The hash of the token in the link. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    expiresAt: instant("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("cabricode_password_resets_user").on(table.userId),
+    index("cabricode_password_resets_expires").on(table.expiresAt),
+  ],
+);
+
 /** Keys of AI providers that people keep for the sandboxes they launch. */
 export const accountProviderCredentials = pgTable(
   "cabricode_account_provider_credentials",
@@ -1783,7 +1801,8 @@ export type NotificationSubject =
   | { readonly kind: "handoff"; readonly handoffId: string }
   | { readonly kind: "issue"; readonly issueId: string }
   | { readonly kind: "budget"; readonly budgetId: string }
-  | { readonly kind: "invitation"; readonly invitationId: string };
+  | { readonly kind: "invitation"; readonly invitationId: string }
+  | { readonly kind: "grant"; readonly grantId: string };
 
 /** One row, made when it is first needed. Another key pair would end every browser's subscription. */
 export const vapidKeys = pgTable("cabricode_vapid_keys", {

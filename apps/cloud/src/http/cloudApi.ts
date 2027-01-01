@@ -23,16 +23,18 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as AccountService from "../account/AccountService.ts";
+import * as ApiKeys from "../account/ApiKeys.ts";
+import * as MachineAccess from "../account/MachineAccess.ts";
 import * as OrgThemeService from "../admin/OrgThemeService.ts";
 import * as BudgetService from "../analytics/BudgetService.ts";
 import * as UsageIngestService from "../analytics/UsageIngestService.ts";
 import * as AccountProviderCredentials from "../auth/AccountProviderCredentials.ts";
 import { type AuditHeaders, requestHeaders } from "../auth/audit.ts";
-import { findPendingInvitation } from "../auth/auth.ts";
+import { findPendingInvitation, opensSignUp } from "../auth/auth.ts";
 import * as Bootstrap from "../auth/Bootstrap.ts";
 import * as IdentityProvider from "../auth/IdentityProvider.ts";
 import { loadOrgSettings } from "../auth/orgSettings.ts";
-import { listEnabledProviders } from "../auth/sso.ts";
+import { listEnabledProviders, requiresSso } from "../auth/sso.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
@@ -138,7 +140,10 @@ export const layerSessionAuth = Layer.effect(
   Effect.gen(function* () {
     const identity = yield* IdentityProvider.IdentityProvider;
     return {
-      bearer: Effect.fn("CloudApi.sessionBearer")(function* (httpEffect, { credential, endpoint }) {
+      session: Effect.fn("CloudApi.sessionBearer")(function* (
+        httpEffect,
+        { credential, endpoint },
+      ) {
         const caller = yield* CloudDb.dieOnDatabaseError(
           identity.verifySessionJwt(Redacted.value(credential).trimStart()),
         );
@@ -197,6 +202,7 @@ const layerInvitations = HttpApiBuilder.group(
   "invitations",
   Effect.fnUntraced(function* (handlers) {
     const db = yield* CloudDb.CloudDb;
+    const config = yield* CloudConfig.CloudConfig;
     return handlers.handle(
       "preview",
       Effect.fn("CloudApi.previewInvitation")(function* ({ params }) {
@@ -206,12 +212,18 @@ const layerInvitations = HttpApiBuilder.group(
         if (!invitation) {
           return yield* new CabriCodeNotFoundError({ detail: "Invitation not found." });
         }
+        const canCreateAccount =
+          opensSignUp(config, invitation.inviterRole) &&
+          !(yield* db.run("preview-invitation-sso", (tx) =>
+            requiresSso(tx, invitation.email, { exceptSuperadmins: false }),
+          ));
         return {
           id: invitation.id,
           organizationName: invitation.organizationName,
           email: invitation.email,
           role: (invitation.role ?? "member") as CabriCodeInvitationPreview["role"],
           expiresAt: invitation.expiresAt.toISOString(),
+          canCreateAccount,
         };
       }, CloudDb.dieOnDatabaseError),
     );
@@ -246,12 +258,20 @@ export const asAccount = <A, E>(
     CloudDb.dieOnDatabaseError,
   );
 
+const asMachineOwner = <A, E>(use: (owner: MachineAccess.MachineOwner) => Effect.Effect<A, E>) =>
+  Effect.all({ principal: CabriCodePrincipal, headers: requestHeaders }).pipe(
+    Effect.flatMap(({ principal, headers }) => use({ ...principal, headers })),
+    CloudDb.dieOnDatabaseError,
+  );
+
 const layerAccount = HttpApiBuilder.group(
   CabriCodeCloudApi,
   "account",
   Effect.fnUntraced(function* (handlers) {
     const account = yield* AccountService.AccountService;
     const providerCredentials = yield* AccountProviderCredentials.AccountProviderCredentials;
+    const apiKeys = yield* ApiKeys.ApiKeys;
+    const machineAccess = yield* MachineAccess.MachineAccess;
     return handlers
       .handle("getActiveOrg", () => asAccount(account.getActiveOrg))
       .handle("setActiveOrg", ({ payload }) =>
@@ -288,6 +308,24 @@ const layerAccount = HttpApiBuilder.group(
             asAccount((caller) => providerCredentials.delete(caller, params.credentialId)),
           ),
         ),
+      )
+      .handle("updateProfile", ({ payload }) =>
+        asAccount((caller) => account.updateProfile(caller, payload)),
+      )
+      .handle("listApiKeys", () =>
+        asAccount(apiKeys.list).pipe(Effect.map((keys) => ({ apiKeys: keys }))),
+      )
+      .handle("createApiKey", ({ payload }) =>
+        neverCache.pipe(Effect.andThen(asAccount((caller) => apiKeys.create(caller, payload)))),
+      )
+      .handle("revokeApiKey", ({ params }) =>
+        asAccount((caller) => apiKeys.revoke(caller, params.apiKeyId)),
+      )
+      .handle("listMachineAccess", () =>
+        asMachineOwner(machineAccess.list).pipe(Effect.map((machines) => ({ machines }))),
+      )
+      .handle("revokeMachineAccess", ({ params }) =>
+        asMachineOwner((owner) => machineAccess.revoke(owner, params.grantId)),
       );
   }),
 );
@@ -674,7 +712,9 @@ const layerSandboxes = HttpApiBuilder.group(
   }),
 );
 
-export const layer = HttpApiBuilder.layer(CabriCodeCloudApi).pipe(
+export const layer = HttpApiBuilder.layer(CabriCodeCloudApi, {
+  openapiPath: "/v1/openapi.json",
+}).pipe(
   Layer.provide([
     layerBootstrap,
     layerInvitations,

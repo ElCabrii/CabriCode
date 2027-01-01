@@ -29,6 +29,8 @@ x-cloud: &cloud
     CABRICODE_PUBLIC_ORIGIN: ${CABRICODE_PUBLIC_ORIGIN:-https://${CLOUD_DOMAIN:?Set it in .env}}
     # The web app first: sign-in and issue links open it.
     CABRICODE_WEB_ORIGINS: ${CABRICODE_WEB_ORIGINS:-https://${CLOUD_DOMAIN},https://${CABRICODE_ADMIN_DOMAIN:?Set it in .env}}
+    # Owners and admins get a link to it in their account menu.
+    CABRICODE_ADMIN_ORIGIN: ${CABRICODE_ADMIN_ORIGIN:-https://${CABRICODE_ADMIN_DOMAIN}}
     TUNNEL_BASE_DOMAIN: ${TUNNEL_BASE_DOMAIN:?Set it in .env}
     BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set it in .env}
     BETTER_AUTH_PREVIOUS_SECRETS: ${BETTER_AUTH_PREVIOUS_SECRETS:-}

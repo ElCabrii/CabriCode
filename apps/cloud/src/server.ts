@@ -14,6 +14,8 @@ import * as Schedule from "effect/Schedule";
 
 import { CLIENT_IP_HEADER, pruneAuditLogs } from "./auth/audit.ts";
 import * as AccountService from "./account/AccountService.ts";
+import * as ApiKeys from "./account/ApiKeys.ts";
+import * as MachineAccess from "./account/MachineAccess.ts";
 import * as AdminService from "./admin/AdminService.ts";
 import * as AdminTokens from "./admin/AdminTokens.ts";
 import * as AnalyticsAdminService from "./admin/AnalyticsAdminService.ts";
@@ -37,6 +39,7 @@ import * as DpopProofs from "./auth/DpopProofs.ts";
 import * as IdentityProvider from "./auth/IdentityProvider.ts";
 import { pruneMfaChallenges } from "./auth/mfa.ts";
 import * as MfaService from "./auth/MfaService.ts";
+import * as PasswordResets from "./auth/PasswordResets.ts";
 import * as RelayTokens from "./auth/RelayTokens.ts";
 import * as SamlService from "./auth/SamlService.ts";
 import { pruneSamlAssertions } from "./auth/samlSso.ts";
@@ -102,6 +105,9 @@ export const layerServices = Layer.mergeAll(
   TeamAdminService.layer,
   ScimService.layer,
   AccountService.layer,
+  ApiKeys.layer,
+  PasswordResets.layer,
+  MachineAccess.layer.pipe(Layer.provide(AdminService.layer)),
   MfaService.layer,
   AccountProviderCredentials.layer,
   SamlService.layer,
@@ -164,6 +170,7 @@ const prune = Effect.gen(function* () {
     db.run("prune-notifications", Notifications.pruneNotifications),
     db.run("prune-rate-limits", pruneRateLimits),
     db.run("prune-mfa-challenges", pruneMfaChallenges),
+    db.run("prune-password-resets", PasswordResets.prunePasswordResets),
     db.run("prune-saml-assertions", pruneSamlAssertions),
     db.run("prune-pending-revocations", EnvironmentSessions.pruneRevocations),
     db.run("prune-held-webhooks", HeldWebhooks.pruneHeldWebhooks),

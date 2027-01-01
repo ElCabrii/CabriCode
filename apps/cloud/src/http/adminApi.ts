@@ -151,6 +151,9 @@ const layerUsers = HttpApiBuilder.group(
     return handlers
       .handle("list", ({ query }) => asAdmin((caller) => admin.listUsers(caller, query)))
       .handle("create", ({ payload }) => asAdmin((caller) => admin.createUser(caller, payload)))
+      .handle("update", ({ params, payload }) =>
+        asAdmin((caller) => admin.updateUser(caller, params.userId, payload)),
+      )
       .handle("resetPassword", ({ params, payload }) =>
         asAdmin((caller) => admin.resetUserPassword(caller, params.userId, payload)),
       )

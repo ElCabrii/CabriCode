@@ -454,6 +454,13 @@ export const CabriCodeAdminUserCreateInput = Schema.Struct({
 });
 export type CabriCodeAdminUserCreateInput = typeof CabriCodeAdminUserCreateInput.Type;
 
+/** A field left out stays as it is. A new address ends every session, as SCIM does. */
+export const CabriCodeAdminUserUpdateInput = Schema.Struct({
+  email: Schema.optional(Email),
+  name: Schema.optional(ShortName),
+});
+export type CabriCodeAdminUserUpdateInput = typeof CabriCodeAdminUserUpdateInput.Type;
+
 export const CabriCodeAdminResetPasswordInput = Schema.Struct({ password: CabriCodeNewPassword });
 export type CabriCodeAdminResetPasswordInput = typeof CabriCodeAdminResetPasswordInput.Type;
 
@@ -1913,6 +1920,12 @@ const UsersGroup = HttpApiGroup.make("users")
     }),
     HttpApiEndpoint.post("create", "/v1/admin/users", {
       payload: CabriCodeAdminUserCreateInput,
+      success: CabriCodeAdminUser,
+      error: GuardedErrors,
+    }),
+    HttpApiEndpoint.patch("update", "/v1/admin/users/:userId", {
+      params: UserParams,
+      payload: CabriCodeAdminUserUpdateInput,
       success: CabriCodeAdminUser,
       error: GuardedErrors,
     }),

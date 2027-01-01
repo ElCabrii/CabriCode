@@ -15,6 +15,7 @@ export const TEST_CONFIG = CloudConfig.CloudConfig.of({
   port: 0,
   publicOrigin: "http://cloud.test",
   webOrigins: ["http://app.test"],
+  adminOrigin: "",
   tunnelBaseDomain: "tunnels.test",
   authSecret: Redacted.make("test-secret-test-secret-test-secret"),
   previousAuthSecrets: [],

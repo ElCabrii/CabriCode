@@ -19,6 +19,7 @@ import {
   CabriCodeAuthError,
   CabriCodeConflictError,
   CabriCodeForbiddenError,
+  CabriCodeNewPassword,
   CabriCodeNotFoundError,
   CabriCodeOrgId,
   CabriCodeRateLimitError,
@@ -125,6 +126,41 @@ const MfaSignInGroup = HttpApiGroup.make("mfaSignIn").add(
   HttpApiEndpoint.post("complete", CABRICODE_MFA_COMPLETE_PATH, {
     success: Schema.Struct({ token: Schema.String, user: Schema.Unknown }),
     error: [CabriCodeAuthError, CabriCodeRateLimitError],
+  }),
+);
+
+// Forgotten passwords
+
+/** The page of the web app that a reset link opens. The token is in the fragment, which no server sees. */
+export const CABRICODE_PASSWORD_RESET_PATH = "/reset-password";
+
+export const CabriCodePasswordResetRequest = Schema.Struct({
+  email: TrimmedNonEmptyString.check(Schema.isMaxLength(320)),
+});
+export type CabriCodePasswordResetRequest = typeof CabriCodePasswordResetRequest.Type;
+
+export const CabriCodePasswordResetCompleteInput = Schema.Struct({
+  token: Schema.RedactedFromValue(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  newPassword: CabriCodeNewPassword,
+});
+export type CabriCodePasswordResetCompleteInput = typeof CabriCodePasswordResetCompleteInput.Type;
+
+/** Public. Neither answer says whether an address has an account. */
+const PasswordResetGroup = HttpApiGroup.make("passwordReset").add(
+  HttpApiEndpoint.get("availability", "/v1/auth/password-reset", {
+    /** Without email, only an administrator can help. */
+    success: Schema.Struct({ email: Schema.Boolean }),
+  }),
+  HttpApiEndpoint.post("request", "/v1/auth/password-reset", {
+    payload: CabriCodePasswordResetRequest,
+    success: HttpApiSchema.NoContent,
+    error: [CabriCodeConflictError, CabriCodeRateLimitError],
+  }),
+  // Signs nobody in: a second factor is still asked for afterwards.
+  HttpApiEndpoint.post("complete", "/v1/auth/password-reset/complete", {
+    payload: CabriCodePasswordResetCompleteInput,
+    success: HttpApiSchema.NoContent,
+    error: [CabriCodeValidationError, CabriCodeRateLimitError],
   }),
 );
 
@@ -288,6 +324,7 @@ const SamlPublicGroup = HttpApiGroup.make("samlPublic").add(
 export class CabriCodeSignInApi extends HttpApi.make("CabriCodeSignInApi")
   .add(MfaAccountGroup)
   .add(MfaSignInGroup)
+  .add(PasswordResetGroup)
   .add(MfaAdminGroup)
   .add(SamlAdminGroup)
   .add(SamlPublicGroup) {}

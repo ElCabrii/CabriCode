@@ -260,6 +260,9 @@ export async function authenticateInvitee(input: {
   readonly password: string;
 }) {
   const { invitation, name, password } = input;
+  if (invitation.canCreateAccount === false) {
+    return signIn.email({ email: invitation.email, password });
+  }
   try {
     await signUp.email({ name, email: invitation.email, password, invitationId: invitation.id });
     return null;

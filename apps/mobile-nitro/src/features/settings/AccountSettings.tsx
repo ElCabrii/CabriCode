@@ -1,5 +1,4 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import {
   newProviderCredentialDraft,
   PROVIDER_CREDENTIAL_KINDS,
@@ -8,7 +7,6 @@ import {
   readProviderCredentialDraft,
   replacedProviderCredential,
 } from "@t3tools/client-runtime/state/cabricodeAccount";
-import { sharedThreadErrorMessage } from "@t3tools/client-runtime/state/cabricodeSharedThreads";
 import type {
   CabriCodeAccountProviderCredential,
   CabriCodeAccountSession,
@@ -18,7 +16,6 @@ import type {
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
-import { useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { HOSTED_APP_URL } from "../../cloud/config.ts";
@@ -28,6 +25,7 @@ import {
   cabricodeAccount,
   changeConnectOrganization,
   inviteMember,
+  previewInvitation,
   runAccountCommand,
 } from "../../state/cloud.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -41,7 +39,9 @@ import {
   promptSecrets,
   showAlert,
 } from "../../ui/uikit.ts";
+import { ApiKeys } from "./ApiKeys.tsx";
 import { ProfileButtonRow, ProfileCell, ProfileRow, ProfileSectionHeader } from "./ProfileRows.tsx";
+import { useAccountRequest } from "./useAccountRequest.ts";
 
 type Organization = CabriCodeActiveOrgState["organizations"][number];
 
@@ -55,31 +55,6 @@ const ROLES: ReadonlyArray<{
 ];
 
 const ok = () => ({ title: mNow(msg("OK")), style: "cancel" as const });
-
-/** Runs one request at a time and says in an alert why it failed. */
-function useAccountRequest() {
-  const [pending, setPending] = useState(false);
-  const running = useRef(false);
-  const run = async (failureTitle: string, request: () => Promise<unknown>) => {
-    if (running.current) return;
-    running.current = true;
-    setPending(true);
-    try {
-      await request();
-    } catch (error) {
-      void showAlert(
-        failureTitle,
-        (errorI18nMessage(error) === undefined ? null : errorDisplayMessage(error)) ??
-          sharedThreadErrorMessage(error, mNow),
-        [ok()],
-      );
-    } finally {
-      running.current = false;
-      setPending(false);
-    }
-  };
-  return { pending, run };
-}
 
 async function invite(organization: Organization): Promise<void> {
   const email = (
@@ -104,11 +79,25 @@ async function invite(organization: Organization): Promise<void> {
   if (role === undefined) return;
   const created = await inviteMember(organization.id, { email, role: role.value });
   const url = new URL(created.invitePath, HOSTED_APP_URL).toString();
-  const choice = await showAlert(
-    mNow(msg("Invitation link")),
-    `${mNow(msg`Only ${{ email: created.invitation.email }} can use this link.`)}\n\n${url}`,
-    [{ title: mNow(msg("Copy invitation link")) }, ok()],
-  );
+  // The invitation stands either way, so a read that fails only leaves the warning out.
+  const preview = await previewInvitation(created.invitation.id).catch(() => null);
+  const about = [
+    mNow(msg`Only ${{ email: created.invitation.email }} can use this link.`),
+    ...(preview?.canCreateAccount === false
+      ? [
+          mNow(
+            msg(
+              "They need a CabriCode account to accept it, and your invitation does not let them create one. If they have none, ask an administrator of this server to invite them instead.",
+            ),
+          ),
+        ]
+      : []),
+    url,
+  ];
+  const choice = await showAlert(mNow(msg("Invitation link")), about.join("\n\n"), [
+    { title: mNow(msg("Copy invitation link")) },
+    ok(),
+  ]);
   if (choice === 0) copyText(url);
 }
 
@@ -193,6 +182,51 @@ export function AccountOrganizations() {
           onPress={() => void leave(active)}
         />
       ) : null}
+    </View>
+  );
+}
+
+async function changeName(current: string): Promise<void> {
+  const name = (
+    await prompt({
+      title: mNow(msg("Change name")),
+      message: mNow(msg("Your name, as your teammates see it")),
+      placeholder: mNow(msg({ context: "what people call you" })`Name`),
+      initialValue: current,
+      confirmText: mNow(msg("Save name")),
+    })
+  )?.trim();
+  if (name && name !== current) await runAccountCommand(cabricodeAccount.updateProfile, name);
+}
+
+/** What teammates call this person, and the dashboard of whoever manages an organization. */
+export function AccountProfile() {
+  const m = useMessages();
+  const { pending, run } = useAccountRequest();
+  const profile = Option.getOrNull(AsyncResult.value(useAtomValue(cabricodeAccount.profileAtom)));
+  const dashboardUrl = Option.getOrNull(
+    AsyncResult.value(useAtomValue(cabricodeAccount.activeOrgAtom)),
+  )?.dashboardUrl;
+  return (
+    <View>
+      {profile === null ? null : (
+        <>
+          <ProfileRow
+            title={profile.name}
+            subtitle={m(msg("Your name, as your teammates see it"))}
+          />
+          <ProfileButtonRow
+            label={m(msg("Change name"))}
+            disabled={pending}
+            onPress={() =>
+              void run(mNow(msg("Could not change your name")), () => changeName(profile.name))
+            }
+          />
+        </>
+      )}
+      {dashboardUrl === undefined ? null : (
+        <ProfileButtonRow label={m(msg("Open dashboard"))} onPress={() => openUrl(dashboardUrl)} />
+      )}
     </View>
   );
 }
@@ -497,7 +531,7 @@ function ProviderCredentialRow(props: { readonly credential: CabriCodeAccountPro
   );
 }
 
-/** The password, two-factor authentication, AI provider keys, and every device signed in to this account. */
+/** The password, two-factor authentication, API keys, AI provider keys, and every device signed in to this account. */
 export function AccountSecurity() {
   const theme = useTheme();
   const m = useMessages();
@@ -542,6 +576,7 @@ export function AccountSecurity() {
           )}
         </Text>
       </ProfileCell>
+      <ApiKeys />
       <ProviderCredentials />
     </View>
   );

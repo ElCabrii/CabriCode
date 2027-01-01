@@ -40,6 +40,7 @@ import {
 } from "../../../components/EnvironmentMachineSymbol";
 import { PermissionTable } from "./PermissionTable";
 import { AccessSettingsSection } from "./AccessSettings";
+import { MachineAccess } from "./MachineAccess";
 import { SharedSnapshots } from "./SharedSnapshots";
 import {
   CLIENT_ICONS,
@@ -112,6 +113,7 @@ export function SettingsAccessRouteScreen({
           <RevokeOthers environments={environments} deviceKey={access.deviceKey} />
         </>
       )}
+      <MachineAccess />
       <SharedSnapshots />
     </AccessPage>
   );

@@ -22,8 +22,9 @@ import { ListSection } from "../../components/ui/ListSection";
 import { SheetFormScrollView } from "../../components/ui/SheetFormScrollView";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { ApiKeySettings } from "./ApiKeySettings";
 import { cabricodeAccount, runAccountCommand, useRequest } from "./cabricodeAccount";
-import { inviteMember } from "./cabricodeAuth";
+import { inviteMember, previewInvitation } from "./cabricodeAuth";
 import { configuredHostedAppUrl } from "./publicConfig";
 import { ProviderCredentialSettings } from "./ProviderCredentialSettings";
 import { TwoFactorSettings } from "./TwoFactorSettings";
@@ -47,17 +48,22 @@ export function InviteMemberView(props: {
   const { pending, problem, run } = useRequest();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(ROLES[0]!.value);
-  const [invited, setInvited] = useState<{ readonly email: string; readonly url: string } | null>(
-    null,
-  );
+  const [invited, setInvited] = useState<{
+    readonly email: string;
+    readonly url: string;
+    readonly needsAccount: boolean;
+  } | null>(null);
   const submit = () => {
     if (email.trim() === "") return;
     void run(async () => {
       setInvited(null);
       const created = await inviteMember(organization.id, { email: email.trim(), role });
+      // The invitation stands either way, so a read that fails only leaves the warning out.
+      const preview = await previewInvitation(created.invitation.id).catch(() => null);
       setInvited({
         email: created.invitation.email,
         url: new URL(created.invitePath, configuredHostedAppUrl() ?? "").toString(),
+        needsAccount: preview?.canCreateAccount === false,
       });
       setEmail("");
     });
@@ -101,7 +107,14 @@ export function InviteMemberView(props: {
       {invited ? (
         <ListSection
           title={gt`Invitation link`}
-          footer={gt`Only ${{ email: invited.email }} can use this link.`}
+          footer={[
+            gt`Only ${{ email: invited.email }} can use this link.`,
+            ...(invited.needsAccount
+              ? [
+                  gt`They need a CabriCode account to accept it, and your invitation does not let them create one. If they have none, ask an administrator of this server to invite them instead.`,
+                ]
+              : []),
+          ].join(" ")}
         >
           <ListActionRow
             icon="link"
@@ -131,12 +144,50 @@ export function AccountSecurityView(props: { readonly onBack: () => void }) {
   const gt = useGT();
   return (
     <SheetFormScrollView>
+      <DisplayName />
       <ChangePasswordForm />
       <TwoFactorSettings />
+      <ApiKeySettings />
       <ProviderCredentialSettings />
       <ActiveSessions />
       <Button label={gt`Back`} tone="text" fullWidth onPress={props.onBack} />
     </SheetFormScrollView>
+  );
+}
+
+function DisplayName() {
+  const gt = useGT();
+  const { pending, problem, run } = useRequest();
+  const profile = Option.getOrNull(AsyncResult.value(useAtomValue(cabricodeAccount.profileAtom)));
+  if (profile === null) return null;
+  const change = () =>
+    void Dialog.prompt({
+      title: gt`Change name`,
+      message: gt`Your name, as your teammates see it`,
+      initialValue: profile.name,
+      confirmText: gt`Save name`,
+      onConfirm: (name) =>
+        void run(async () => {
+          if (name.trim() === "" || name.trim() === profile.name) return;
+          await runAccountCommand(cabricodeAccount.updateProfile, name.trim());
+        }),
+    });
+  return (
+    <ListSection title={gt({ context: "what people call you" })`Name`}>
+      <ListRowLayout
+        label={profile.name}
+        problem={problem ?? undefined}
+        accessory={
+          <Button
+            label={gt`Change name`}
+            tone="secondary"
+            size="compact"
+            loading={pending}
+            onPress={change}
+          />
+        }
+      />
+    </ListSection>
   );
 }
 

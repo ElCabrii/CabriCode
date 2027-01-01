@@ -266,16 +266,18 @@ export function makeCabriCodeAuth(input: {
     }) => {
       const { invitation, name, password } = join;
       const credentials = { email: invitation.email, password };
-      const session = await openSession(
-        "/api/auth/sign-up/email",
-        { ...credentials, name },
-        { [INVITATION_HEADER]: invitation.id },
-      ).catch((error: unknown) => {
-        if (!(isCloudAuthError(error) && error.code?.startsWith("USER_ALREADY_EXISTS"))) {
-          throw error;
-        }
-        return signInWithPassword(credentials);
-      });
+      const session = await (invitation.canCreateAccount === false
+        ? signInWithPassword(credentials)
+        : openSession(
+            "/api/auth/sign-up/email",
+            { ...credentials, name },
+            { [INVITATION_HEADER]: invitation.id },
+          ).catch((error: unknown) => {
+            if (!(isCloudAuthError(error) && error.code?.startsWith("USER_ALREADY_EXISTS"))) {
+              throw error;
+            }
+            return signInWithPassword(credentials);
+          }));
       if (typeof session === "string") return session;
       await acceptInvitation(session, invitation);
       return null;

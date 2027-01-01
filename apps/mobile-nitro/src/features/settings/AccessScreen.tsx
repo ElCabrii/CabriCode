@@ -29,6 +29,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import { PermissionTable } from "./PermissionTable.tsx";
 import { AccessSettingsSection } from "./AccessSettings.tsx";
+import { MachineAccess } from "./MachineAccess.tsx";
 import { SharedSnapshots } from "./SharedSnapshots.tsx";
 import {
   CLIENT_ICONS,
@@ -80,6 +81,7 @@ export function AccessScreen() {
           <RevokeOthers environments={environments} deviceKey={access.deviceKey} />
         </>
       )}
+      <MachineAccess />
       <SharedSnapshots />
     </AccessPage>
   );

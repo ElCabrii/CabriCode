@@ -23,6 +23,8 @@ export function notificationLinkFromBody(body: string): AppLink | null {
   if (typeof deepLink === "string" && !/[?#]/.test(deepLink)) {
     const link = parseAppLink(deepLink);
     if (link !== null && NOTIFICATION_KINDS.has(link.kind)) return link;
+    // The one page of Settings that the cloud notifies about.
+    if (link?.kind === "settings" && link.screen.name === "Access") return link;
   }
   if (
     typeof environmentId === "string" &&

@@ -1,6 +1,10 @@
 import { promptLinkSearchFromQuery } from "../features/prompt-links/prompt-link-model.ts";
 import { hostedAppUrl } from "@t3tools/shared/connectAuth";
-import { isCabriCodePath, readNotificationPath } from "@t3tools/shared/cabricodeNotificationPaths";
+import {
+  isCabriCodePath,
+  MACHINE_ACCESS_PATH,
+  readNotificationPath,
+} from "@t3tools/shared/cabricodeNotificationPaths";
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 
 import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
@@ -278,6 +282,7 @@ export function parseAppLink(href: string): AppLink | null {
   const path = (queryStart === -1 ? rest : rest.slice(0, queryStart)).replace(/\/+$/, "");
   const query = new URLSearchParams(queryStart === -1 ? "" : rest.slice(queryStart + 1));
   const own = readNotificationPath(`/${path}`);
+  if (own === MACHINE_ACCESS_PATH) return { kind: "settings", screen: { name: "Access" } };
   if (isCabriCodePath(own)) {
     const issueKey = own.split("/")[3];
     return issueKey === undefined ? { kind: "handoffs" } : { kind: "cabricode-issue", issueKey };

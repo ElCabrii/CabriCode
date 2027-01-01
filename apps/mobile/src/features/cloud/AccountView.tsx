@@ -15,6 +15,7 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SheetFormScrollView } from "../../components/ui/SheetFormScrollView";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { AccountSecurityView, InviteMemberView } from "./AccountSettings";
 import {
   cabricodeAccount,
@@ -59,6 +60,7 @@ function useActiveOrganizations() {
   const state = Option.getOrNull(AsyncResult.value(useAtomValue(cabricodeAccount.activeOrgAtom)));
   return {
     organizations: state?.organizations ?? [],
+    dashboardUrl: state?.dashboardUrl,
     active: state?.organizations.find(({ id }) => id === state.activeOrganizationId) ?? null,
   };
 }
@@ -84,7 +86,8 @@ function ProfileHeader(props: { readonly onInvite: () => void; readonly onSecuri
   const gt = useGT();
   const failureMessage = useFailureMessage();
   const { user } = useUser();
-  const { organizations, active } = useActiveOrganizations();
+  const { organizations, active, dashboardUrl } = useActiveOrganizations();
+  const profile = Option.getOrNull(AsyncResult.value(useAtomValue(cabricodeAccount.profileAtom)));
   const [pending, setPending] = useState(false);
 
   const run = (title: string, request: () => Promise<unknown>) => {
@@ -97,12 +100,19 @@ function ProfileHeader(props: { readonly onInvite: () => void; readonly onSecuri
   return (
     <>
       <ProfileSectionHeader>{gt`Account`}</ProfileSectionHeader>
-      {user ? <ProfileRow title={user.email} subtitle={user.name} /> : null}
+      {user ? <ProfileRow title={user.email} subtitle={profile?.name ?? user.name} /> : null}
       <ProfileButtonRow
-        label={gt`Password and sessions`}
+        label={gt`Name, password and keys`}
         disabled={pending}
         onPress={props.onSecurity}
       />
+      {dashboardUrl === undefined ? null : (
+        <ProfileButtonRow
+          label={gt`Open dashboard`}
+          disabled={pending}
+          onPress={() => void tryOpenExternalUrl(dashboardUrl)}
+        />
+      )}
       <ProfileButtonRow
         label={gt`Sign out`}
         destructive
@@ -363,7 +373,8 @@ function JoinForm(props: {
   const [password, setPassword] = useState("");
   const passwordInput = useRef<TextInputInstance>(null);
   const [challenge, setChallenge] = useState<string | null>(null);
-  const ready = name.trim() !== "" && password !== "";
+  const needsAccount = invitation.canCreateAccount === false;
+  const ready = (needsAccount || name.trim() !== "") && password !== "";
   const join = async () => {
     // Signing in closes this form, so a failure from here on needs a dialog of its own.
     try {
@@ -391,21 +402,25 @@ function JoinForm(props: {
         {gt`Join ${{ organization: invitation.organizationName }}`}
       </Text>
       <Text className="text-sm text-foreground-muted">
-        {gt`You are invited as ${{ email: invitation.email }}. If you already have an account, enter its password.`}
+        {needsAccount
+          ? gt`You are invited as ${{ email: invitation.email }}. Enter the password of that account. If you have none, ask an administrator of this server for an account. The person who invited you cannot create one.`
+          : gt`You are invited as ${{ email: invitation.email }}. If you already have an account, enter its password.`}
       </Text>
-      <FormField
-        label={gt`Name`}
-        accessibilityLabel={gt`Name`}
-        placeholder={gt`Name`}
-        value={name}
-        onChangeText={setName}
-        editable={!pending}
-        autoComplete="name"
-        textContentType="name"
-        returnKeyType="next"
-        submitBehavior="submit"
-        onSubmitEditing={() => passwordInput.current?.focus()}
-      />
+      {needsAccount ? null : (
+        <FormField
+          label={gt`Name`}
+          accessibilityLabel={gt`Name`}
+          placeholder={gt`Name`}
+          value={name}
+          onChangeText={setName}
+          editable={!pending}
+          autoComplete="name"
+          textContentType="name"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordInput.current?.focus()}
+        />
+      )}
       <FormField
         ref={passwordInput}
         label={gt`Password`}

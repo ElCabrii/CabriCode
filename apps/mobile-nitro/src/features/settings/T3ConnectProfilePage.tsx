@@ -51,7 +51,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { RELAY_URL } from "../../cloud/config.ts";
-import { AccountOrganizations, AccountSecurity } from "./AccountSettings.tsx";
+import { AccountOrganizations, AccountProfile, AccountSecurity } from "./AccountSettings.tsx";
 import { AccountSignInForm } from "./AccountSignInForm.tsx";
 import { requestConnectOnboarding } from "./connectOnboarding.ts";
 import { ProfileButtonRow, ProfileCell, ProfileRow, ProfileSectionHeader } from "./ProfileRows.tsx";
@@ -455,6 +455,7 @@ Trace ID: ${{ traceId }}`)
         <ProfileRow title={account?.email ?? ""} subtitle={m(msg("Signed in"))} />
         <ProfileButtonRow label={m(msg("Sign out"))} destructive onPress={() => void signOut()} />
       </View>
+      <AccountProfile key="name" />
       <AccountOrganizations key="organizations" />
       <AccountSecurity key="security" />
       <HostRequestRows key="host-requests" />

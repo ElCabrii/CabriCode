@@ -76,7 +76,11 @@ describe("extractAgentNotificationDeepLink", () => {
   });
 
   it("opens handoffs and issues of the cloud, and nothing else beside them", () => {
-    for (const deepLink of ["/cabricode/handoffs", "/cabricode/issue/OPS-12"]) {
+    for (const deepLink of [
+      "/cabricode/handoffs",
+      "/cabricode/access",
+      "/cabricode/issue/OPS-12",
+    ]) {
       expect(extractAgentNotificationDeepLink(responseWithData({ deepLink }))).toBe(deepLink);
     }
     for (const deepLink of ["/cabricode/admin", "/cabricode/issue/../../settings"]) {

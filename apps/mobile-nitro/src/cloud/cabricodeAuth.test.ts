@@ -59,7 +59,7 @@ it("stores nothing for a refused sign-in", async () => {
 });
 
 it("joins with a new account, or the invited email's own, before anyone hears of the sign-in", async () => {
-  const invitation = {
+  const invited = {
     id: "AbC123xyz",
     organizationName: "Analytical Engines",
     email: user.email,
@@ -69,13 +69,25 @@ it("joins with a new account, or the invited email's own, before anyone hears of
   const session = () => Response.json({ token: "signed", user });
   const taken = () =>
     Response.json({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" }, { status: 422 });
-  for (const { answers, paths } of [
-    { answers: [session, () => Response.json({})], paths: ["sign-up/email"] },
+  for (const { answers, paths, canCreateAccount } of [
     {
+      canCreateAccount: true,
+      answers: [session, () => Response.json({})],
+      paths: ["sign-up/email"],
+    },
+    // An invitation that opens no sign-up asks for none.
+    {
+      canCreateAccount: false,
+      answers: [session, () => Response.json({})],
+      paths: ["sign-in/email"],
+    },
+    {
+      canCreateAccount: true,
       answers: [taken, session, () => Response.json({})],
       paths: ["sign-up/email", "sign-in/email"],
     },
   ]) {
+    const invitation = { ...invited, canCreateAccount };
     const { auth, requests, answerWith } = makeHarness();
     answerWith(() => Response.json(invitation));
     assert.deepStrictEqual(await auth.previewInvitation(invitation.id), invitation);
@@ -94,7 +106,9 @@ it("joins with a new account, or the invited email's own, before anyone hears of
     );
     const header = (index: number, name: string) =>
       new Headers(requests.at(index)!.init.headers).get(name);
-    assert.strictEqual(header(1, "x-cabricode-invitation-id"), invitation.id);
+    if (canCreateAccount) {
+      assert.strictEqual(header(1, "x-cabricode-invitation-id"), invitation.id);
+    }
     assert.strictEqual(header(-1, "authorization"), "Bearer signed");
     assert.deepStrictEqual(heardAfter, [all.length]);
   }

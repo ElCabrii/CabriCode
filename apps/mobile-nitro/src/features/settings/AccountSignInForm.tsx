@@ -262,7 +262,8 @@ function JoinPage(props: {
   const passwordField = useRef<SecureTextFieldView | null>(null);
   const [name, setName] = useState("");
   const [hasPassword, setHasPassword] = useState(false);
-  const ready = name.trim() !== "" && hasPassword && !pending;
+  const needsAccount = invitation.canCreateAccount === false;
+  const ready = (needsAccount || name.trim() !== "") && hasPassword && !pending;
 
   const submit = async () => {
     if (!ready) return;
@@ -287,18 +288,22 @@ function JoinPage(props: {
         </Text>
         <Text fontSize={14} color={theme.muted} numberOfLines={0}>
           {m(
-            msg`You are invited as ${{ email: invitation.email }}. If you already have an account, enter its password.`,
+            needsAccount
+              ? msg`You are invited as ${{ email: invitation.email }}. Enter the password of that account. If you have none, ask an administrator of this server for an account. The person who invited you cannot create one.`
+              : msg`You are invited as ${{ email: invitation.email }}. If you already have an account, enter its password.`,
           )}
         </Text>
       </View>
       <GroupedSection key="fields" separated {...(problem === null ? {} : { problem })}>
-        <View key="name" layout={{ paddingHorizontal: 12 }}>
-          <TextInput
-            layout={{ height: 44 }}
-            placeholder={m(msg("Name"))}
-            onTextChanged={({ text }) => setName(text)}
-          />
-        </View>
+        {needsAccount ? null : (
+          <View key="name" layout={{ paddingHorizontal: 12 }}>
+            <TextInput
+              layout={{ height: 44 }}
+              placeholder={m(msg("Name"))}
+              onTextChanged={({ text }) => setName(text)}
+            />
+          </View>
+        )}
         <View key="password" layout={{ paddingHorizontal: 12 }}>
           <SecureTextField
             credential="password"

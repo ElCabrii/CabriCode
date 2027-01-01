@@ -327,7 +327,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsAccess: createNativeStackScreen({
     screen: SettingsAccessRouteScreen,
-    linking: "settings/access",
+    linking: { path: "settings/access", alias: ["cabricode/access"] },
     options: settingsPage(),
   }),
   SettingsAccessClient: createNativeStackScreen({

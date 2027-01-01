@@ -269,6 +269,12 @@ describe("notificationLinkFromBody", () => {
         kind: "handoffs",
       });
     }
+    for (const path of ["/cabricode/access", "/threads/cabricode/access"]) {
+      expect(notificationLinkFromBody(JSON.stringify({ deepLink: path }))).toEqual({
+        kind: "settings",
+        screen: { name: "Access" },
+      });
+    }
     expect(notificationLinkFromBody('{"deepLink":"/cabricode/admin"}')).toBeNull();
   });
 });

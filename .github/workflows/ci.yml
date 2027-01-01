@@ -515,6 +515,10 @@ jobs:
         if: matrix.suite == 'packages'
         run: node --test .github/scripts/*.test.mjs .github/scripts/*.test.cjs
 
+      - name: Test the sandbox provisioner
+        if: matrix.suite == 'packages'
+        run: node --test 'deploy/homelab/sandbox-provisioner/**/*.test.ts'
+
       - name: Finish installing browser secret helper build libraries
         if: *test_desktop
         timeout-minutes: 5

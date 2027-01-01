@@ -45,16 +45,19 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates curl git less openssh-client procps ripgrep && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=pnpm /opt/pnpm /opt/pnpm
-# The agents' own command line tools, outside the home, which a volume covers. None is newer than a week.
+# The agents' own command line tools, outside the home, which a volume covers. Raise the versions
+# before a release, to ones that are at least a week old: docs/operations/03_release.md.
 ENV PATH=/opt/agents/bin:$PATH
 RUN ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm && \
     PNPM_HOME=/opt/agents pnpm add --global --config.minimumReleaseAge=10080 \
     --allow-build=@anthropic-ai/claude-code --allow-build=@opencode/cli \
-    @anthropic-ai/claude-code @openai/codex @github/copilot @opencode/cli
+    @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0 @github/copilot@1.0.129 @opencode/cli@2.6.7
 COPY --from=build /app/node_modules /opt/cabricode/node_modules
 COPY --from=build /app/apps/server /opt/cabricode/apps/server
 COPY deploy/homelab/sandbox-provisioner/sandbox/entrypoint.sh /usr/local/bin/cabricode-sandbox
-RUN ln -s /opt/cabricode/apps/server/dist/bin.mjs /usr/local/bin/cabricode && \
+COPY deploy/homelab/sandbox-provisioner/sandbox/git-credential-cabricode /usr/local/bin/
+RUN git config --system credential.helper cabricode && \
+    ln -s /opt/cabricode/apps/server/dist/bin.mjs /usr/local/bin/cabricode && \
     chmod +x /opt/cabricode/apps/server/dist/bin.mjs && \
     usermod --login sandbox --home /home/sandbox --move-home node && groupmod --new-name sandbox node && \
     install -d -o sandbox -g sandbox /var/lib/cabricode

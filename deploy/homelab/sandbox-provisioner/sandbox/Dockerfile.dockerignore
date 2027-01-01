@@ -15,6 +15,7 @@
 !apps/server
 !apps/cloud/package.json
 !deploy/homelab/sandbox-provisioner/sandbox/entrypoint.sh
+!deploy/homelab/sandbox-provisioner/sandbox/git-credential-cabricode
 **/node_modules
 **/dist
 **/*.test.ts

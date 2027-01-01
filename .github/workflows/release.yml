@@ -881,7 +881,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # Nobody's server needs the sandbox image, so its failure holds up neither the others nor the
+    # release. Rerun the job then: it pushes what is missing.
+    continue-on-error: ${{ matrix.image == 'sandbox' }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { image: cloud, file: apps/cloud/Dockerfile, platforms: "linux/amd64,linux/arm64" }
@@ -1232,6 +1236,10 @@ jobs:
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           for image in cloud web admin sandbox; do
             name="ghcr.io/elcabrii/cabricode-$image"
+            if [[ "$image" == sandbox ]] && ! docker buildx imagetools inspect "$name:$RELEASE_VERSION" > /dev/null; then
+              echo "::warning::$name has no $RELEASE_VERSION, so its latest stays as it is."
+              continue
+            fi
             docker buildx imagetools create --tag "$name:latest" "$name:$RELEASE_VERSION"
           done
 

@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- tests a server that runs without packages.
-// Run with: node --test deploy/homelab/sandbox-provisioner/server.test.ts
+// Run with: node --test 'deploy/homelab/sandbox-provisioner/**/*.test.ts'
 import * as NodeAssert from "node:assert/strict";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

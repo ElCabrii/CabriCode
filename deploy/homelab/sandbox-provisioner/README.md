@@ -27,9 +27,18 @@ Every template has its own secret, and a provisioner knows one. For a second tem
 
 Without an image in the template or in `SANDBOX_DEFAULT_IMAGE`, sandboxes run `ghcr.io/elcabrii/cabricode-sandbox:latest`, which comes with each release. It has `cabricode`, git, Node, and the command line tools of Claude, Codex, Copilot, and OpenCode. When it starts, it:
 
-1. links itself to the account of whoever launched it, with a token that works once,
-2. clones the repository, if the member chose one, to `~/projects/github.com/<owner>/<name>` and adds it as a project,
+1. clones the repository, if the member chose one, to `~/projects/github.com/<owner>/<name>` and adds it as a project. A clone from an earlier sandbox is brought to the branch that the member chose, unless it has uncommitted changes,
+2. links itself to the account of whoever launched it, with a token that works for one machine,
 3. serves. The member then chooses **Open** in CabriCode.
+
+If the repository could not be cloned, has no such branch, or stayed as it was, CabriCode says so beside the sandbox.
+
+Docker keeps the image it pulled first. After you [upgrade CabriCode](../../../docs/user/self-hosting.md#upgrade), get the new one on the sandbox host as well. Sandboxes that you launch from then on use it:
+
+```bash
+docker pull ghcr.io/elcabrii/cabricode-sandbox:latest
+docker image prune   # removes the old one once no sandbox runs it
+```
 
 It is for x86-64. To build it yourself, for example for another processor, run this in the root of the CabriCode repository, and set `SANDBOX_DEFAULT_IMAGE=cabricode-sandbox:latest` in `.env`:
 
@@ -56,7 +65,7 @@ It finds these variables:
 
 | Variable                                                   | What it holds                                                             |
 | :--------------------------------------------------------- | :------------------------------------------------------------------------ |
-| `CABRICODE_SANDBOX_ENROLLMENT_TOKEN`                       | What it links itself with, once                                           |
+| `CABRICODE_SANDBOX_ENROLLMENT_TOKEN`                       | What it links itself with                                                 |
 | `CABRICODE_SANDBOX_CLOUD_URL`                              | Your CabriCode server                                                     |
 | `CABRICODE_SANDBOX_INSTANCE_ID`, `CABRICODE_SANDBOX_LABEL` | Which sandbox it is                                                       |
 | `CABRICODE_SANDBOX_REPO_URL`, `CABRICODE_SANDBOX_BRANCH`   | What to clone, if the member chose it. The provisioner doesn't.           |
@@ -64,7 +73,14 @@ It finds these variables:
 | Your organization's secrets, such as `NPM_TOKEN`           | Only if the template gets them                                            |
 | The member's account API keys, such as `ANTHROPIC_API_KEY` | Only the keys of whoever launched it, unless they chose to leave them out |
 
-To clone a private repository, sign in to git in a sandbox once, for example with a token in `~/.git-credentials`. The home keeps it. Until then the sandbox starts with an empty folder.
+### Private repositories
+
+CabriCode's image signs in to git over `https://` with a token from one of these variables:
+
+- `GIT_TOKEN`, for the host of the repository that the sandbox was launched with, such as your GitLab or GitHub Enterprise server.
+- `GITHUB_TOKEN`, for `github.com` when there is no `GIT_TOKEN` for it.
+
+No other host gets either. To cover everyone, save one as [a secret of your organization](../../../docs/user/self-hosting.md#give-sandboxes-your-organizations-secrets) and let the template have it. Everyone who launches from that template can then read whatever the token opens. To use their own, members [save it in their account](../../../docs/user/team.md#save-ai-provider-keys-for-sandboxes). A sign-in that someone keeps in their home, for example in `~/.git-credentials`, works too.
 
 If a sandbox stays **Not linked to your account yet**, `docker logs cabricode-sbx-<id>` says why.
 
@@ -126,5 +142,5 @@ Save them with `iptables-persistent` or the like, or they are gone after a resta
 ## Test it
 
 ```bash
-node --test deploy/homelab/sandbox-provisioner/server.test.ts
+node --test 'deploy/homelab/sandbox-provisioner/**/*.test.ts'
 ```

@@ -11,6 +11,7 @@ import {
   type Cloud,
   type CloudUser,
   epochSeconds,
+  makeMachine,
   startCloud,
 } from "@cabricode/cloud/testkit/cloudServer";
 import { startOidcProvider } from "@cabricode/cloud/testkit/oidcProvider";
@@ -35,6 +36,7 @@ import * as CloudDb from "../../apps/cloud/src/db.ts";
 import { reencryptSecrets } from "../../apps/cloud/src/reencryptSecrets.ts";
 import { TEST_CONFIG } from "../../apps/cloud/src/testkit/cloudDb.ts";
 import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
+import { heldWebhookUse } from "../../apps/cloud/src/tunnel/HeldWebhooks.ts";
 import {
   makeBrowser,
   startHost,
@@ -184,6 +186,7 @@ describe("BETTER_AUTH_SECRET", () => {
       union all select 'access', id, access_token from account where access_token is not null
       union all select 'provider', id, secret_encrypted from cabricode_account_provider_credentials
       union all select 'chatops', id::text, secret_encrypted from cabricode_chatops_endpoints
+      union all select 'held', id::text, request_encrypted from cabricode_held_webhooks
       union all select 'jwks', id, private_key from jwks
       union all select 'mint', key_id, private_key_encrypted from cabricode_mint_keys
       union all select 'mfa', user_id, secret_encrypted from cabricode_user_mfa
@@ -274,6 +277,18 @@ describe("BETTER_AUTH_SECRET", () => {
     totpSecret = (await done(setup)).json.secret;
     await done(tess.api("POST", "/v1/account/mfa/verify", { code: codeNow() }));
     ssoCookie = await ssoSignIn(cloud);
+    // A webhook that waits for a machine which is offline.
+    const machine = makeMachine(undefined, publicOrigin);
+    const linked = await cloud.link(owner, machine);
+    const asMachine = cloud.client({ authorization: `Bearer ${linked.environmentCredential}` });
+    await done(
+      asMachine("POST", `/v1/environments/${machine.environmentId}/link-preferences`, {
+        holdWebhooksWhileOffline: true,
+      }),
+    );
+    const { host } = new URL(linked.endpoint.httpBaseUrl);
+    const held = await cloud.send("POST", "/api/hooks/a/token", { host, body: {} });
+    expect(held.status, held.text).toBe(202);
     // What the releases before this one stored: the same, without the version of the secret.
     const bare = (column: string) => `regexp_replace(${column}, '\\$ba\\$[0-9]+\\$', '')`;
     for (const [table, column] of [
@@ -297,6 +312,12 @@ describe("BETTER_AUTH_SECRET", () => {
     authSecret: Redacted.Redacted<string>,
     previousAuthSecrets: ReadonlyArray<Redacted.Redacted<string>> = [],
   ) => {
+    const [held] = (await storedSecrets()).filter(({ kind }) => kind === "held");
+    const use = heldWebhookUse(String(held!.id));
+    expect(
+      decryptSecretWithFallback(authSecret, previousAuthSecrets, use, String(held!.value))
+        .plaintext,
+    ).toContain("/api/hooks/a/token");
     // The client secret of the provider.
     const cookie = await ssoSignIn(cloud);
     // The tokens of a linked account, and the key that signs session JWTs.
@@ -383,6 +404,7 @@ describe("BETTER_AUTH_SECRET", () => {
           "sso",
           "access",
           "chatops",
+          "held",
           "jwks",
           "mfa",
           "mint",
@@ -414,6 +436,7 @@ describe("BETTER_AUTH_SECRET", () => {
         cabricode_sandbox_templates: { total: 1, reencrypted: 1 },
         cabricode_chatops_endpoints: { total: 1, reencrypted: 1 },
         cabricode_webhooks: { total: 1, reencrypted: 1 },
+        cabricode_held_webhooks: { total: 1, reencrypted: 1 },
       });
       const moved = await storedSecrets();
       for (const row of moved) {

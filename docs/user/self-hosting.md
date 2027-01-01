@@ -551,7 +551,7 @@ Do this on a schedule, when someone with access to the server leaves, or when a 
 
 Keep the old value with the backups you made before step 4: they can't be read without it.
 
-If the old value leaked, don't wait in step 5, and rotate the mint key too. Whoever has the value and a copy of the database can read everything it encrypted, so also replace the client secrets of single sign-on, have everyone set up two-factor authentication again, rotate the signing keys under **Policies**, replace the secrets of your ChatOps webhooks, and add your webhooks again.
+If the old value leaked, don't wait in step 5, and rotate the mint key too. Whoever has the value and a copy of the database can read everything it encrypted, so also replace the client secrets of single sign-on, have everyone set up two-factor authentication again, rotate the signing keys under **Policies**, replace the secrets of your ChatOps webhooks, and add your webhooks again. Anyone who [holds webhooks](./project-settings.md#webhook-automations) should also rotate the URLs of their webhook tasks.
 
 ### Rotate the mint key
 

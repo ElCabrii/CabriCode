@@ -49,6 +49,7 @@ import type {
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  bigserial,
   boolean,
   check,
   foreignKey,
@@ -95,6 +96,7 @@ export const environmentLinks = pgTable(
     httpBaseUrl: text("http_base_url").notNull(),
     wsBaseUrl: text("ws_base_url").notNull(),
     managedTunnelsEnabled: boolean("managed_tunnels_enabled").notNull(),
+    holdWebhooksWhileOffline: boolean("hold_webhooks_while_offline").notNull().default(false),
     /** An org's machine gets another owner when its owner goes; a personal one ends with them. */
     ownershipMode: text("ownership_mode")
       .notNull()
@@ -147,6 +149,26 @@ export const tunnelAllocations = pgTable("cabricode_tunnel_allocations", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/** Webhook requests for a machine that was offline, for at most 24 hours. */
+export const heldWebhooks = pgTable(
+  "cabricode_held_webhooks",
+  {
+    id: id(),
+    /** They arrive in this order, and are delivered in it. */
+    sequence: bigserial("sequence", { mode: "number" }).notNull(),
+    linkId: uuid("link_id")
+      .notNull()
+      .references(() => environmentLinks.id, { onDelete: "cascade" }),
+    /** A hash of the hook's id, to count what one hook has. */
+    hookKey: text("hook_key").notNull(),
+    /** The whole request. Its path holds the hook's token. */
+    requestEncrypted: text("request_encrypted").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    receivedAt: instant("received_at").notNull().defaultNow(),
+  },
+  (table) => [index("cabricode_held_webhooks_link").on(table.linkId, table.sequence)],
+);
 
 export const environmentCredentials = pgTable(
   "cabricode_environment_credentials",

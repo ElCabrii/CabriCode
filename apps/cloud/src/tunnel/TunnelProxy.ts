@@ -15,6 +15,7 @@ import { clientNetwork } from "../clientNetwork.ts";
 import * as CloudConfig from "../config.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import { endpointKeyFromHost } from "../environments/TunnelAllocations.ts";
+import * as HeldWebhooks from "./HeldWebhooks.ts";
 import { type Refusal, refuseUpgrade } from "./refuseUpgrade.ts";
 import { type Tunnel, TunnelStreamError } from "./Tunnel.ts";
 import * as TunnelRegistry from "./TunnelRegistry.ts";
@@ -87,7 +88,20 @@ const NOT_ADMITTED: Refusal = {
   detail: "The machine is still ending old sessions. Try again shortly.",
   retryAfterSeconds: 15,
 };
+const UNAVAILABLE = { status: 503, detail: "Try again shortly." };
 const OFFLINE = { status: 530, detail: "The machine is not connected." };
+
+/** Null when it is larger than `limit`. The rest then stays unread, so that an answer can go out. */
+const readBody = async (request: NodeHttp.IncomingMessage, limit: number) => {
+  const chunks: Array<Buffer> = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > limit) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+};
 
 /** Serves tunnel hostnames. Never logs a URL: pairing links and tickets travel in them. */
 export class TunnelProxy extends Context.Service<
@@ -113,6 +127,7 @@ export const layer = Layer.effect(
     const config = yield* CloudConfig.CloudConfig;
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const registry = yield* TunnelRegistry.TunnelRegistry;
+    const heldWebhooks = yield* HeldWebhooks.HeldWebhooks;
     const runFork = yield* FiberSet.makeRuntime();
     const proto = new URL(config.publicOrigin).protocol.slice(0, -1);
 
@@ -177,47 +192,108 @@ export const layer = Layer.effect(
           }),
           Effect.catch((error) =>
             Effect.logError("Tunnel request authorization failed", error).pipe(
-              Effect.andThen(
-                Effect.sync(() => fail({ status: 503, detail: "Try again shortly." })),
-              ),
+              Effect.andThen(Effect.sync(() => fail(UNAVAILABLE))),
             ),
           ),
         ),
       );
     };
 
+    const failRequest = (
+      response: NodeHttp.ServerResponse,
+      { status, detail, retryAfterSeconds }: Refusal,
+    ) => {
+      if (response.headersSent) return void response.destroy();
+      response.writeHead(status, {
+        ...(retryAfterSeconds !== undefined && { "retry-after": String(retryAfterSeconds) }),
+        "cache-control": "no-store",
+        "content-type": "text/plain; charset=utf-8",
+        // The rest of the upload was not read, so the connection cannot be reused.
+        connection: "close",
+      });
+      response.end(detail);
+    };
+
+    const forward = (
+      request: NodeHttp.IncomingMessage,
+      response: NodeHttp.ServerResponse,
+      clientIp: string,
+    ) =>
+      withTunnel(
+        request,
+        (refusal) => failRequest(response, refusal),
+        async (tunnel) => {
+          // Its `close` has already fired, so nothing below would ever be cleaned up.
+          if (response.destroyed) return;
+          countStream(clientIp, response);
+          const stream = tunnel.openHttp({
+            method: request.method ?? "GET",
+            path: request.url ?? "/",
+            headers: forwardedHeaders(request, clientIp),
+          });
+          response.on("close", () => stream.destroy());
+          request.pipe(stream);
+          const { status, headers } = await stream.response;
+          response.writeHead(status, endToEndHeaders(headers).flat());
+          response.flushHeaders();
+          NodeStream.pipeline(stream, response, () => stream.destroy());
+        },
+      );
+
     return TunnelProxy.of({
-      request: (request, response, clientIp) =>
-        withTunnel(
-          request,
-          ({ status, detail, retryAfterSeconds }) => {
-            if (response.headersSent) return void response.destroy();
-            response.writeHead(status, {
-              ...(retryAfterSeconds !== undefined && { "retry-after": String(retryAfterSeconds) }),
-              "cache-control": "no-store",
-              "content-type": "text/plain; charset=utf-8",
-              // The rest of the upload was not read, so the connection cannot be reused.
-              connection: "close",
-            });
-            response.end(detail);
-          },
-          async (tunnel) => {
-            // Its `close` has already fired, so nothing below would ever be cleaned up.
+      request: (request, response, clientIp) => {
+        const webhook = HeldWebhooks.parseWebhook(request.method, request.url);
+        const endpointKey = endpointKeyFromHost(config, request.headers.host);
+        if (webhook === null || endpointKey === null) return forward(request, response, clientIp);
+        runFork(
+          Effect.gen(function* () {
+            const link = yield* links.getByEndpointKey(endpointKey);
+            if (link === null || !HeldWebhooks.holdsWebhooks(link)) {
+              return forward(request, response, clientIp);
+            }
+            // Its `close` has already fired, so the stream would count forever.
             if (response.destroyed) return;
-            countStream(clientIp, response);
-            const stream = tunnel.openHttp({
-              method: request.method ?? "GET",
-              path: request.url ?? "/",
-              headers: forwardedHeaders(request, clientIp),
+            const body = yield* Effect.tryPromise({
+              try: async () => {
+                countStream(clientIp, response);
+                return readBody(request, HeldWebhooks.MAX_WEBHOOK_BYTES);
+              },
+              // The visitor left in the middle of it.
+              catch: (cause) =>
+                isTunnelStreamError(cause)
+                  ? cause
+                  : new TunnelStreamError({ code: "invalid_request" }),
             });
-            response.on("close", () => stream.destroy());
-            request.pipe(stream);
-            const { status, headers } = await stream.response;
-            response.writeHead(status, endToEndHeaders(headers).flat());
-            response.flushHeaders();
-            NodeStream.pipeline(stream, response, () => stream.destroy());
-          },
-        ),
+            const answer =
+              body === null
+                ? HeldWebhooks.TOO_LARGE
+                : yield* heldWebhooks.receive(link, {
+                    ...webhook,
+                    headers: forwardedHeaders(request, clientIp),
+                    body,
+                  });
+            response.writeHead(answer.status, {
+              ...answer.headers,
+              ...(body === null && { connection: "close" }),
+            });
+            response.end(answer.body);
+          }).pipe(
+            Effect.catch((error) =>
+              // Without the error: it may hold the request.
+              Effect.logWarning("A webhook could not be taken").pipe(
+                Effect.andThen(
+                  Effect.sync(() =>
+                    failRequest(
+                      response,
+                      isTunnelStreamError(error) ? failureResponse(error) : UNAVAILABLE,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
 
       upgrade: (request, socket, head, clientIp) => {
         socket.on("error", () => {});

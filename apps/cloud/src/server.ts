@@ -65,6 +65,7 @@ import * as ScimService from "./scim/ScimService.ts";
 import * as SharedThreads from "./sharing/SharedThreads.ts";
 import * as OrgSkills from "./skills/OrgSkills.ts";
 import { refuseUpgrade } from "./tunnel/refuseUpgrade.ts";
+import * as HeldWebhooks from "./tunnel/HeldWebhooks.ts";
 import * as TunnelHttpClient from "./tunnel/TunnelHttpClient.ts";
 import * as TunnelProxy from "./tunnel/TunnelProxy.ts";
 import * as TunnelRegistry from "./tunnel/TunnelRegistry.ts";
@@ -111,7 +112,12 @@ export const layerServices = Layer.mergeAll(
   TunnelProxy.layer,
 ).pipe(
   Layer.provideMerge(
-    Layer.mergeAll(EnvironmentLinker.layer, IssueStream.layer, BudgetService.layer),
+    Layer.mergeAll(
+      EnvironmentLinker.layer,
+      IssueStream.layer,
+      BudgetService.layer,
+      HeldWebhooks.layer,
+    ),
   ),
   Layer.provideMerge(
     Layer.mergeAll(
@@ -153,6 +159,7 @@ const prune = Effect.gen(function* () {
     db.run("prune-mfa-challenges", pruneMfaChallenges),
     db.run("prune-saml-assertions", pruneSamlAssertions),
     db.run("prune-pending-revocations", EnvironmentSessions.pruneRevocations),
+    db.run("prune-held-webhooks", HeldWebhooks.pruneHeldWebhooks),
     db.run("fail-abandoned-dispatches", failAbandonedDispatches),
   ];
   yield* Effect.forEach(
@@ -180,6 +187,14 @@ const deliverWebhooks = WebhookService.deliverPendingWebhooks.pipe(
   Effect.forkScoped,
   Effect.repeat(Schedule.spaced("5 seconds")),
 );
+
+const deliverHeldWebhooks = Effect.gen(function* () {
+  const { deliverPending } = yield* HeldWebhooks.HeldWebhooks;
+  yield* deliverPending.pipe(
+    Effect.catch((error) => Effect.logWarning("Delivering held webhooks failed", error)),
+    Effect.repeat(Schedule.spaced("5 seconds")),
+  );
+});
 
 const reapSandboxes = Sandboxes.reapExpiredSandboxes.pipe(
   Effect.catchCause((cause) => Effect.logWarning("Reaping expired sandboxes failed", cause)),
@@ -239,6 +254,7 @@ export const serve = Effect.gen(function* () {
   yield* Effect.forkScoped(sweepGrants);
   yield* Effect.forkScoped(sweepPresence);
   yield* Effect.forkScoped(deliverWebhooks);
+  yield* Effect.forkScoped(deliverHeldWebhooks);
   yield* Effect.forkScoped(reapSandboxes);
   const address = server.address();
   return typeof address === "object" && address ? address.port : config.port;

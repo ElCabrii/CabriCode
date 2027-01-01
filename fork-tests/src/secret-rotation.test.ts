@@ -193,6 +193,7 @@ describe("BETTER_AUTH_SECRET", () => {
       union all select 'mfa', user_id, secret_encrypted from cabricode_user_mfa
       union all select 'policy', id::text, private_key_encrypted from cabricode_org_policy_keys
       union all select 'reply', id::text, reply_url_encrypted from cabricode_issue_dispatches where reply_url_encrypted is not null
+      union all select 'org', id, secret_encrypted from cabricode_org_secrets
       union all select 'sandbox', id, secret_encrypted from cabricode_sandbox_templates
       union all select 'webhook', id::text, secret_encrypted from cabricode_webhooks
       order by 1, 2`);
@@ -243,12 +244,18 @@ describe("BETTER_AUTH_SECRET", () => {
         slug: "node",
         driver: "webhook",
         provisionerUrl: provisioner.url,
-        config: {},
+        config: { injectOrganizationSecrets: true },
         maxConcurrentPerUser: 20,
         maxConcurrentPerOrg: 20,
       }),
     );
     template = { id: made.json.template.id, secret: made.json.signingSecret };
+    await done(
+      owner.api("PUT", `/v1/admin/orgs/${owner.orgId}/secrets`, {
+        envVarName: "NPM_TOKEN",
+        secret: "the-npm-token",
+      }),
+    );
     await done(
       owner.api("POST", `/v1/admin/orgs/${owner.orgId}/issue-scopes`, {
         key: "OPS",
@@ -365,6 +372,7 @@ describe("BETTER_AUTH_SECRET", () => {
     expect(isSignedWith(template.secret, asked)).toBe(true);
     // The provider credential of whoever launches.
     expect(asked.json.providerEnv).toEqual({ ANTHROPIC_API_KEY: PROVIDER_KEY });
+    expect(asked.json.organizationEnv).toEqual({ NPM_TOKEN: "the-npm-token" });
     const report = { instanceId: launched.json.id, status: "running" };
     const body = JSON.stringify(report);
     const timestamp = epochSeconds();
@@ -421,6 +429,7 @@ describe("BETTER_AUTH_SECRET", () => {
           "jwks",
           "mfa",
           "mint",
+          "org",
           "policy",
           "provider",
           "reply",
@@ -447,6 +456,7 @@ describe("BETTER_AUTH_SECRET", () => {
         jwks: { total: 1, reencrypted: 1 },
         cabricode_mint_keys: { total: 1, reencrypted: 1 },
         cabricode_org_policy_keys: { total: 1, reencrypted: 1 },
+        cabricode_org_secrets: { total: 1, reencrypted: 1 },
         cabricode_sandbox_templates: { total: 1, reencrypted: 1 },
         cabricode_chatops_endpoints: { total: 1, reencrypted: 1 },
         cabricode_issue_dispatches: { total: 1, reencrypted: 1 },

@@ -120,6 +120,28 @@ describe("upstream's names", () => {
   });
 });
 
+it("sends nobody in the user guides to T3 Code's command, folder or addresses", () => {
+  const guides = ["docs/user", "README.md"];
+  for (const path of guides) expect(git(["ls-files", "--", path]).lines, path).not.toEqual([]);
+  // The command (`npx t3`, `t3 up`), its data folder, and every t3.codes and t3.tools address.
+  const pattern =
+    "(^|[^[:alnum:]./_-])t3(@[^ ]*)? [a-z]|npx t3|[~E][/\\\\]\\.t3|t3\\.(codes|tools)";
+  // The only lines that may name them. Keep this list short.
+  const allowed = [
+    // The project file has T3 Code's format, and so its schema.
+    /^docs\/user\/t3-json\.md:.*"https:\/\/t3\.codes\/schema\/t3\.json"/,
+    // The table that compares the two.
+    /^docs\/user\/differences\.md: \| Data folder +\| `~\/\.t3`/,
+  ];
+  const found = grepIn(guides, pattern, []);
+  expect(found.filter((line) => !allowed.some((entry) => entry.test(line)))).toEqual([]);
+  for (const entry of allowed)
+    expect(
+      found.some((line) => entry.test(line)),
+      String(entry),
+    ).toBe(true);
+});
+
 it("invites with links that every client can read", () => {
   // The cloud makes the link's path, which nothing on the way to the person may rebuild.
   const path = /invitePath: `(\/accept-invitation\?id=)\$\{id\}`/.exec(

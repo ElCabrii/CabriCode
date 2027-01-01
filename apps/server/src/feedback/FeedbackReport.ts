@@ -234,6 +234,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "cabricode harness init",
   "cabricode harness sync",
   "cabricode harness status",
+  "cabricode harness org-skills",
   "cabricode harness link-project",
   "cabricode harness org-skills",
 ];

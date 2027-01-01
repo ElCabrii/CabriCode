@@ -225,7 +225,11 @@ jobs:
 
       # The fork tests need full history; CI ran them on this commit.
       - name: Test
-        run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@cabricode/fork-tests' test
+        run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@cabricode/fork-tests' --filter '!@t3tools/provider-cursor' test
+
+      # Cursor's tests run its real SDK, whose own timeouts expire beside other suites here.
+      - name: Test the Cursor provider on its own
+        run: vp run --filter @t3tools/provider-cursor test
 
   # Web browser tests time out when they share a runner with the other package
   # suites: Chromium gets too little CPU and diff workers miss their 10s start budget.

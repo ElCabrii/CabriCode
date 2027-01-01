@@ -1,17 +1,36 @@
 import { T } from "gt-react";
 import { CircleUserRoundIcon, LogInIcon, RotateCwIcon } from "lucide-react";
+import { useState } from "react";
 
 import { useAuth, useCabriCodeAuth } from "../../cloud/cabricodeAuth";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { canEnterCloudAddress, CloudAddressDialog } from "./CabriCodeCloudAddress";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
 import { useT3ConnectAccountPage } from "./T3ConnectAccountPages";
 import { useT3ConnectAuthPrompt } from "./useT3ConnectAuthPrompt";
 
 export function T3ConnectSidebarSignIn() {
-  if (!hasCloudPublicConfig()) return null;
+  if (!hasCloudPublicConfig()) return canEnterCloudAddress() ? <AddressSidebarSignIn /> : null;
 
   return <ConfiguredT3ConnectSidebarSignIn />;
+}
+
+function AddressSidebarSignIn() {
+  const [open, setOpen] = useState(false);
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton onClick={() => setOpen(true)}>
+          <LogInIcon />
+          <span>
+            <T>Sign in to CabriCode Cloud</T>
+          </span>
+        </SidebarMenuButton>
+        <CloudAddressDialog open={open} onOpenChange={setOpen} />
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
 }
 
 export function T3ConnectSidebarAvatar() {

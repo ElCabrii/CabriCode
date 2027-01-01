@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { configuredHostedAppUrl } from "../hostedPairing.ts";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig.ts";
 
 const RELAY_URL = "https://cloud.example.test";
@@ -18,16 +19,17 @@ afterEach(() => {
 });
 
 describe("hasCloudPublicConfig", () => {
-  it("uses the desktop build's cloud only when the frontend has none", () => {
+  it("uses the address the desktop app signs in to, whatever was built in", () => {
     const desktopBridge = {
-      connectConfig: { relayUrl: "https://desktop.example.test" },
+      connectConfig: {
+        relayUrl: "https://desktop.example.test",
+        hostedAppUrl: "https://web.example.test",
+      },
       cloudAuth: {},
     };
     vi.stubGlobal("window", { desktopBridge });
-    expect(resolveCloudPublicConfig().relayUrl).toBe(RELAY_URL);
-
-    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
     expect(resolveCloudPublicConfig().relayUrl).toBe("https://desktop.example.test");
+    expect(configuredHostedAppUrl()).toBe("https://web.example.test");
     expect(hasCloudPublicConfig()).toBe(true);
 
     vi.stubGlobal("window", { desktopBridge: { ...desktopBridge, connectConfig: null } });

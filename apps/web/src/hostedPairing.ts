@@ -9,16 +9,27 @@ export interface HostedPairingRequest {
 export type HostedAppChannel = "latest" | "nightly";
 
 export function configuredRelayUrl(): string | undefined {
+  // The desktop app's main process signs in, and its address can change after the build.
+  const desktop = desktopConnectConfig();
+  if (desktop !== undefined) return desktop?.relayUrl;
   const configured = import.meta.env.VITE_T3CODE_RELAY_URL?.trim();
   const page = typeof window === "undefined" ? undefined : window;
   // The self-hosted web image is built before anyone knows its address, which the cloud shares.
   if (configured === "same-origin") return page?.location?.origin;
-  return configured || page?.desktopBridge?.connectConfig?.relayUrl;
+  return configured;
+}
+
+function desktopConnectConfig() {
+  return typeof window === "undefined" ? undefined : window.desktopBridge?.connectConfig;
 }
 
 export function configuredHostedAppUrl(): string | undefined {
   // A self-hosted cloud serves the web app from its own origin.
-  return import.meta.env.VITE_HOSTED_APP_URL?.trim() || configuredRelayUrl();
+  return (
+    desktopConnectConfig()?.hostedAppUrl ||
+    import.meta.env.VITE_HOSTED_APP_URL?.trim() ||
+    configuredRelayUrl()
+  );
 }
 
 function configuredBackendUrl(): string {

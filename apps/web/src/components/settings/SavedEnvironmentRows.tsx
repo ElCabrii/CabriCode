@@ -59,6 +59,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { isElectron } from "~/env";
 import { useT3ConnectTurnOn } from "~/cloud/useT3ConnectTurnOn";
 import { accessSettingTarget, tunnelOffQuestion } from "@t3tools/client-runtime/access-settings";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -1027,7 +1028,9 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         <EmptyDescription>
           {cloudEnabled
             ? gt`Click “Add environment” to pair another environment, or connect one from CabriCode Cloud.`
-            : gt`Click “Add environment” to pair another environment.`}
+            : isElectron
+              ? gt`Click “Add environment” to pair another environment.`
+              : gt`Click “Add environment” to pair another environment. To use CabriCode Cloud, sign in at your organization's CabriCode address in a browser, or in the desktop or phone app.`}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

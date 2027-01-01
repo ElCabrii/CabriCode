@@ -16,6 +16,7 @@ import {
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { AccountSecurityPage } from "./AccountSecurityPage";
+import { CloudAddressLine } from "./CabriCodeCloudAddress";
 import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
 import { T3ConnectUserProfilePage } from "./T3ConnectUserProfilePage";
 
@@ -107,7 +108,8 @@ function AccountDialog({
         <DialogPanel>
           {T3_CONNECT_ACCOUNT_PAGES.find(({ url }) => url === page)?.content}
         </DialogPanel>
-        <DialogFooter>
+        <DialogFooter className="items-center">
+          <CloudAddressLine />
           <Button variant="outline" disabled={signingOut} onClick={() => void handleSignOut()}>
             <T>Sign out</T>
           </Button>

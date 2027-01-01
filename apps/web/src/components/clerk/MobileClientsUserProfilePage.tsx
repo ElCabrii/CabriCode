@@ -14,6 +14,7 @@ import {
   mobileClientPlatformLabel,
   mobileClientUpdatedAtLabel,
 } from "./MobileClientsUserProfilePage.logic";
+import { AppAddressHint } from "./CabriCodeCloudAddress";
 import {
   ClerkUserProfilePage,
   ClerkUserProfileRefreshButton,
@@ -140,6 +141,9 @@ export function MobileClientsUserProfilePage() {
       }
     >
       <div>
+        <div className="mb-4">
+          <AppAddressHint />
+        </div>
         {devicesState.error ? (
           <div
             className="mb-4 flex flex-col gap-3 border-t border-destructive/35 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"

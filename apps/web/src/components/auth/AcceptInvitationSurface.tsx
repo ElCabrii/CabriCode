@@ -11,6 +11,7 @@ import {
 } from "../../cloud/cabricodeAuth";
 import { CabriCodeCloudError, readInvitation } from "../../cloud/cabricodeCloudApi";
 import { changeOrganization } from "../../cloud/managedAuth";
+import { AppAddressHint } from "../clerk/CabriCodeCloudAddress";
 import { Button } from "../ui/button";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import {
@@ -170,6 +171,9 @@ function Invitation({
           />
         </AuthForm>
         <ProviderSignInButtons submit={submit} />
+        <div className="mt-6">
+          <AppAddressHint />
+        </div>
       </StandalonePage>
     );
   }
@@ -204,6 +208,7 @@ function Invitation({
           <T>Use another account</T>
         </Button>
       )}
+      <AppAddressHint />
     </Notice>
   );
 }

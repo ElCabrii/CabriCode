@@ -1728,6 +1728,15 @@ const SETTINGS_ROWS = [
     cloudOnly: true,
   },
   {
+    id: "cloud-address",
+    title: msg("CabriCode Cloud address"),
+    to: "/settings/access",
+    targetId: "access-settings",
+    searchTerms: [msg("organization server url sign in change cloud host")],
+    localEnvironmentOnly: true,
+    desktopOnly: true,
+  },
+  {
     id: "cloud-sandboxes",
     title: msg("Cloud sandboxes"),
     to: "/settings/access",

@@ -1314,8 +1314,21 @@ export const CabriCodeSandboxTemplateSummary = Schema.Struct({
   maxConcurrentPerUser: PositiveInt,
   maxConcurrentPerOrg: PositiveInt,
   defaultGrantAccessLevel: CabriCodeGrantAccessLevel,
+  /** True from a cloud that obeys `withoutProviderKeys`. An older one ignores it and sends them. */
+  canWithholdKeys: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeSandboxTemplateSummary = typeof CabriCodeSandboxTemplateSummary.Type;
+
+/**
+ * How the repository in a sandbox differs from what was asked for. `kept` is a clone from an earlier
+ * sandbox that stays as it was, because it has changes or could not be updated.
+ */
+export const CabriCodeSandboxRepoProblem = Schema.Literals([
+  "not_cloned",
+  "branch_missing",
+  "kept",
+]);
+export type CabriCodeSandboxRepoProblem = typeof CabriCodeSandboxRepoProblem.Type;
 
 export const CabriCodeSandboxNetworkLimits = Schema.Literals(["requested", "enforced"]);
 export type CabriCodeSandboxNetworkLimits = typeof CabriCodeSandboxNetworkLimits.Type;
@@ -1338,6 +1351,10 @@ export const CabriCodeSandbox = Schema.Struct({
   linked: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Null without an allow list. `requested` until the provisioner says that it enforces it. */
   networkLimits: Schema.NullOr(CabriCodeSandboxNetworkLimits).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** What the sandbox said when it linked itself. Null when the repository is as asked for. */
+  repoProblem: Schema.NullOr(CabriCodeSandboxRepoProblem).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   /** The provisioner's own name for it. */
@@ -1401,6 +1418,8 @@ export type CabriCodeSandboxCallbackInput = typeof CabriCodeSandboxCallbackInput
 export const CabriCodeSandboxEnrollInput = Schema.Struct({
   token: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   proof: TrimmedNonEmptyString,
+  /** A `CabriCodeSandboxRepoProblem`. Any other is ignored, so that a newer image still links. */
+  repoProblem: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type CabriCodeSandboxEnrollInput = typeof CabriCodeSandboxEnrollInput.Type;
 

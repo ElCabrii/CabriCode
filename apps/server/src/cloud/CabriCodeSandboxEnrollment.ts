@@ -1,3 +1,4 @@
+import type { CabriCodeSandboxEnrollInput } from "@t3tools/contracts/cabricodeCloud";
 import { RelayHostRequestHostView, type RelayHostRequestReported } from "@t3tools/contracts/relay";
 import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
 import * as Effect from "effect/Effect";
@@ -26,7 +27,7 @@ const unreachable = () =>
   });
 
 const post = Effect.fn("cloud.sandbox_enrollment.post")(
-  function* (url: string, body: { readonly token: string; readonly proof: string }) {
+  function* (url: string, body: CabriCodeSandboxEnrollInput) {
     const http = yield* HttpClient.HttpClient;
     const response = yield* HttpClientRequest.post(url).pipe(
       HttpClientRequest.bodyJson(body),
@@ -38,7 +39,7 @@ const post = Effect.fn("cloud.sandbox_enrollment.post")(
       return yield* new SandboxEnrollmentError({
         refused: true,
         message:
-          "CabriCode Cloud did not accept this sandbox's token. It works once, and only until it expires or the sandbox stops.",
+          "CabriCode Cloud did not accept this sandbox's token. It works for one machine, and only until it expires or the sandbox stops.",
       });
     }
     const view =
@@ -65,6 +66,7 @@ export const redeemSandboxToken = Effect.fn("cloud.sandbox_enrollment.redeem")(f
   readonly relayUrl: string;
   readonly instanceId: string;
   readonly token: Redacted.Redacted<string>;
+  readonly repoProblem?: string | undefined;
   readonly reported: RelayHostRequestReported;
 }) {
   const { relayUrl, instanceId } = input;
@@ -84,6 +86,7 @@ export const redeemSandboxToken = Effect.fn("cloud.sandbox_enrollment.redeem")(f
           post(`${relayUrl}/v1/sandboxes/${encodeURIComponent(instanceId)}/enroll`, {
             token: Redacted.value(input.token),
             proof,
+            repoProblem: input.repoProblem,
           }),
         ),
       );

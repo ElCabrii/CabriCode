@@ -631,8 +631,13 @@ const machineOf = (cloud: Instance["cloud"] = instance.cloud) => {
   const machine = makeMachine(undefined, ORIGIN);
   const prove = (claims: object) =>
     machine.sign(RELAY_HOST_REQUEST_TYP, { environmentPublicKey: machine.publicKeyPem, ...claims });
-  const enroll = (id: string, token: string, { address = id }: { address?: string } = {}) =>
+  const enroll = (
+    id: string,
+    token: string,
+    { address = id, ...more }: { address?: string; repoProblem?: string } = {},
+  ) =>
     cloud.client()("POST", `/v1/sandboxes/${id}/enroll`, {
+      ...more,
       token,
       proof: prove({
         action: "create",
@@ -706,6 +711,46 @@ describe("a sandbox that links itself", () => {
     expect(await linksOf(machine.environmentId)).toMatchObject([{ live: false }]);
     expect(await environments(member)).not.toContain(machine.environmentId);
     expect(await find(id)).toMatchObject({ status: "stopped", linked: false });
+  });
+
+  it("gets the same answer again when it was lost, and no other machine does", async () => {
+    const { id, token } = await start();
+    const machine = machineOf();
+    const first = (await done(machine.enroll(id, token))).json;
+    expect(first.status).toBe("approved");
+    expect((await machineOf().enroll(id, token)).status).toBe(401);
+    expect((await done(machine.enroll(id, token))).json).toEqual(first);
+    await done(machine.link(first.requestId));
+    expect((await machine.enroll(id, token)).status).toBe(401);
+    expect(await actionsAbout(id)).toEqual([
+      ["sandbox.launched", member.id, null],
+      ["sandbox.enrolled", null, null],
+    ]);
+
+    const late = await start();
+    await done(machine.enroll(late.id, late.token));
+    await change(late.id, "enrollment_expires_at = now()");
+    expect((await machine.enroll(late.id, late.token)).status).toBe(401);
+  });
+
+  it("takes no machine that somebody else has linked", async () => {
+    const theirs = await linkedSandbox(colleague);
+    const mine = await start();
+    const { requestId } = (await done(theirs.machine.enroll(mine.id, mine.token))).json;
+    expect((await theirs.machine.link(requestId)).status).toBeGreaterThanOrEqual(400);
+    expect(await linksOf(theirs.machine.environmentId)).toMatchObject([
+      { user_id: colleague.id, live: true },
+    ]);
+    expect((await find(mine.id)).linked).toBe(false);
+  });
+
+  it("says what became of the repository it was launched with", async () => {
+    const [failed, newer] = [await start(), await start()];
+    expect((await find(failed.id)).repoProblem).toBeNull();
+    await done(machineOf().enroll(failed.id, failed.token, { repoProblem: "not_cloned" }));
+    expect((await find(failed.id)).repoProblem).toBe("not_cloned");
+    await done(machineOf().enroll(newer.id, newer.token, { repoProblem: "sunk" }));
+    expect((await find(newer.id)).repoProblem).toBeNull();
   });
 
   it("is refused alike whatever is wrong with its token", async () => {
@@ -1204,6 +1249,7 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
         "update cabricode_sandbox_templates set default_grant_access_level = 'root'",
         "update cabricode_sandbox_instances set status = 'lost'",
         "update cabricode_sandbox_instances set label = ''",
+        "update cabricode_sandbox_instances set repo_problem = 'sunk'",
         "update cabricode_sandbox_instances set error_message = repeat('x', 501)",
       ]) {
         await expect(db.execute(bad), bad).rejects.toThrow();

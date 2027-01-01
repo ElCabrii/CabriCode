@@ -48,13 +48,13 @@ export class EnvironmentKeyMismatch extends Schema.TaggedError<EnvironmentKeyMis
   }
 }
 
-/** The sandbox that links itself was stopped meanwhile, or is not this person's. */
+/** The sandbox that links itself was stopped meanwhile, or it or its machine is someone else's. */
 export class SandboxNotLinkable extends Schema.TaggedError<SandboxNotLinkable>()(
   "SandboxNotLinkable",
   {},
 ) {
   override get message(): string {
-    return "The sandbox has ended";
+    return "The sandbox has ended, or its machine belongs to someone else";
   }
 }
 
@@ -474,6 +474,8 @@ export const layer = Layer.effect(
                 managedTunnelsEnabled: environmentLinks.managedTunnelsEnabled,
                 holdWebhooksWhileOffline: environmentLinks.holdWebhooksWhileOffline,
               });
+            // Nobody signed in there. Thrown, so that the other link stays as it is.
+            if (input.sandboxInstanceId && moved.length > 0) throw new SandboxNotLinkable({});
             for (const other of moved) {
               await releaseTunnel(tx, other.endpointKey);
               const ended = await revokeGrantsOn(tx, { orgId: other.orgId, environmentId });

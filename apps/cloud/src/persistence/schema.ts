@@ -33,6 +33,7 @@ import type {
   CabriCodeOrgSkillKind,
   CabriCodeSandboxDriver,
   CabriCodeSandboxNetworkLimits,
+  CabriCodeSandboxRepoProblem,
   CabriCodeSandboxStatus,
   CabriCodeSharedThreadContent,
   CabriCodeSharedThreadVisibility,
@@ -1573,12 +1574,14 @@ export const sandboxInstances = pgTable(
     errorMessage: text("error_message"),
     /** Whether the provisioner got keys of whoever launched it, which its errors may quote. */
     credentialsInjected: boolean("credentials_injected").notNull().default(false),
-    /** Null once the token has linked the sandbox, and for a sandbox that has ended. */
+    /** Null for a sandbox that has ended. Its host request says which machine used the token. */
     enrollmentTokenHash: text("enrollment_token_hash"),
     enrollmentExpiresAt: instant("enrollment_expires_at"),
     /** How whoever launched it had signed in, for the org's policy when the sandbox links itself. */
     requesterSignedInAt: instant("requester_signed_in_at"),
     requesterAuthMethod: text("requester_auth_method"),
+    /** What the sandbox said about its repository when it used the token. */
+    repoProblem: text("repo_problem").$type<CabriCodeSandboxRepoProblem>(),
     /** Null when the template had no list of allowed domains. */
     networkLimits: text("network_limits").$type<CabriCodeSandboxNetworkLimits>(),
     stoppedAt: instant("stopped_at"),
@@ -1604,6 +1607,10 @@ export const sandboxInstances = pgTable(
     check(
       "cabricode_sandbox_instances_network",
       sql`${table.networkLimits} in ('requested', 'enforced')`,
+    ),
+    check(
+      "cabricode_sandbox_instances_repo_problem",
+      sql`${table.repoProblem} in ('not_cloned', 'branch_missing', 'kept')`,
     ),
     check("cabricode_sandbox_instances_label", sql`char_length(${table.label}) between 1 and 120`),
     check("cabricode_sandbox_instances_branch", sql`char_length(${table.branch}) <= 120`),

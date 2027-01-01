@@ -192,6 +192,7 @@ const toSandbox = (
   environmentId: row.linkedEnvironmentId ?? row.environmentId,
   linked: row.linkedEnvironmentId !== null,
   networkLimits: row.networkLimits,
+  repoProblem: row.repoProblem,
   externalId: row.externalId,
   status: row.status,
   idleExpiresAt: row.idleExpiresAt.toISOString(),

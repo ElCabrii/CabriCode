@@ -1,0 +1,2 @@
+ALTER TABLE "cabricode_sandbox_instances" ADD COLUMN "repo_problem" text;--> statement-breakpoint
+ALTER TABLE "cabricode_sandbox_instances" ADD CONSTRAINT "cabricode_sandbox_instances_repo_problem" CHECK ("repo_problem" in ('not_cloned', 'branch_missing', 'kept'));

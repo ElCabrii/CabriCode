@@ -10,7 +10,10 @@ import {
   RelayHostRequestInvalidReason,
   RelayHostRequestStatus,
 } from "@t3tools/contracts/relay";
-import type { CabriCodeSignInFacts } from "@t3tools/contracts/cabricodeCloud";
+import {
+  CabriCodeSandboxRepoProblem,
+  type CabriCodeSignInFacts,
+} from "@t3tools/contracts/cabricodeCloud";
 import { hostKeyThumbprint, hostRequestAddressDigest } from "@t3tools/shared/hostRequest";
 import {
   decodeRelayJwt,
@@ -154,14 +157,16 @@ export class HostRequests extends Context.Service<
       HostRequestError | EnvironmentLinker.EnvironmentLinkError
     >;
     /**
-     * Trades a sandbox's token for the approved request of whoever launched it. The token works
-     * once, for that sandbox alone, and only while it is live. Any other is not found.
+     * Trades a sandbox's token for the approved request of whoever launched it. The token works for
+     * that sandbox alone, only while it is live, and for the first machine that uses it, which gets
+     * the same request again until it has linked. Any other is not found.
      */
     readonly enrollSandbox: (input: {
       readonly clientIp: string;
       readonly instanceId: string;
       readonly token: string;
       readonly proof: string;
+      readonly repoProblem?: string | undefined;
       readonly headers: AuditHeaders;
     }) => Effect.Effect<RelayHostRequestHostView, HostRequestError>;
     readonly list: (
@@ -225,6 +230,8 @@ const invalidProof = (cause?: unknown) =>
   new HostRequestInvalid({ reason: "invalid_proof", cause });
 const decodeCreatePayload = Schema.decodeUnknownEffect(RelayHostRequestCreateProofPayload);
 const decodeLinkPayload = Schema.decodeUnknownEffect(RelayEnvironmentLinkProofPayload);
+
+const isRepoProblem = Schema.is(CabriCodeSandboxRepoProblem);
 
 const t = hostRequests;
 
@@ -670,11 +677,26 @@ export const layer = Layer.effect(
             )
             .for("update", { of: sandboxInstances });
           if (!sandbox) return undefined;
-          await tx
-            .update(sandboxInstances)
-            .set({ enrollmentTokenHash: null, enrollmentExpiresAt: null })
-            .where(eq(sandboxInstances.id, instanceId));
           const { environmentId, thumbprint } = payload;
+          const addressDigest = hostRequestAddressDigest(instanceId);
+          const [used] = await tx
+            .select()
+            .from(t)
+            .where(and(eq(t.addressDigest, addressDigest), eq(t.sandboxInstanceId, instanceId)));
+          if (used) {
+            // The same machine again, whose answer may have got lost.
+            return used.environmentId === environmentId &&
+              used.hostKeyThumbprint === thumbprint &&
+              effectiveStatus(used, now) === "approved"
+              ? used
+              : undefined;
+          }
+          if (isRepoProblem(input.repoProblem)) {
+            await tx
+              .update(sandboxInstances)
+              .set({ repoProblem: input.repoProblem, updatedAt: now })
+              .where(eq(sandboxInstances.id, instanceId));
+          }
           await tx.execute(
             sql`select pg_advisory_xact_lock(2, hashtext(${`${environmentId}:${thumbprint}`}))`,
           );
@@ -696,7 +718,7 @@ export const layer = Layer.effect(
               environmentPublicKey: payload.environmentPublicKey,
               hostKeyThumbprint: thumbprint,
               // Nobody's address, so nobody sees it among the requests to approve.
-              addressDigest: hostRequestAddressDigest(instanceId),
+              addressDigest,
               networkDigest: "",
               managedTunnelsEnabled: payload.managedTunnelsEnabled,
               reported: sanitizeReported(payload.reported),

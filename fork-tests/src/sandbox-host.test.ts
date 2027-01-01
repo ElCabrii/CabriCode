@@ -114,11 +114,12 @@ it(
   "is reached by whoever launched it, without a command on its host, until it is stopped",
   async () => {
     const first = await launch();
-    host = await startHost(secure, first.env);
+    host = await startHost(secure, { ...first.env, CABRICODE_SANDBOX_REPO_PROBLEM: "kept" });
     await isReachable();
     expect(await find(first.id)).toMatchObject({
       linked: true,
       environmentId: host.environmentId,
+      repoProblem: "kept",
     });
     expect((await connect(outsider)).status).toBe(403);
     // The tunnel goes through the proxy too: without it, nothing reaches the sandbox.
@@ -134,6 +135,8 @@ it(
     // The next sandbox of the same person starts from the same files, which say "linked".
     await host.goOffline();
     const second = await launch();
+    await host.redeem(second.env);
+    // As after an answer that got lost.
     await host.redeem(second.env);
     await host.start();
     await isReachable();

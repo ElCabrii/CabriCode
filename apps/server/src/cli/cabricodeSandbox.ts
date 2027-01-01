@@ -20,6 +20,8 @@ const fail = (userMessage: string) =>
 const launchConfig = Config.all({
   token: Config.Redacted("CABRICODE_SANDBOX_ENROLLMENT_TOKEN").pipe(Config.option),
   instanceId: Config.NonEmptyString("CABRICODE_SANDBOX_INSTANCE_ID").pipe(Config.option),
+  /** What the start script could not do with the repository, for the person who launched it. */
+  repoProblem: Config.NonEmptyString("CABRICODE_SANDBOX_REPO_PROBLEM").pipe(Config.option),
 });
 
 export const connectRedeemCommand = Command.make("redeem", projectLocationFlags).pipe(
@@ -30,7 +32,7 @@ export const connectRedeemCommand = Command.make("redeem", projectLocationFlags)
     runCloudCommand(
       flags,
       Effect.gen(function* () {
-        const { token, instanceId } = yield* launchConfig;
+        const { token, instanceId, repoProblem } = yield* launchConfig;
         if (Option.isNone(token) || Option.isNone(instanceId)) {
           return yield* fail(
             "This is not a sandbox that CabriCode Cloud launched: CABRICODE_SANDBOX_ENROLLMENT_TOKEN and CABRICODE_SANDBOX_INSTANCE_ID are not set.",
@@ -41,6 +43,7 @@ export const connectRedeemCommand = Command.make("redeem", projectLocationFlags)
           relayUrl: yield* relayUrlConfig,
           instanceId: instanceId.value,
           token: token.value,
+          repoProblem: Option.getOrUndefined(repoProblem),
           reported: yield* HostEnrollment.hostReported(packageJson.version),
         }).pipe(
           Effect.provide(EnvironmentKeys.layer),

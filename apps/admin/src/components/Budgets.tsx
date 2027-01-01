@@ -43,6 +43,7 @@ const budgetFields = (fields: FormData) => ({
   monthlyTokenLimit: limit(fields, "tokens", 1),
   warnAtPercent: Number(text(fields, "warnAtPercent")),
   softWallEnabled: fields.has("softWallEnabled"),
+  pauseAutomation: fields.has("pauseAutomation"),
   enabled: fields.has("enabled"),
 });
 
@@ -148,6 +149,11 @@ function BudgetFields({ budget }: { readonly budget?: CabriCodeAdminBudget }) {
         label="Soft wall: show the people it covers a banner in the app. Nothing is blocked."
       />
       <Checkbox
+        name="pauseAutomation"
+        defaultChecked={budget?.pauseAutomation ?? false}
+        label="Pause automation when it is used up: rules start no agents on the machines of those it covers until the month ends. What people start still runs."
+      />
+      <Checkbox
         name="enabled"
         defaultChecked={budget?.enabled ?? true}
         label="Enabled: alert when it is nearly used up, and when it is used up"
@@ -231,6 +237,12 @@ function Budget({
           <div className="flex flex-wrap gap-1.5">
             <Badge>{scopeName(budget)}</Badge>
             {budget.softWallEnabled && <Badge>Soft wall</Badge>}
+            {budget.pauseAutomation &&
+              (budget.enabled && budget.status === "exceeded" ? (
+                <Badge tone="danger">Automation paused</Badge>
+              ) : (
+                <Badge>Pauses automation</Badge>
+              ))}
           </div>
         </div>
         {budget.enabled ? (
@@ -308,7 +320,7 @@ function OrgBudgets({
         <p className="max-w-prose text-muted-foreground">
           {readOnly
             ? "Budgets are read-only while the organization is suspended."
-            : "What the organization, a team or a person may spend in a month. A budget alerts and never blocks work."}{" "}
+            : "What the organization, a team or a person may spend in a month. A budget alerts, and can pause automatic agents. It never blocks what people do."}{" "}
           Route its alerts to your own tools, such as Slack or PagerDuty, under{" "}
           <Link
             to="/integrations"

@@ -177,7 +177,7 @@ function IssueRun({
           <InlineButton
             key={url}
             tone="muted"
-            className="mt-1 block max-w-full truncate text-xs"
+            className="mt-1 block max-w-full truncate text-start text-xs"
             render={<a href={url} target="_blank" rel="noopener noreferrer" />}
             onClick={(event) => {
               event.preventDefault();

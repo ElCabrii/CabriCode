@@ -2,7 +2,7 @@
 
 What changed in CabriCode, in words for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Changes that come from T3 Code are in [its release notes](https://github.com/pingdotgg/t3code/releases).
 
-## Unreleased
+## 1.0.0 - 2027-01-02
 
 This is everything since the fork began, compared with T3 Code. [What is different from T3 Code](docs/user/differences.md) has the links to each guide.
 

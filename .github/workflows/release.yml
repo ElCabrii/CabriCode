@@ -883,7 +883,14 @@ jobs:
       packages: write
     strategy:
       matrix:
-        image: [cloud, web, admin]
+        include:
+          - { image: cloud, file: apps/cloud/Dockerfile, platforms: "linux/amd64,linux/arm64" }
+          - { image: web, file: apps/web/Dockerfile, platforms: "linux/amd64,linux/arm64" }
+          - { image: admin, file: apps/admin/Dockerfile, platforms: "linux/amd64,linux/arm64" }
+          # It compiles and downloads for the processor it runs on, which needs a runner of that kind.
+          - image: sandbox
+            file: deploy/homelab/sandbox-provisioner/sandbox/Dockerfile
+            platforms: linux/amd64
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -919,8 +926,8 @@ jobs:
           fi
           docker buildx create --use > /dev/null
           docker buildx build . \
-            --file "apps/${{ matrix.image }}/Dockerfile" \
-            --platform linux/amd64,linux/arm64 \
+            --file "${{ matrix.file }}" \
+            --platform "${{ matrix.platforms }}" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.version=$RELEASE_VERSION" \
             --label "org.opencontainers.image.revision=$RELEASE_REF" \
@@ -1223,7 +1230,7 @@ jobs:
             exit 0
           fi
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
-          for image in cloud web admin; do
+          for image in cloud web admin sandbox; do
             name="ghcr.io/elcabrii/cabricode-$image"
             docker buildx imagetools create --tag "$name:latest" "$name:$RELEASE_VERSION"
           done

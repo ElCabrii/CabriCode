@@ -1,9 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   CABRICODE_DISPATCH_DEFAULT_PROMPT,
+  type CabriCodeActiveDispatch,
   type CabriCodeClaimedDispatch,
   CabriCodeConflictError,
   type CabriCodeDispatchCompleteInput,
+  type CabriCodeDispatchReportInput,
   CabriCodeForbiddenError,
   type CabriCodeIssueDispatch,
   type CabriCodeIssueDispatchInput,
@@ -12,37 +14,57 @@ import {
   CabriCodeNotFoundError,
   CabriCodeValidationError,
 } from "@t3tools/contracts/cabricodeCloud";
-import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { lockActiveOrg } from "../admin/guards.ts";
-import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
+import { automationPause } from "../analytics/BudgetService.ts";
+import type { AuditHeaders } from "../auth/audit.ts";
 import { isActiveUser } from "../auth/organizations.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import { member, organization, user } from "../persistence/auth-schema.ts";
 import { Uuid } from "../persistence/paging.ts";
 import {
-  issueComments,
+  environmentLinks,
   issueDispatches,
   issueDispatchRules,
   issueLabelAssignments,
   issueLabels,
   issues,
   issueScopes,
-  issueThreadLinks,
 } from "../persistence/schema.ts";
+import { applyReport } from "./dispatchReports.ts";
 import {
+  ALREADY_ACTIVE,
   auditCancelled,
   auditDispatches,
   cancelLocked,
   dispatchProblem,
   findTarget,
+  isRuleActive,
   mayRuleReach,
   mayStart,
+  NOT_OPTED_IN,
+  occupancyOf,
+  ON_MACHINE,
   queueDispatch,
   toDispatch,
 } from "./dispatches.ts";
@@ -69,7 +91,10 @@ export class IssueDispatchService extends Context.Service<
       input: CabriCodeIssueDispatchInput,
       headers: AuditHeaders,
     ) => Effect.Effect<CabriCodeIssueDispatch, MachineError | CabriCodeValidationError>;
-    /** Oldest first. */
+    /**
+     * Oldest first, and only what the machine may begin now: what goes over a limit, or is
+     * automatic while a budget pauses automation, stays queued and is not in here.
+     */
     readonly listQueued: (
       principal: Principal,
       environmentId: EnvironmentId,
@@ -79,23 +104,43 @@ export class IssueDispatchService extends Context.Service<
     >;
     /**
      * Of any number of requests at once, one gets the work and the others a conflict. So do all of
-     * them, and the work is cancelled, once nobody who stands behind it may use the machine.
+     * them, and the work is cancelled, once nobody who stands behind it may use the machine. A
+     * conflict over a limit leaves the work in the queue.
      */
     readonly claim: (
       principal: Principal,
       target: DispatchTarget,
     ) => Effect.Effect<CabriCodeClaimedDispatch, MachineError>;
-    /** Links the thread to the issue and says on the issue how it went. */
+    /** From a machine that says nothing after this. Links the thread and comments on the issue. */
     readonly complete: (
       principal: Principal,
       target: DispatchTarget,
       input: CabriCodeDispatchCompleteInput,
       headers: AuditHeaders,
     ) => Effect.Effect<CabriCodeIssueDispatch, MachineError>;
+    /**
+     * What the cloud believes the machine works on, and the `lost` runs it may still know about.
+     * Asking shows that the machine is there, which keeps its runs from being lost.
+     */
+    readonly listActive: (
+      principal: Principal,
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<
+      ReadonlyArray<CabriCodeActiveDispatch>,
+      Exclude<IssueAccess.AccessError, CabriCodeNotFoundError>
+    >;
+    /** How a run goes, as often as the machine likes. What says nothing new changes nothing. */
+    readonly report: (
+      principal: Principal,
+      target: DispatchTarget,
+      input: CabriCodeDispatchReportInput,
+      headers: AuditHeaders,
+    ) => Effect.Effect<void, MachineError>;
   }
 >()("@cabricode/cloud/issues/IssueDispatchService") {}
 
 const MAX_LISTED = 50;
+const MAX_ACTIVE = 200;
 const isUuid = Schema.is(Uuid);
 const MachineRefusal = Schema.Union([
   CabriCodeConflictError,
@@ -108,6 +153,7 @@ const isNotFound = Schema.is(CabriCodeNotFoundError);
 
 const suspended = () => new CabriCodeConflictError({ detail: "The organization is suspended." });
 const dispatchNotFound = () => new CabriCodeNotFoundError({ detail: "Dispatch not found." });
+const ended = () => new CabriCodeConflictError({ detail: "This work is not being done." });
 const machineOnly = () =>
   new CabriCodeForbiddenError({ detail: "Only the machine itself can take its work." });
 
@@ -186,7 +232,7 @@ export const layer = Layer.effect(
         eq(issueDispatches.environmentId, machine.environmentId as EnvironmentId),
         eq(issueDispatches.orgId, machine.orgId),
         gte(issueDispatches.createdAt, machine.createdAt),
-      );
+      )!;
 
     const findDispatch = async (
       tx: CloudDb.CloudDatabase,
@@ -204,6 +250,36 @@ export const layer = Layer.effect(
       if (!found) throw dispatchNotFound();
       return found;
     };
+
+    /** Takes what the machine says about one run, and tells the org's clients when it is news. */
+    const takeReport = Effect.fnUntraced(function* (
+      principal: Principal,
+      { environmentId, dispatchId }: DispatchTarget,
+      input: CabriCodeDispatchReportInput | CabriCodeDispatchCompleteInput,
+      headers: AuditHeaders,
+    ) {
+      const machine = yield* requireMachine(principal, environmentId);
+      const taken = yield* machineTransaction("report-dispatch", async (tx) => {
+        const { issue, scopeKey } = await findDispatch(tx, machine, dispatchId);
+        const issueKey = `${scopeKey}-${issue.number}` as CabriCodeIssueKey;
+        const applied = await applyReport(
+          tx,
+          { machine: { ...machine, environmentId }, dispatchId, issue, issueKey },
+          input,
+          headers,
+        );
+        if (applied === null) throw ended();
+        const dispatch = toMachineDispatch(applied.row, { scopeKey, number: issue.number });
+        return { ...applied, dispatch };
+      });
+      const { scopeKey, issueKey } = taken.dispatch;
+      const events = [
+        ...(taken.isNews ? [{ type: "issue", scopeKey, issueKey } as const] : []),
+        ...(taken.isLinked ? [{ type: "thread-links", scopeKey, issueKey } as const] : []),
+      ];
+      if (events.length > 0) yield* stream.publish(machine.orgId, events);
+      return taken.dispatch;
+    });
 
     return IssueDispatchService.of({
       dispatch: Effect.fn("IssueDispatchService.dispatch")(
@@ -238,6 +314,9 @@ export const layer = Layer.effect(
                   detail: "This machine is not linked to the organization.",
                 });
               }
+              if (target.acceptsDispatches === false) {
+                throw new CabriCodeConflictError({ detail: NOT_OPTED_IN });
+              }
               const viaRule = rule.id !== null;
               if (viaRule && !(await mayRuleReach(tx, rule.createdByUserId, target))) {
                 throw new CabriCodeForbiddenError({
@@ -249,6 +328,9 @@ export const layer = Layer.effect(
                 throw new CabriCodeForbiddenError({
                   detail: "You need operate access to this machine to start an agent on it.",
                 });
+              }
+              if (rule.id !== null && (await isRuleActive(tx, rule.id, issue.id))) {
+                throw new CabriCodeConflictError({ detail: ALREADY_ACTIVE });
               }
               const labels = await tx
                 .select({ name: issueLabels.name })
@@ -276,17 +358,49 @@ export const layer = Layer.effect(
       listQueued: Effect.fn("IssueDispatchService.listQueued")(
         function* (principal, environmentId) {
           const machine = yield* requireMachine(principal, environmentId);
-          const rows = yield* db.run("list-queued-dispatches", (tx) =>
-            tx
-              .select({ row: issueDispatches, scopeKey: issueScopes.key, number: issues.number })
+          const rows = yield* db.run("list-queued-dispatches", async (tx) => {
+            const { total, byRule, fullRuleIds } = await occupancyOf(tx, isFor(machine));
+            const pause = await automationPause(tx, {
+              orgId: machine.orgId,
+              userId: machine.ownerUserId,
+            });
+            const queued = await tx
+              .select({
+                row: issueDispatches,
+                scopeKey: issueScopes.key,
+                number: issues.number,
+                maxConcurrent: issueDispatchRules.maxConcurrent,
+              })
               .from(issueDispatches)
               .innerJoin(issues, eq(issues.id, issueDispatches.issueId))
               .innerJoin(issueScopes, eq(issueScopes.id, issues.scopeId))
-              .where(and(isFor(machine), eq(issueDispatches.status, "queued")))
+              .leftJoin(issueDispatchRules, eq(issueDispatchRules.id, issueDispatches.ruleId))
+              .where(
+                and(
+                  isFor(machine),
+                  eq(issueDispatches.status, "queued"),
+                  pause === undefined ? undefined : eq(issueDispatches.triggerSource, "manual"),
+                  // In the query, or a long queue of one rule would hide every other.
+                  or(
+                    isNull(issueDispatches.ruleId),
+                    notInArray(issueDispatches.ruleId, fullRuleIds),
+                  ),
+                ),
+              )
               .orderBy(asc(issueDispatches.createdAt), asc(issueDispatches.id))
-              .limit(MAX_LISTED),
+              .limit(MAX_LISTED);
+            let free = machine.maxConcurrentDispatches - total;
+            return queued.filter(({ row: { ruleId }, maxConcurrent }) => {
+              const running = byRule.get(ruleId) ?? 0;
+              if (free <= 0 || (maxConcurrent !== null && running >= maxConcurrent)) return false;
+              free -= 1;
+              byRule.set(ruleId, running + 1);
+              return true;
+            });
+          });
+          return rows.map(({ row, scopeKey, number }) =>
+            toMachineDispatch(row, { scopeKey, number }),
           );
-          return rows.map(({ row, ...issue }) => toDispatch(row, issue));
         },
       ),
 
@@ -296,6 +410,12 @@ export const layer = Layer.effect(
       ) {
         const machine = yield* requireMachine(principal, environmentId);
         const claimed = yield* machineTransaction("claim-dispatch", async (tx) => {
+          // One claim at a time for a machine, or two could both take its last place.
+          const [limits] = await tx
+            .select({ max: environmentLinks.maxConcurrentDispatches })
+            .from(environmentLinks)
+            .where(eq(environmentLinks.id, machine.id))
+            .for("no key update");
           const { issue, scopeKey } = await findDispatch(tx, machine, dispatchId);
           const isWaiting = and(
             eq(issueDispatches.id, dispatchId),
@@ -314,21 +434,40 @@ export const layer = Layer.effect(
             // Returned, as an error would undo it.
             return { reason, scopeKey, issueKey };
           }
+          const full =
+            waiting &&
+            (await fullness(
+              tx,
+              {
+                onMachine: isFor(machine),
+                max: limits?.max ?? 0,
+                orgId: machine.orgId,
+                userId: machine.ownerUserId,
+              },
+              waiting,
+            ));
+          if (full !== undefined) throw new CabriCodeConflictError({ detail: full });
           const [row] = await tx
             .update(issueDispatches)
-            .set({ status: "running", dispatchedAt: sql`now()`, updatedAt: sql`now()` })
+            .set({
+              status: "running",
+              dispatchedAt: sql`now()`,
+              lastReportedAt: sql`now()`,
+              updatedAt: sql`now()`,
+            })
             .where(isWaiting)
             .returning();
           if (!row) {
             throw new CabriCodeConflictError({ detail: "This work is no longer waiting." });
           }
           return {
-            ...toDispatch(row, { scopeKey, number: issue.number }),
+            ...toMachineDispatch(row, { scopeKey, number: issue.number }),
             issueTitle: issue.title,
             issueUrl: `${publicOrigin}/cabricode/issue/${scopeKey}-${issue.number}`,
             prompt: row.promptRendered,
             defaultProvider: row.defaultProvider,
             defaultModel: row.defaultModel,
+            takesReports: true,
           };
         });
         if (!("reason" in claimed)) return claimed;
@@ -337,96 +476,101 @@ export const layer = Layer.effect(
         return yield* new CabriCodeConflictError({ detail: reason });
       }),
 
-      complete: Effect.fn("IssueDispatchService.complete")(function* (
-        principal,
-        { environmentId, dispatchId },
-        input,
-        headers,
-      ) {
-        const machine = yield* requireMachine(principal, environmentId);
-        const threadId = input.threadId ?? null;
-        const errorMessage = input.status === "failed" ? (input.errorMessage ?? null) : null;
-        const completed = yield* machineTransaction("complete-dispatch", async (tx) => {
-          const { issue, scopeKey } = await findDispatch(tx, machine, dispatchId);
-          await tx
-            .select({ id: user.id })
-            .from(user)
-            .where(eq(user.id, principal.userId))
-            .for("key share");
-          await tx
-            .select({ id: issues.id })
-            .from(issues)
-            .where(eq(issues.id, issue.id))
-            .for("update");
-          const [row] = await tx
-            .update(issueDispatches)
-            .set({
-              status: input.status,
-              threadId,
-              errorMessage,
-              completedAt: sql`now()`,
-              updatedAt: sql`now()`,
-            })
-            .where(
-              and(
-                eq(issueDispatches.id, dispatchId),
-                inArray(issueDispatches.status, ["running", "dispatched"]),
-              ),
-            )
-            .returning();
-          if (!row) {
-            throw new CabriCodeConflictError({ detail: "This work is not being done." });
-          }
-          if (threadId !== null) {
-            await tx
-              .insert(issueThreadLinks)
-              .values({
-                issueId: issue.id,
-                orgId: issue.orgId,
-                environmentId,
-                threadId,
-                canonicalRepoKey: input.canonicalRepoKey ?? null,
-                source: "agent",
-                linkedByUserId: principal.userId,
-              })
-              .onConflictDoNothing();
-          }
-          // Of the tracker's events none stands for this, and clients refuse one they do not know.
-          const outcome =
-            input.status === "failed"
-              ? `An agent on ${machine.label} could not finish this issue${errorMessage === null ? "." : `: ${errorMessage}`}`
-              : `An agent on ${machine.label} took up this issue.`;
-          await tx.insert(issueComments).values({
-            issueId: issue.id,
-            authorUserId: principal.userId,
-            body: outcome,
+      complete: Effect.fn("IssueDispatchService.complete")(takeReport),
+
+      listActive: Effect.fn("IssueDispatchService.listActive")(
+        function* (principal, environmentId) {
+          const machine = yield* requireMachine(principal, environmentId);
+          return yield* db.transaction("list-active-dispatches", async (tx) => {
+            const onMachine = and(isFor(machine), inArray(issueDispatches.status, ON_MACHINE));
+            // Rarely, as the machine asks every minute.
+            const unheard = await tx
+              .select({ id: issueDispatches.id })
+              .from(issueDispatches)
+              .where(
+                and(
+                  onMachine,
+                  lt(issueDispatches.lastReportedAt, sql`now() - interval '5 minutes'`),
+                ),
+              )
+              .orderBy(asc(issueDispatches.id))
+              .for("update", { skipLocked: true });
+            if (unheard.length > 0) {
+              await tx
+                .update(issueDispatches)
+                .set({ lastReportedAt: sql`now()` })
+                .where(
+                  inArray(
+                    issueDispatches.id,
+                    unheard.map(({ id }) => id),
+                  ),
+                );
+            }
+            const rows = await tx
+              .select({ row: issueDispatches, scopeKey: issueScopes.key, number: issues.number })
+              .from(issueDispatches)
+              .innerJoin(issues, eq(issues.id, issueDispatches.issueId))
+              .innerJoin(issueScopes, eq(issueScopes.id, issues.scopeId))
+              .where(
+                or(
+                  onMachine,
+                  and(
+                    isFor(machine),
+                    eq(issueDispatches.status, "lost"),
+                    gte(issueDispatches.updatedAt, sql`now() - interval '30 days'`),
+                  ),
+                ),
+              )
+              .orderBy(desc(issueDispatches.createdAt), desc(issueDispatches.id))
+              .limit(MAX_ACTIVE);
+            return rows.map(({ row, scopeKey, number }) => ({
+              id: row.id,
+              scopeKey,
+              issueKey: `${scopeKey}-${number}` as CabriCodeIssueKey,
+              status: row.status,
+              threadId: row.threadId,
+            }));
           });
-          await tx
-            .update(issues)
-            .set({ updatedAt: sql`now()` })
-            .where(eq(issues.id, issue.id));
-          const dispatch = toDispatch(row, { scopeKey, number: issue.number });
-          await recordAudit(tx, {
-            action: `issue.dispatch_${input.status}`,
-            orgId: issue.orgId,
-            actorUserId: principal.userId,
-            targetType: "issue",
-            targetId: dispatch.issueKey,
-            metadata: { dispatchId, environmentId, threadId },
-            headers,
-          });
-          return dispatch;
-        });
-        const { scopeKey, issueKey } = completed;
-        yield* stream.publish(machine.orgId, [
-          { type: "issue", scopeKey, issueKey },
-          { type: "thread-links", scopeKey, issueKey },
-        ]);
-        return completed;
-      }),
+        },
+      ),
+
+      report: Effect.fn("IssueDispatchService.report")((principal, target, input, headers) =>
+        takeReport(principal, target, input, headers).pipe(Effect.asVoid),
+      ),
     });
   }),
 );
+
+/** Why the work has to stay in the queue for now, or undefined. Hold the lock of the link. */
+const fullness = async (
+  tx: CloudDb.CloudDatabase,
+  {
+    onMachine,
+    max,
+    ...machine
+  }: {
+    readonly onMachine: SQL;
+    readonly max: number;
+    readonly orgId: string;
+    readonly userId: string;
+  },
+  { ruleId, triggerSource }: typeof issueDispatches.$inferSelect,
+) => {
+  const { total, fullRuleIds } = await occupancyOf(tx, onMachine);
+  if (total >= max) return "The machine already runs as many agents as it may.";
+  if (ruleId !== null && fullRuleIds.includes(ruleId)) {
+    return "The rule already runs as many agents as it may.";
+  }
+  return triggerSource === "manual" ? undefined : automationPause(tx, machine);
+};
+
+/** As a machine from before schedules can read it. */
+const toMachineDispatch: typeof toDispatch = (row, issue) => {
+  const dispatch = toDispatch(row, issue);
+  return dispatch.triggerSource === "schedule"
+    ? { ...dispatch, triggerSource: "auto_rule" }
+    : dispatch;
+};
 
 /** One that is on: a rule that is off starts nothing, by hand either. */
 const findRule = async (tx: CloudDb.CloudDatabase, scopeId: string, ruleId: string) => {

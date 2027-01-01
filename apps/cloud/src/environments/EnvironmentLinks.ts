@@ -70,6 +70,8 @@ const selectLinks = (db: CloudDb.CloudDatabase, match: SQL) =>
       environmentId: environmentLinks.environmentId,
       label: environmentLinks.environmentLabel,
       ownershipMode: environmentLinks.ownershipMode,
+      acceptsDispatches: environmentLinks.acceptsDispatches,
+      maxConcurrentDispatches: environmentLinks.maxConcurrentDispatches,
       publicKey: environmentLinks.environmentPublicKey,
       endpointKey: environmentLinks.endpointKey,
       endpoint: {

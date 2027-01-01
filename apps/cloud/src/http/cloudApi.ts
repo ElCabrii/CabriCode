@@ -37,6 +37,7 @@ import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as IssueAccess from "../issues/IssueAccess.ts";
+import * as IssueAutomation from "../issues/IssueAutomation.ts";
 import * as IssueDispatchService from "../issues/IssueDispatchService.ts";
 import * as Issues from "../issues/Issues.ts";
 import * as IssueStream from "../issues/IssueStream.ts";
@@ -430,6 +431,22 @@ const layerEnvironmentPosture = HttpApiBuilder.group(
   }),
 );
 
+const layerIssueAutomation = HttpApiBuilder.group(
+  CabriCodeCloudApi,
+  "issueAutomation",
+  Effect.fnUntraced(function* (handlers) {
+    const automation = yield* IssueAutomation.IssueAutomation;
+    return handlers
+      .handle("get", ({ params }) => asCaller((caller) => automation.get(caller, params)))
+      .handle("deleteIssue", ({ params }) =>
+        asAuditedCaller((caller, headers) => automation.deleteIssue(caller, params, headers)),
+      )
+      .handle("deleteComment", ({ params }) =>
+        asAuditedCaller((caller, headers) => automation.deleteComment(caller, params, headers)),
+      );
+  }),
+);
+
 const layerIssueDispatchClient = HttpApiBuilder.group(
   CabriCodeCloudApi,
   "issueDispatchClient",
@@ -449,6 +466,16 @@ const layerIssueDispatchClient = HttpApiBuilder.group(
       .handle("claim", ({ params }) => asCaller((caller) => dispatches.claim(caller, params)))
       .handle("complete", ({ params, payload }) =>
         asAuditedCaller((caller, headers) => dispatches.complete(caller, params, payload, headers)),
+      )
+      .handle("listActive", ({ params }) =>
+        asCaller((caller) =>
+          dispatches
+            .listActive(caller, params.environmentId)
+            .pipe(Effect.map((active) => ({ dispatches: active }))),
+        ),
+      )
+      .handle("report", ({ params, payload }) =>
+        asAuditedCaller((caller, headers) => dispatches.report(caller, params, payload, headers)),
       );
   }),
 );
@@ -684,6 +711,7 @@ export const layer = HttpApiBuilder.layer(CabriCodeCloudApi).pipe(
     layerIssueScopes,
     layerIssues,
     layerEnvironmentPosture,
+    layerIssueAutomation,
     layerIssueDispatchClient,
     layerUsageReports,
     layerBudgetStatus,

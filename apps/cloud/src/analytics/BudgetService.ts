@@ -51,8 +51,8 @@ interface BudgetTarget {
 }
 
 /**
- * What orgs, teams and people may spend in a UTC month, and who hears when they do. A budget only
- * tells: it never refuses work.
+ * What orgs, teams and people may spend in a UTC month, and who hears when they do. A budget never
+ * refuses what a person does. Only one that says so stops agents that start by themselves.
  */
 export class BudgetService extends Context.Service<
   BudgetService,
@@ -211,6 +211,41 @@ export const utilization = (limits: Limits, { currentUsdMicros, currentTokens }:
   };
 };
 
+/**
+ * Why no agent may start by itself on someone's account now, or undefined. Ask it right before an
+ * automatic start, with whoever its usage will count for. A person's own work never asks.
+ */
+export const automationPause = async (
+  tx: CloudDb.CloudDatabase,
+  { orgId, userId }: { readonly orgId: string; readonly userId: string },
+): Promise<string | undefined> => {
+  const pausing = and(eq(orgBudgets.orgId, orgId), eq(orgBudgets.pauseAutomation, true));
+  // Most orgs have no such budget, and this runs whenever a machine looks for work.
+  const any = await tx.select({ id: orgBudgets.id }).from(orgBudgets).where(pausing).limit(1);
+  if (any.length === 0) return undefined;
+  const userIds = [userId];
+  const teamIds = (await teamsWith(tx, orgId, userIds)).map(({ id }) => id);
+  const budgets = await tx
+    .select({
+      budget: orgBudgets,
+      month: sql<string>`to_char(now() at time zone 'utc', 'YYYY-MM')`,
+    })
+    .from(orgBudgets)
+    .where(and(covering(orgId, { userIds, teamIds }), pausing))
+    .orderBy(asc(orgBudgets.id));
+  const [first] = budgets;
+  if (!first) return undefined;
+  const spent = await measure(
+    tx,
+    { orgId, month: first.month },
+    budgets.map(({ budget }) => budget),
+  );
+  // Names no budget: everyone who reads an issue sees this, and a budget can be one person's.
+  return budgets.some(({ budget }) => utilization(budget, spent(budget)).status === "exceeded")
+    ? "A budget is used up, which pauses automation until the next month."
+    : undefined;
+};
+
 const viewBudgets = async (
   tx: CloudDb.CloudDatabase,
   at: { readonly orgId: string; readonly month: string },
@@ -235,6 +270,7 @@ const viewBudgets = async (
       monthlyTokenLimit: budget.monthlyTokenLimit,
       warnAtPercent: budget.warnAtPercent,
       softWallEnabled: budget.softWallEnabled,
+      pauseAutomation: budget.pauseAutomation,
       enabled: budget.enabled,
       ...spend,
       ...utilization(budget, spend),
@@ -346,6 +382,7 @@ export const layer = Layer.effect(
       monthlyUsdLimitMicros: row.monthlyUsdLimitMicros,
       monthlyTokenLimit: row.monthlyTokenLimit,
       warnAtPercent: row.warnAtPercent,
+      pauseAutomation: row.pauseAutomation,
     });
 
     return BudgetService.of({

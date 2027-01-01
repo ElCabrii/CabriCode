@@ -142,7 +142,8 @@ interface SignedAnswer extends Attempt {
 /** Signs and sends one request. A failure is a result, not an error. */
 export const sendSigned = Effect.fn("sendSigned")(function* (input: {
   readonly url: string;
-  readonly secret: string;
+  /** Null sends it unsigned, to an address that is itself the secret. */
+  readonly secret: string | null;
   readonly headers: Readonly<Record<string, string>>;
   readonly payload: unknown;
   readonly reach: Reach;
@@ -163,8 +164,10 @@ export const sendSigned = Effect.fn("sendSigned")(function* (input: {
         {
           "content-type": "application/json",
           ...input.headers,
-          "x-cabricode-timestamp": String(timestamp),
-          "x-cabricode-signature-256": signWebhook(input.secret, timestamp, body),
+          ...(input.secret !== null && {
+            "x-cabricode-timestamp": String(timestamp),
+            "x-cabricode-signature-256": signWebhook(input.secret, timestamp, body),
+          }),
         },
         body,
         input.reach,

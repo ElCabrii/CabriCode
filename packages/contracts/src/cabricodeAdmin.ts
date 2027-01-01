@@ -60,6 +60,8 @@ import {
   CabriCodeSandboxDriver,
   CabriCodeSandboxName,
   CabriCodeSandboxStatus,
+  CabriCodeSecretEnvVarName,
+  CabriCodeSecretValue,
   CabriCodeSharedThreadListPage,
   CabriCodeSharedThreadListQuery,
   CabriCodeThemeDefinition,
@@ -1259,6 +1261,26 @@ export const CabriCodeSandboxTemplateUpdateInput = Schema.Struct({
   ...SandboxTemplateOptions,
 });
 export type CabriCodeSandboxTemplateUpdateInput = typeof CabriCodeSandboxTemplateUpdateInput.Type;
+
+/** A secret of an org, or of one of its teams. No answer ever holds the value. */
+export const CabriCodeOrgSecret = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  /** Null for everyone in the org. */
+  teamId: Schema.NullOr(Schema.String),
+  teamName: Schema.NullOr(Schema.String),
+  envVarName: Schema.String,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type CabriCodeOrgSecret = typeof CabriCodeOrgSecret.Type;
+
+/** Replaces the secret of the same name of the org, or of the team. */
+export const CabriCodeOrgSecretSaveInput = Schema.Struct({
+  teamId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  envVarName: CabriCodeSecretEnvVarName,
+  secret: CabriCodeSecretValue,
+});
+export type CabriCodeOrgSecretSaveInput = typeof CabriCodeOrgSecretSaveInput.Type;
 
 export const CabriCodeAdminSandboxQuery = Schema.Struct({
   orgId: Schema.optional(CabriCodeOrgId),
@@ -2536,6 +2558,22 @@ const SandboxesAdminGroup = HttpApiGroup.make("sandboxesAdmin")
       "/v1/admin/orgs/:orgId/sandbox-templates/:templateId",
       { params: SandboxTemplateParams, success: Deleted, error: GuardedErrors },
     ),
+    HttpApiEndpoint.get("listSecrets", "/v1/admin/orgs/:orgId/secrets", {
+      params: OrgParams,
+      success: Schema.Struct({ secrets: Schema.Array(CabriCodeOrgSecret) }),
+      error: Errors,
+    }),
+    HttpApiEndpoint.put("saveSecret", "/v1/admin/orgs/:orgId/secrets", {
+      params: OrgParams,
+      payload: CabriCodeOrgSecretSaveInput,
+      success: CabriCodeOrgSecret,
+      error: GuardedErrors,
+    }).annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" }),
+    HttpApiEndpoint.delete("deleteSecret", "/v1/admin/orgs/:orgId/secrets/:secretId", {
+      params: { ...OrgParams, secretId: TrimmedNonEmptyString },
+      success: Deleted,
+      error: GuardedErrors,
+    }),
     HttpApiEndpoint.get("list", "/v1/admin/sandboxes", {
       query: CabriCodeAdminSandboxQuery,
       success: CabriCodeAdminSandboxPage,

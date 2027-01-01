@@ -38,17 +38,21 @@ import {
   notFound,
   within,
 } from "../admin/guards.ts";
+import { automationPause } from "../analytics/BudgetService.ts";
 import { readProviderEnv } from "../auth/AccountProviderCredentials.ts";
 import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
 import { findRefusingOrgs, orgPolicyError } from "../auth/orgAccessPolicy.ts";
 import { highestOrgRole, isActiveUser } from "../auth/organizations.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
+import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as IssueAccess from "../issues/IssueAccess.ts";
 import { placeOf } from "../outboundAddress.ts";
 import { member, organization, user } from "../persistence/auth-schema.ts";
 import { decodeCursor, encodeCursor, InstantCursor } from "../persistence/paging.ts";
-import { sandboxInstances, sandboxTemplates } from "../persistence/schema.ts";
+import { environmentLinks, sandboxInstances, sandboxTemplates } from "../persistence/schema.ts";
+import { ENROLLMENT_MINUTES, hashEnrollmentToken, newEnrollmentToken } from "./enrollment.ts";
+import { readOrgEnv } from "./OrgSecrets.ts";
 import { isAllowedRepo, parseRepoUrl } from "./repositories.ts";
 import {
   type CreateRequest,
@@ -157,10 +161,18 @@ const selectSandboxes = (tx: CloudDb.CloudDatabase, match: SQL | undefined) =>
       templateName: sandboxTemplates.name,
       requestedByName: user.name,
       requestedByEmail: user.email,
+      linkedEnvironmentId: environmentLinks.environmentId,
     })
     .from(sandboxInstances)
     .innerJoin(user, eq(user.id, sandboxInstances.requestedByUserId))
     .leftJoin(sandboxTemplates, eq(sandboxTemplates.id, sandboxInstances.templateId))
+    .leftJoin(
+      environmentLinks,
+      and(
+        eq(environmentLinks.sandboxInstanceId, sandboxInstances.id),
+        isNull(environmentLinks.revokedAt),
+      ),
+    )
     .where(match);
 
 const toSandbox = (
@@ -177,7 +189,9 @@ const toSandbox = (
   label: row.label,
   repoUrl: row.repoUrl,
   branch: row.branch,
-  environmentId: row.environmentId,
+  environmentId: row.linkedEnvironmentId ?? row.environmentId,
+  linked: row.linkedEnvironmentId !== null,
+  networkLimits: row.networkLimits,
   externalId: row.externalId,
   status: row.status,
   idleExpiresAt: row.idleExpiresAt.toISOString(),
@@ -195,6 +209,13 @@ const toSandbox = (
 const cleanError = (text: string) =>
   sanitizeSharedText(text).slice(0, MAX_ERROR_LENGTH).toWellFormed().trim() ||
   "The provisioner gave no reason.";
+
+/** A provisioner that does not say so gets no credit for limits that nobody else enforces. */
+const confirmed = (
+  { networkLimits }: Pick<Row, "networkLimits">,
+  networkEnforced: boolean | null | undefined,
+) =>
+  networkLimits === "requested" && networkEnforced ? { networkLimits: "enforced" as const } : {};
 
 const isStoppable = ({ status }: Pick<Row, "status">) =>
   status === "provisioning" || status === "running";
@@ -220,6 +241,9 @@ const setSandbox = async (
     .returning();
   return row!;
 };
+
+/** A sandbox that ends cannot link itself any more. */
+const NO_ENROLLMENT = { enrollmentTokenHash: null, enrollmentExpiresAt: null };
 
 const lockSandbox = async (tx: CloudDb.CloudDatabase, id: string) => {
   const [row] = await tx
@@ -265,6 +289,7 @@ const fail = async (tx: CloudDb.CloudDatabase, row: Row, by: By, error: string) 
     status: "failed",
     errorMessage,
     stoppedAt: sql`now()`,
+    ...NO_ENROLLMENT,
   });
   await audit(tx, "failed", failed, by, { error: errorMessage });
   return failed;
@@ -282,6 +307,7 @@ const beginStop = async (
     status: "stopping",
     lastActivityAt: sql`now()`,
     errorMessage: null,
+    ...NO_ENROLLMENT,
   });
   await audit(tx, action, stopping, by, { reason });
   return { row: stopping, reason };
@@ -334,6 +360,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const db = yield* CloudDb.CloudDb;
     const access = yield* IssueAccess.IssueAccess;
+    const links = yield* EnvironmentLinks.EnvironmentLinks;
     const cloudConfig = yield* CloudConfig.CloudConfig;
     const { publicOrigin } = cloudConfig;
     const transaction = makeTransaction(db);
@@ -370,8 +397,15 @@ export const layer = Layer.effect(
       return error !== null && row.credentialsInjected ? withoutAnswer(error) : error;
     });
 
+    /** The next round of `reapExpired` tries again. */
+    const unlink = (instanceIds: ReadonlyArray<string>) =>
+      links
+        .unlinkEndedSandboxes(instanceIds)
+        .pipe(Effect.catchCause((cause) => Effect.logWarning("Unlinking a sandbox failed", cause)));
+
     /** Outside of any transaction: a slow provisioner must not hold a lock. */
     const finishStop = Effect.fnUntraced(function* (stopping: Stopping) {
+      yield* unlink([stopping.row.id]);
       const error = yield* askToStop(stopping);
       yield* db.transaction("settle-sandbox-stop", async (tx) => {
         const row = await lockSandbox(tx, stopping.row.id);
@@ -393,10 +427,18 @@ export const layer = Layer.effect(
       readonly template: Provisioner & { readonly configJson: string };
       readonly orgSlug: string;
       readonly by: By;
-      readonly providerEnv: CreateRequest["providerEnv"];
+      readonly secrets: Pick<CreateRequest, "providerEnv" | "organizationEnv">;
+      readonly enrollmentToken: string;
     }) {
-      const { row, template, orgSlug, by, providerEnv } = launched;
-      const config = parseConfig(template.configJson);
+      const { row, template, orgSlug, by, secrets, enrollmentToken } = launched;
+      const saved = parseConfig(template.configJson);
+      const config = {
+        ...saved,
+        // Without the cloud, a sandbox could neither link itself nor be reached.
+        ...(saved.allowedDomains && {
+          allowedDomains: [...new Set([...saved.allowedDomains, new URL(publicOrigin).hostname])],
+        }),
+      };
       const outcome = yield* drivers[template.driver].create(template, {
         instanceId: row.id,
         orgId: row.orgId,
@@ -407,7 +449,12 @@ export const layer = Layer.effect(
         branch: row.branch,
         config,
         callbackUrl: `${publicOrigin}/v1/sandboxes/${row.id}/callback`,
-        ...(providerEnv && { providerEnv }),
+        ...secrets,
+        enrollment: {
+          token: enrollmentToken,
+          cloudUrl: publicOrigin,
+          expiresAt: row.enrollmentExpiresAt!.toISOString(),
+        },
       });
       const settled = yield* db.transaction("settle-sandbox-launch", async (tx) => {
         const current = await lockSandbox(tx, row.id);
@@ -423,12 +470,14 @@ export const layer = Layer.effect(
             status: "stopping",
             lastActivityAt: sql`now()`,
             errorMessage,
+            ...NO_ENROLLMENT,
           });
         }
-        const { externalId, environmentId, status } = outcome.created;
+        const { externalId, environmentId, status, networkEnforced } = outcome.created;
         return setSandbox(tx, row.id, {
           externalId,
           environmentId: environmentId ?? current.environmentId,
+          ...confirmed(current, networkEnforced),
           ...(current.status === "provisioning" &&
             status === "running" && {
               status,
@@ -616,11 +665,30 @@ export const layer = Layer.effect(
               `The organization has ${active!.inOrg} active sandboxes, and this template allows ${template.maxConcurrentPerOrg}.`,
             );
           }
+          if (await automationPause(tx, { orgId, userId: caller.userId })) {
+            return conflict(
+              "A budget is used up, which pauses new sandboxes until the next month.",
+            );
+          }
           const providerEnv =
-            config.injectRequesterCredentials === false
+            config.injectRequesterCredentials === false || input.withoutProviderKeys
               ? undefined
               : await readProviderEnv(tx, cloudConfig, caller.userId);
           if (isRefusal(providerEnv)) return providerEnv;
+          const shared = config.injectOrganizationSecrets
+            ? await readOrgEnv(tx, cloudConfig, { orgId, userId: caller.userId })
+            : {};
+          if (isRefusal(shared)) return shared;
+          // Someone's own key wins over one of the same name that they share with others.
+          const organizationEnv = Object.fromEntries(
+            Object.entries(shared).filter(([name]) => !Object.hasOwn(providerEnv ?? {}, name)),
+          );
+          const organizationNames = Object.keys(organizationEnv);
+          const secrets = {
+            ...(providerEnv && { providerEnv }),
+            ...(organizationNames.length > 0 && { organizationEnv }),
+          };
+          const enrollmentToken = newEnrollmentToken();
           const lifetime = inMinutes(config.maxLifetimeMinutes);
           const [row] = await tx
             .insert(sandboxInstances)
@@ -633,14 +701,32 @@ export const layer = Layer.effect(
               repoUrl,
               branch: input.branch ?? null,
               status: "provisioning",
-              credentialsInjected: providerEnv !== undefined,
+              credentialsInjected: Object.keys(secrets).length > 0,
+              enrollmentTokenHash: hashEnrollmentToken(enrollmentToken),
+              enrollmentExpiresAt: sql`now() + ${inMinutes(ENROLLMENT_MINUTES)}`,
+              requesterSignedInAt: caller.signIn?.at ?? null,
+              requesterAuthMethod: caller.signIn?.method ?? null,
+              networkLimits: config.allowedDomains ? "requested" : null,
               idleExpiresAt: sql`now() + least(${lifetime}, ${inMinutes(config.idleTimeoutMinutes)})`,
               maxExpiresAt: sql`now() + ${lifetime}`,
               lastActivityAt: sql`now()`,
             })
             .returning();
-          await audit(tx, "launched", row!, caller, { repoUrl, branch: row!.branch });
-          return { row: row!, template, orgSlug: held.orgSlug, by: caller, providerEnv };
+          // The names of what the provisioner gets, and never a value.
+          await audit(tx, "launched", row!, caller, {
+            repoUrl,
+            branch: row!.branch,
+            providerKeys: Object.keys(providerEnv ?? {}),
+            organizationSecrets: organizationNames,
+          });
+          return {
+            row: row!,
+            template,
+            orgSlug: held.orgSlug,
+            by: caller,
+            secrets,
+            enrollmentToken,
+          };
         });
         const launched = yield* launch.pipe(Effect.tap(provision), Effect.uninterruptible);
         return yield* load(launched.row.id);
@@ -724,6 +810,7 @@ export const layer = Layer.effect(
           const named = {
             externalId: report.externalId ?? row.externalId,
             environmentId: report.environmentId ?? row.environmentId,
+            ...confirmed(row, report.networkEnforced),
           };
           if (report.status === "failed") {
             await setSandbox(tx, row.id, named);
@@ -744,6 +831,7 @@ export const layer = Layer.effect(
               status: "stopped",
               stoppedAt: sql`now()`,
               errorMessage: null,
+              ...NO_ENROLLMENT,
             });
             // One that was stopping is in the log already.
             if (isStoppable(row)) {
@@ -761,6 +849,7 @@ export const layer = Layer.effect(
           });
           return undefined;
         });
+        if (report.status !== "running") yield* unlink([instanceId]);
       }),
 
       adminList: Effect.fn("Sandboxes.adminList")(function* (
@@ -861,6 +950,7 @@ export const layer = Layer.effect(
             ),
           { concurrency: "unbounded", discard: true },
         );
+        yield* unlink(yield* links.findEndedSandboxes);
       }).pipe(Effect.withSpan("Sandboxes.reapExpired")),
     });
   }),

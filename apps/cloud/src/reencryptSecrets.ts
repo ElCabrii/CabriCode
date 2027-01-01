@@ -23,12 +23,14 @@ import {
   issueDispatches,
   mintKeys,
   orgPolicyKeys,
+  orgSecrets,
   sandboxTemplates,
   ssoProviders,
   userMfa,
   webhooks,
 } from "./persistence/schema.ts";
 import { policyKeyUse } from "./policy/policyKeys.ts";
+import { orgSecretUse } from "./sandboxes/OrgSecrets.ts";
 import { templateSecretUse } from "./sandboxes/SandboxDriver.ts";
 import { heldWebhookUse } from "./tunnel/HeldWebhooks.ts";
 
@@ -154,6 +156,11 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
     .select({ row: sandboxTemplates.id, encrypted: sandboxTemplates.secretEncrypted })
     .from(sandboxTemplates)
     .orderBy(sandboxTemplates.id)
+    .for(LOCK);
+  const sharedSecrets = await tx
+    .select({ row: orgSecrets.id, encrypted: orgSecrets.secretEncrypted })
+    .from(orgSecrets)
+    .orderBy(orgSecrets.id)
     .for(LOCK);
   const replies = await tx
     .select({ row: issueDispatches.id, encrypted: issueDispatches.replyUrlEncrypted })
@@ -295,6 +302,15 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
             .where(eq(sandboxTemplates.id, stored.row)),
       })),
       ours(templateSecretUse),
+    ),
+    cabricode_org_secrets: await move(
+      "cabricode_org_secrets",
+      sharedSecrets.map((stored) => ({
+        ...stored,
+        write: (secretEncrypted) =>
+          tx.update(orgSecrets).set({ secretEncrypted }).where(eq(orgSecrets.id, stored.row)),
+      })),
+      ours(orgSecretUse),
     ),
     cabricode_issue_dispatches: await move(
       "cabricode_issue_dispatches",

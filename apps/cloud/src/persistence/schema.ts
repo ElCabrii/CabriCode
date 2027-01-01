@@ -32,6 +32,7 @@ import type {
   CabriCodeIssueScopeKey,
   CabriCodeOrgSkillKind,
   CabriCodeSandboxDriver,
+  CabriCodeSandboxNetworkLimits,
   CabriCodeSandboxStatus,
   CabriCodeSharedThreadContent,
   CabriCodeSharedThreadVisibility,
@@ -113,6 +114,11 @@ export const environmentLinks = pgTable(
      * machine keeps that id after the account is gone.
      */
     hostSubjectUserId: text("host_subject_user_id"),
+    /**
+     * The sandbox that linked itself so, whose end unlinks it. Not a foreign key: deleting a
+     * sandbox would lock links after everything that comes later in the lock order.
+     */
+    sandboxInstanceId: text("sandbox_instance_id"),
     // What the machine last said about itself. All null until it has.
     serverVersion: text("server_version"),
     osPlatform: text("os_platform"),
@@ -137,6 +143,9 @@ export const environmentLinks = pgTable(
     index("cabricode_environment_links_endpoint").on(table.endpointKey),
     index("cabricode_environment_links_environment").on(table.environmentId),
     index("cabricode_environment_links_org").on(table.orgId),
+    index("cabricode_environment_links_sandbox")
+      .on(table.sandboxInstanceId)
+      .where(sql`${table.sandboxInstanceId} is not null and ${table.revokedAt} is null`),
     check(
       "cabricode_environment_links_ownership_mode",
       sql`${table.ownershipMode} in ('personal', 'org')`,
@@ -228,6 +237,8 @@ export const hostRequests = pgTable(
     /** How the approver had signed in, for the policy of the org that the machine joins later. */
     approverSignedInAt: instant("approver_signed_in_at"),
     approverAuthMethod: text("approver_auth_method"),
+    /** Set for the request of a sandbox, which its launch approved and which links nothing else. */
+    sandboxInstanceId: text("sandbox_instance_id"),
     createdAt: createdAt(),
     lastSeenAt: instant("last_seen_at").notNull(),
     expiresAt: instant("expires_at").notNull(),
@@ -1508,6 +1519,33 @@ export const sandboxTemplates = pgTable(
   ],
 );
 
+/** For the sandboxes of templates that ask for them. Without a team, for everyone in the org. */
+export const orgSecrets = pgTable(
+  "cabricode_org_secrets",
+  {
+    /** Made before the row, because the secret is encrypted for it. */
+    id: text("id").primaryKey(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "cascade" }),
+    envVarName: text("env_var_name").notNull(),
+    /** Encrypted with `BETTER_AUTH_SECRET`. */
+    secretEncrypted: text("secret_encrypted").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("cabricode_org_secrets_name").on(
+      table.orgId,
+      sql`coalesce(${table.teamId}::text, '')`,
+      table.envVarName,
+    ),
+    index("cabricode_org_secrets_team").on(table.teamId),
+    check("cabricode_org_secrets_name_form", sql`${table.envVarName} ~ '^[A-Z][A-Z0-9_]{1,63}$'`),
+  ],
+);
+
 /** Rows stay once their sandbox has ended, to say who ran what. */
 export const sandboxInstances = pgTable(
   "cabricode_sandbox_instances",
@@ -1535,6 +1573,14 @@ export const sandboxInstances = pgTable(
     errorMessage: text("error_message"),
     /** Whether the provisioner got keys of whoever launched it, which its errors may quote. */
     credentialsInjected: boolean("credentials_injected").notNull().default(false),
+    /** Null once the token has linked the sandbox, and for a sandbox that has ended. */
+    enrollmentTokenHash: text("enrollment_token_hash"),
+    enrollmentExpiresAt: instant("enrollment_expires_at"),
+    /** How whoever launched it had signed in, for the org's policy when the sandbox links itself. */
+    requesterSignedInAt: instant("requester_signed_in_at"),
+    requesterAuthMethod: text("requester_auth_method"),
+    /** Null when the template had no list of allowed domains. */
+    networkLimits: text("network_limits").$type<CabriCodeSandboxNetworkLimits>(),
     stoppedAt: instant("stopped_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1554,6 +1600,10 @@ export const sandboxInstances = pgTable(
     check(
       "cabricode_sandbox_instances_status",
       sql`${table.status} in ('provisioning', 'running', 'stopping', 'stopped', 'failed')`,
+    ),
+    check(
+      "cabricode_sandbox_instances_network",
+      sql`${table.networkLimits} in ('requested', 'enforced')`,
     ),
     check("cabricode_sandbox_instances_label", sql`char_length(${table.label}) between 1 and 120`),
     check("cabricode_sandbox_instances_branch", sql`char_length(${table.branch}) <= 120`),

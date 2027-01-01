@@ -56,6 +56,7 @@ export class EnvironmentLinker extends Context.Service<
       readonly signIn: CabriCodeSignInFacts;
       readonly headers: AuditHeaders;
       readonly request: RelayEnvironmentLinkRequest;
+      readonly sandboxInstanceId?: string | null;
     }) => Effect.Effect<
       {
         readonly environmentId: RelayEnvironmentLinkProofPayload["environmentId"];
@@ -157,6 +158,7 @@ export const layer = Layer.effect(
             Effect.catchTags({
               EnvironmentKeyMismatch: (cause) =>
                 Effect.fail(invalid("environment_key_mismatch")(cause)),
+              SandboxNotLinkable: (cause) => Effect.fail(invalid("challenge_invalid")(cause)),
             }),
           );
         return {

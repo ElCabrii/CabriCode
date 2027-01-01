@@ -62,6 +62,7 @@ import * as IssueStream from "./issues/IssueStream.ts";
 import * as Handoffs from "./multiplayer/Handoffs.ts";
 import * as PresenceHub from "./multiplayer/PresenceHub.ts";
 import { pruneRateLimits } from "./rateLimits.ts";
+import * as OrgSecrets from "./sandboxes/OrgSecrets.ts";
 import * as Sandboxes from "./sandboxes/Sandboxes.ts";
 import * as SandboxTemplates from "./sandboxes/SandboxTemplates.ts";
 import * as ScimService from "./scim/ScimService.ts";
@@ -112,6 +113,7 @@ export const layerServices = Layer.mergeAll(
   PresenceHub.layer,
   Sandboxes.layer,
   SandboxTemplates.layer,
+  OrgSecrets.layer,
   TunnelServer.layer,
   TunnelProxy.layer,
 ).pipe(

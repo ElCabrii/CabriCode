@@ -10,7 +10,7 @@ import type {
   RelayManagedEndpointOrigin,
   RelayManagedEndpointRuntimeConfig,
 } from "@t3tools/contracts/relay";
-import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,6 +26,7 @@ import {
   environmentCredentials,
   environmentGrants,
   environmentLinks,
+  sandboxInstances,
   tunnelAllocations,
 } from "../persistence/schema.ts";
 import * as TunnelRegistry from "../tunnel/TunnelRegistry.ts";
@@ -47,7 +48,17 @@ export class EnvironmentKeyMismatch extends Schema.TaggedError<EnvironmentKeyMis
   }
 }
 
-const isPolicyRefusal = Schema.is(OrgPolicyRefused);
+/** The sandbox that links itself was stopped meanwhile, or is not this person's. */
+export class SandboxNotLinkable extends Schema.TaggedError<SandboxNotLinkable>()(
+  "SandboxNotLinkable",
+  {},
+) {
+  override get message(): string {
+    return "The sandbox has ended";
+  }
+}
+
+const isRefusedLink = Schema.is(Schema.Union([OrgPolicyRefused, SandboxNotLinkable]));
 
 const hashCredential = (credential: string) =>
   NodeCrypto.createHash("sha256").update(credential).digest("base64url");
@@ -125,6 +136,9 @@ export const changeOwner = (tx: CloudDb.CloudDatabase, linkId: string, ownerUser
       updatedAt: sql`now()`,
     })
     .where(eq(environmentLinks.id, linkId));
+
+/** A sandbox that may be linked. One that is stopping is not. */
+export const isLiveSandbox = inArray(sandboxInstances.status, ["provisioning", "running"]);
 
 /** In one order for everyone, so two that end several grants cannot wait for each other. */
 export const revokeGrants = async (tx: CloudDb.CloudDatabase, match: SQL | undefined) => {
@@ -232,6 +246,8 @@ export class EnvironmentLinks extends Context.Service<
         readonly origin: RelayManagedEndpointOrigin | null;
         /** Where a machine without a tunnel says it is reached. */
         readonly endpoint: RelayManagedEndpoint;
+        /** Links it in the org of this live sandbox of the user's and nowhere else. */
+        readonly sandboxInstanceId?: string | null;
       },
     ) => Effect.Effect<
       {
@@ -239,7 +255,7 @@ export class EnvironmentLinks extends Context.Service<
         readonly runtime: RelayManagedEndpointRuntimeConfig | null;
         readonly credential: string;
       },
-      EnvironmentKeyMismatch | OrgPolicyRefused | CloudDb.CloudDbError
+      EnvironmentKeyMismatch | OrgPolicyRefused | SandboxNotLinkable | CloudDb.CloudDbError
     >;
     /** False when nothing was linked. Live connections end once the revocation is stored. */
     readonly unlink: (
@@ -255,6 +271,12 @@ export class EnvironmentLinks extends Context.Service<
       readonly managedOrgIds: (tx: CloudDb.CloudDatabase) => Promise<ReadonlyArray<string> | null>;
       readonly headers: AuditHeaders;
     }) => Effect.Effect<boolean, CloudDb.CloudDbError>;
+    /** Unlinks what these sandboxes linked themselves as, except for those that are live. */
+    readonly unlinkEndedSandboxes: (
+      instanceIds: ReadonlyArray<string>,
+    ) => Effect.Effect<void, CloudDb.CloudDbError>;
+    /** Sandboxes that have ended and are still linked, because the cloud stopped in between. */
+    readonly findEndedSandboxes: Effect.Effect<ReadonlyArray<string>, CloudDb.CloudDbError>;
     readonly releaseTunnel: (
       key: EnvironmentKey & { readonly headers: AuditHeaders },
     ) => Effect.Effect<boolean, CloudDb.CloudDbError>;
@@ -305,7 +327,7 @@ export const layer = Layer.effect(
     /** False when nothing matched. Live connections end once the revocation is stored. */
     const revokeLinks = Effect.fnUntraced(function* (input: {
       readonly match: (tx: CloudDb.CloudDatabase) => Promise<SQL>;
-      readonly actorUserId: string;
+      readonly actorUserId: string | null;
       readonly headers: AuditHeaders;
     }) {
       const revoked = yield* db.transaction("unlink-environment", async (tx) => {
@@ -333,7 +355,11 @@ export const layer = Layer.effect(
             actorUserId: input.actorUserId,
             targetType: "environment",
             targetId: row.environmentId,
-            metadata: { ownerUserId: row.ownerUserId, ...ended },
+            metadata: {
+              ownerUserId: row.ownerUserId,
+              ...(row.sandboxInstanceId && { sandboxId: row.sandboxInstanceId }),
+              ...ended,
+            },
             headers: input.headers,
           });
         }
@@ -350,6 +376,16 @@ export const layer = Layer.effect(
       });
       return revoked.closing.length > 0;
     }, EnvironmentSessions.finishAfterHangup);
+
+    /** Linked by a sandbox that is not live, or not there any more. */
+    const isEndedSandboxLink = and(
+      isNull(environmentLinks.revokedAt),
+      isNotNull(environmentLinks.sandboxInstanceId),
+      sql`not exists (${db.handle
+        .select({ id: sandboxInstances.id })
+        .from(sandboxInstances)
+        .where(and(eq(sandboxInstances.id, environmentLinks.sandboxInstanceId), isLiveSandbox))})`,
+    );
 
     return EnvironmentLinks.of({
       findLinkingOrg: Effect.fn("EnvironmentLinks.findLinkingOrg")(
@@ -468,8 +504,18 @@ export const layer = Layer.effect(
                   )
                   .limit(1)
               : [];
-            const active = await findActiveOrg(tx, userId, input.activeOrganizationId);
-            const linking = active ?? (await findLinkingOrg(tx, userId));
+            const [sandbox] = input.sandboxInstanceId
+              ? await tx
+                  .select({ orgId: sandboxInstances.orgId })
+                  .from(sandboxInstances)
+                  .where(eq(sandboxInstances.id, input.sandboxInstanceId))
+              : [];
+            const active = await findActiveOrg(
+              tx,
+              userId,
+              sandbox?.orgId ?? input.activeOrganizationId,
+            );
+            const linking = active ?? (sandbox ? undefined : await findLinkingOrg(tx, userId));
             // Thrown, as below. Where it is linked now does not count for someone demoted to viewer.
             if (!linking) throw new OrgPolicyRefused({ code: "LINKING_ORG_REQUIRED" });
             const orgId = active ?? current?.orgId ?? linking;
@@ -502,6 +548,7 @@ export const layer = Layer.effect(
               endpointKey,
               ...endpoint,
               managedTunnelsEnabled: input.origin !== null,
+              sandboxInstanceId: input.sandboxInstanceId ?? existing?.sandboxInstanceId ?? null,
               // The machine keeps its setting when it changes accounts.
               holdWebhooksWhileOffline: [existing, ...moved].some(
                 (link) => link?.holdWebhooksWhileOffline,
@@ -559,6 +606,21 @@ export const layer = Layer.effect(
                     endpointKey,
                     origin: input.origin,
                   });
+            if (input.sandboxInstanceId) {
+              // A stop waits for this, and then finds the link. One that came first wins.
+              const [live] = await tx
+                .select({ id: sandboxInstances.id })
+                .from(sandboxInstances)
+                .where(
+                  and(
+                    eq(sandboxInstances.id, input.sandboxInstanceId),
+                    eq(sandboxInstances.requestedByUserId, userId),
+                    isLiveSandbox,
+                  ),
+                )
+                .for("share");
+              if (!live) throw new SandboxNotLinkable({});
+            }
             await recordAudit(tx, {
               action: "environment.linked",
               orgId,
@@ -568,6 +630,7 @@ export const layer = Layer.effect(
               metadata: {
                 label: input.label,
                 managedTunnel: input.origin !== null,
+                ...(input.sandboxInstanceId && { sandboxId: input.sandboxInstanceId }),
                 ...left,
               },
               headers,
@@ -587,7 +650,7 @@ export const layer = Layer.effect(
               closing: runtime === null ? [...moved, { endpointKey }] : moved,
             };
           })
-          .pipe(Effect.mapError((error) => (isPolicyRefusal(error.cause) ? error.cause : error)));
+          .pipe(Effect.mapError((error) => (isRefusedLink(error.cause) ? error.cause : error)));
         if (outcome === null) return yield* new EnvironmentKeyMismatch({ environmentId });
         const { linked, ...ended } = outcome;
         yield* sessions.deliver({ ...ended, endedByUserId: userId, headers });
@@ -620,6 +683,33 @@ export const layer = Layer.effect(
             headers,
           }),
       ),
+
+      unlinkEndedSandboxes: Effect.fn("EnvironmentLinks.unlinkEndedSandboxes")((instanceIds) =>
+        Effect.forEach(
+          instanceIds,
+          (instanceId) =>
+            revokeLinks({
+              match: async () =>
+                and(eq(environmentLinks.sandboxInstanceId, instanceId), isEndedSandboxLink)!,
+              // Whoever stopped it is in the entry about the sandbox.
+              actorUserId: null,
+              headers: null,
+            }),
+          { discard: true },
+        ),
+      ),
+      findEndedSandboxes: db
+        .run("find-ended-sandbox-links", (tx) =>
+          tx
+            .selectDistinct({ id: environmentLinks.sandboxInstanceId })
+            .from(environmentLinks)
+            .where(isEndedSandboxLink)
+            .limit(100),
+        )
+        .pipe(
+          Effect.map((rows) => rows.flatMap(({ id }) => id ?? [])),
+          Effect.withSpan("EnvironmentLinks.findEndedSandboxes"),
+        ),
 
       releaseTunnel: Effect.fn("EnvironmentLinks.releaseTunnel")(function* (key) {
         const link = yield* findOne("get-link", forOwner(key.userId, key.environmentId));

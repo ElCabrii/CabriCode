@@ -27,7 +27,7 @@ import * as OrgThemeService from "../admin/OrgThemeService.ts";
 import * as BudgetService from "../analytics/BudgetService.ts";
 import * as UsageIngestService from "../analytics/UsageIngestService.ts";
 import * as AccountProviderCredentials from "../auth/AccountProviderCredentials.ts";
-import { type AuditHeaders, requestHeaders } from "../auth/audit.ts";
+import { type AuditHeaders, CLIENT_IP_HEADER, requestHeaders } from "../auth/audit.ts";
 import { findPendingInvitation } from "../auth/auth.ts";
 import * as Bootstrap from "../auth/Bootstrap.ts";
 import * as IdentityProvider from "../auth/IdentityProvider.ts";
@@ -36,6 +36,7 @@ import { listEnabledProviders } from "../auth/sso.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
+import * as HostRequests from "../environments/HostRequests.ts";
 import * as IssueAccess from "../issues/IssueAccess.ts";
 import * as IssueAutomation from "../issues/IssueAutomation.ts";
 import * as IssueDispatchService from "../issues/IssueDispatchService.ts";
@@ -647,11 +648,15 @@ const layerPresence = HttpApiBuilder.group(
 /** A callback names a sandbox and an error, and anyone may send one. */
 const CALLBACK_MAX_BYTES = 64 * 1024;
 
+const notEnrolled = () =>
+  new CabriCodeAuthError({ detail: "The enrollment token or the machine's proof is not valid." });
+
 const layerSandboxes = HttpApiBuilder.group(
   CabriCodeCloudApi,
   "sandboxesClient",
   Effect.fnUntraced(function* (handlers) {
     const sandboxes = yield* Sandboxes.Sandboxes;
+    const hostRequests = yield* HostRequests.HostRequests;
     const asMember = <A, E>(
       use: (caller: Parameters<typeof sandboxes.launch>[0]) => Effect.Effect<A, E>,
     ) => asAuditedCaller(({ userId, signIn }, headers) => use({ userId, signIn, headers }));
@@ -697,6 +702,30 @@ const layerSandboxes = HttpApiBuilder.group(
             body,
           });
         }, CloudDb.dieOnDatabaseError),
+      )
+      .handle(
+        "enroll",
+        Effect.fn("CloudApi.enrollSandbox")(
+          function* ({ params, payload, request }) {
+            yield* neverCache;
+            return yield* hostRequests.enrollSandbox({
+              ...payload,
+              instanceId: params.instanceId,
+              clientIp: request.headers[CLIENT_IP_HEADER] ?? "unknown",
+              headers: yield* requestHeaders,
+            });
+          },
+          Effect.catchTags({
+            HostRequestRateLimited: ({ message: detail, retryAfterSeconds }) =>
+              Effect.fail(new CabriCodeRateLimitError({ detail, retryAfterSeconds })),
+            // One answer for everything, so that nobody learns what was wrong.
+            HostRequestInvalid: () => Effect.fail(notEnrolled()),
+            HostRequestNotFound: () => Effect.fail(notEnrolled()),
+            HostRequestConflict: () => Effect.fail(notEnrolled()),
+          }),
+          CloudDb.dieOnDatabaseError,
+          answerRateLimit,
+        ),
       );
   }),
 );

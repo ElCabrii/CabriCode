@@ -47,6 +47,7 @@ import {
   ISSUE_CANDIDATES_QUERY_MAX_LENGTH,
   ThreadIssueLinkSource,
 } from "./issue.ts";
+import { RelayHostRequestHostView } from "./relayHostRequests.ts";
 
 /**
  * An org's own sign-in rules: `SESSION_EXPIRED_BY_ORG_POLICY` (401) asks to sign in again,
@@ -337,23 +338,26 @@ export type CabriCodeAccountProviderCredential = typeof CabriCodeAccountProvider
 export const RESERVED_PROVIDER_ENV_VAR =
   /^(?:PATH|HOME|USER|SHELL|ENV|IFS|BASH_ENV|BASH_FUNC.*|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PS4|LD_.*|DYLD_.*|GCONV_PATH|DOCKER_.*|NODE_(?:OPTIONS|PATH|EXTRA_CA_CERTS|TLS_REJECT_UNAUTHORIZED)|PYTHON(?:PATH|HOME|STARTUP)|PERL5?(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|CONFIG.*)|CABRICODE_SANDBOX_.*|BETTER_AUTH_.*)$/;
 
-/**
- * Replaces the caller's credential of the same `envVarName`, if there is one. The cloud refuses a
- * name that `RESERVED_PROVIDER_ENV_VAR` matches.
- */
+/** The cloud refuses a name that `RESERVED_PROVIDER_ENV_VAR` matches. */
+export const CabriCodeSecretEnvVarName = Schema.String.check(
+  Schema.isPattern(/^[A-Z][A-Z0-9_]{1,63}$/),
+);
+/** Never trimmed. A single line: the cloud refuses any `\r`, `\n`, or `\0` in it. */
+export const CabriCodeSecretValue = Schema.RedactedFromValue(
+  Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(4_096),
+    Schema.isPattern(/\S/),
+    Schema.isPattern(/^[^\0]*$/),
+  ),
+);
+
+/** Replaces the caller's credential of the same `envVarName`, if there is one. */
 export const CabriCodeAccountProviderCredentialUpsertInput = Schema.Struct({
   provider: CabriCodeAccountProviderKind,
   label: TrimmedNonEmptyString.check(Schema.isMaxLength(80), Schema.isPattern(/^\P{Cc}*$/u)),
-  envVarName: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{1,63}$/)),
-  /** Never trimmed. A single line: the cloud refuses any `\r`, `\n`, or `\0` in it. */
-  secret: Schema.RedactedFromValue(
-    Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(4_096),
-      Schema.isPattern(/\S/),
-      Schema.isPattern(/^[^\0]*$/),
-    ),
-  ),
+  envVarName: CabriCodeSecretEnvVarName,
+  secret: CabriCodeSecretValue,
 });
 export type CabriCodeAccountProviderCredentialUpsertInput =
   typeof CabriCodeAccountProviderCredentialUpsertInput.Type;
@@ -1249,6 +1253,13 @@ const SandboxMinutes = (minimum: number, maximum: number, byDefault: number) =>
     Schema.withDecodingDefault(Effect.succeed(byDefault)),
   );
 
+export const CabriCodeSandboxDomain = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(
+    /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/,
+  ),
+);
+
 /** Everything but the two times is for the provisioner to act on. */
 export const CabriCodeSandboxConfig = Schema.Struct({
   image: Schema.optionalKey(SandboxText(512)),
@@ -1278,6 +1289,18 @@ export const CabriCodeSandboxConfig = Schema.Struct({
    * True when absent.
    */
   injectRequesterCredentials: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether the provisioner gets the secrets of the org, and of the teams of whoever launches, as
+   * `organizationEnv`. False when absent.
+   */
+  injectOrganizationSecrets: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The only names a sandbox may reach, `*.` standing for any subdomain. Without them it may reach
+   * everything. The provisioner has to enforce it: nothing else can.
+   */
+  allowedDomains: Schema.optionalKey(
+    Schema.Array(CabriCodeSandboxDomain).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  ),
 });
 export type CabriCodeSandboxConfig = typeof CabriCodeSandboxConfig.Type;
 
@@ -1294,6 +1317,9 @@ export const CabriCodeSandboxTemplateSummary = Schema.Struct({
 });
 export type CabriCodeSandboxTemplateSummary = typeof CabriCodeSandboxTemplateSummary.Type;
 
+export const CabriCodeSandboxNetworkLimits = Schema.Literals(["requested", "enforced"]);
+export type CabriCodeSandboxNetworkLimits = typeof CabriCodeSandboxNetworkLimits.Type;
+
 export const CabriCodeSandbox = Schema.Struct({
   id: TrimmedNonEmptyString,
   orgId: CabriCodeOrgId,
@@ -1306,8 +1332,14 @@ export const CabriCodeSandbox = Schema.Struct({
   label: Schema.String,
   repoUrl: Schema.NullOr(Schema.String),
   branch: Schema.NullOr(Schema.String),
-  /** What the provisioner says it runs as. A label, which grants nothing. */
+  /** The machine it linked itself as, or else what the provisioner calls it, which grants nothing. */
   environmentId: Schema.NullOr(Schema.String),
+  /** Whether it is linked as the machine of whoever launched it, who can then open it. */
+  linked: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Null without an allow list. `requested` until the provisioner says that it enforces it. */
+  networkLimits: Schema.NullOr(CabriCodeSandboxNetworkLimits).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   /** The provisioner's own name for it. */
   externalId: Schema.NullOr(Schema.String),
   status: CabriCodeSandboxStatus,
@@ -1332,6 +1364,8 @@ export const CabriCodeSandboxLaunchInput = Schema.Struct({
       Schema.isPattern(/^(?![-/.])(?!.*\.\.)[^\s~^:?*[\\\p{Cc}]+$/u),
     ),
   ),
+  /** Keeps the caller's own provider credentials from the provisioner, whatever the template says. */
+  withoutProviderKeys: Schema.optional(Schema.Boolean),
 });
 export type CabriCodeSandboxLaunchInput = typeof CabriCodeSandboxLaunchInput.Type;
 
@@ -1343,6 +1377,8 @@ export const CabriCodeSandboxCreateAnswer = Schema.Struct({
   externalId: SandboxExternalName,
   status: Schema.optional(Schema.Literals(["provisioning", "running"])),
   environmentId: Schema.optional(Schema.NullOr(SandboxExternalName)),
+  /** True from a provisioner that lets the sandbox reach `allowedDomains` alone. */
+  networkEnforced: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
 export type CabriCodeSandboxCreateAnswer = typeof CabriCodeSandboxCreateAnswer.Type;
 
@@ -1354,8 +1390,19 @@ export const CabriCodeSandboxCallbackInput = Schema.Struct({
   externalId: Schema.optional(Schema.NullOr(SandboxExternalName)),
   environmentId: Schema.optional(Schema.NullOr(SandboxExternalName)),
   errorMessage: Schema.optional(Schema.NullOr(Schema.String)),
+  networkEnforced: Schema.optional(Schema.NullOr(Schema.Boolean)),
 });
 export type CabriCodeSandboxCallbackInput = typeof CabriCodeSandboxCallbackInput.Type;
+
+/**
+ * What a sandbox links itself with, once. `proof` is a host request's, whose `address` is the
+ * sandbox's id, signed with the key of the machine that is to be linked.
+ */
+export const CabriCodeSandboxEnrollInput = Schema.Struct({
+  token: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  proof: TrimmedNonEmptyString,
+});
+export type CabriCodeSandboxEnrollInput = typeof CabriCodeSandboxEnrollInput.Type;
 
 const OrgParams = { orgId: CabriCodeOrgId };
 const ScopeParams = { scopeKey: CabriCodeIssueScopeKey };
@@ -1878,6 +1925,13 @@ const SandboxesClientGroup = HttpApiGroup.make("sandboxesClient")
       success: HttpApiSchema.NoContent,
       // A conflict is a sandbox that has ended here, which the provisioner should take down.
       error: [CabriCodeAuthError, CabriCodeValidationError, CabriCodeConflictError],
+    }),
+    // No middleware: the token is the credential. Linking then goes on as for a host request.
+    HttpApiEndpoint.post("enroll", "/v1/sandboxes/:instanceId/enroll", {
+      params: { instanceId: TrimmedNonEmptyString },
+      payload: CabriCodeSandboxEnrollInput,
+      success: RelayHostRequestHostView,
+      error: [CabriCodeAuthError, CabriCodeRateLimitError],
     }),
   );
 

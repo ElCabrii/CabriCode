@@ -68,7 +68,9 @@ export function CabriCodeNotificationChoices() {
         gt`Push, on all your devices`,
         settings.emailEnabled ? undefined : gt`This CabriCode Cloud is not set up to send email.`,
       )}
-      {settings.emailEnabled ? section("email", gt`Email`) : null}
+      {settings.emailEnabled
+        ? section("email", gt({ context: "notification channel" })`Email`)
+        : null}
     </>
   );
 }

@@ -126,9 +126,19 @@ function EventsTable({ settings }: { readonly settings: NotificationSettingsAnsw
     setSaving(false);
   };
   const columns = [
-    { channel: "push" as const, label: gt`Push`, switches: push },
+    {
+      channel: "push" as const,
+      label: gt({ context: "notification channel" })`Push`,
+      switches: push,
+    },
     ...(settings.emailEnabled
-      ? [{ channel: "email" as const, label: gt`Email`, switches: email }]
+      ? [
+          {
+            channel: "email" as const,
+            label: gt({ context: "notification channel" })`Email`,
+            switches: email,
+          },
+        ]
       : []),
   ];
   return (

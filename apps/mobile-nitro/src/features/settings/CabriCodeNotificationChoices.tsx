@@ -70,7 +70,9 @@ export function CabriCodeNotificationChoices() {
         {switches("push")}
       </GroupedSection>
       {settings.emailEnabled ? (
-        <GroupedSection title={m(msg("Email"))}>{switches("email")}</GroupedSection>
+        <GroupedSection title={m(msg({ context: "notification channel" })`Email`)}>
+          {switches("email")}
+        </GroupedSection>
       ) : null}
     </>
   );

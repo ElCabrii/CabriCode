@@ -16,7 +16,7 @@ export function configuredRelayUrl(): string | undefined {
   const page = typeof window === "undefined" ? undefined : window;
   // The self-hosted web image is built before anyone knows its address, which the cloud shares.
   if (configured === "same-origin") return page?.location?.origin;
-  return configured;
+  return configured || undefined;
 }
 
 function desktopConnectConfig() {

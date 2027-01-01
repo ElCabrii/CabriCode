@@ -64,6 +64,13 @@ describe("hasCloudPublicConfig", () => {
     expect(hasCloudPublicConfig()).toBe(enabled);
   });
 
+  it("names no hosted app in a build without a cloud", () => {
+    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
+    vi.stubEnv("VITE_HOSTED_APP_URL", "");
+    expect(configuredHostedAppUrl()).toBeUndefined();
+    expect(hasCloudPublicConfig()).toBe(false);
+  });
+
   it("needs a desktop shell that can sign in", () => {
     vi.stubGlobal("window", { desktopBridge: {} });
     expect(hasCloudPublicConfig()).toBe(false);

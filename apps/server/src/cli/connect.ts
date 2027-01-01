@@ -547,6 +547,10 @@ const connectLoginCommand = Command.make("login", {
   ),
 );
 
+/** Shown to whoever links a machine. */
+export const SHARED_BY_ADMINS_NOTE =
+  "Owners and admins of your organization can also share this machine with its members. See and remove that access in Settings > Sharing & access.";
+
 const connectLinkCommand = Command.make("link", {
   ...projectLocationFlags,
   headless: headlessFlag,
@@ -577,9 +581,7 @@ const connectLinkCommand = Command.make("link", {
             : `Start the server with \`${yield* resolveHostCliHint("serve", flags.baseDir)}\` to ${purpose}.`;
         yield* Console.log(`✓ Authorized${connectedAs(linked.identity)}\n\nNext\n  ${next}`);
         if (!flags.publishOnly) {
-          yield* Console.log(
-            "\nOwners and admins of your organization can also share this machine with its members. See and remove that access in Settings > Sharing & access.",
-          );
+          yield* Console.log(`\n${SHARED_BY_ADMINS_NOTE}`);
         }
       }),
     ),

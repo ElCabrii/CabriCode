@@ -30,6 +30,7 @@ import {
   headlessFlag,
   linkEnvironmentForConnect,
   requireConnectAllowed,
+  SHARED_BY_ADMINS_NOTE,
   runCloudCommand,
   waitForReachability,
 } from "./connect.ts";
@@ -362,6 +363,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     yield* Console.log(
       `✓ Signed in to CabriCode Cloud${linked.identity ? ` as ${linked.identity}` : ""}`,
     );
+    yield* Console.log(`  ${SHARED_BY_ADMINS_NOTE}`);
   }
   // A running server unlinks live; when that fails, only a restart stops its tunnel.
   const unlinkFailed =

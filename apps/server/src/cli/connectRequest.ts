@@ -16,7 +16,7 @@ import * as ServerConfig from "../config.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { projectLocationFlags } from "./config.ts";
-import { requireConnectAllowed, runCloudCommand } from "./connect.ts";
+import { requireConnectAllowed, runCloudCommand, SHARED_BY_ADMINS_NOTE } from "./connect.ts";
 import { resolveHostCliHint } from "./invocation.ts";
 import * as CliService from "./service.ts";
 
@@ -141,6 +141,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
           "",
           "On a device signed in to that account, open CabriCode Cloud, check that the code matches, and add the machine.",
           "It connects by itself after approval, even after a restart. This command can exit now.",
+          SHARED_BY_ADMINS_NOTE,
           service,
           `Check: \`${statusCommand}\``,
         ].join("\n"),

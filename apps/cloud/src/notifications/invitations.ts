@@ -5,6 +5,8 @@ import { displayNameOf } from "../multiplayer/displayName.ts";
 import { organization, user } from "../persistence/auth-schema.ts";
 import { enqueueNotification } from "./enqueue.ts";
 
+export const invitePathOf = (id: string) => `/accept-invitation?id=${id}`;
+
 /** Mails the link that the inviter can also copy. */
 export const enqueueInvitation = async (
   tx: CloudDatabase,
@@ -30,7 +32,7 @@ export const enqueueInvitation = async (
     email,
     title: `Join ${org.name} on CabriCode`,
     body: `${displayNameOf(inviter.name)} invited you to join ${org.name}.`,
-    path: `/accept-invitation?id=${encodeURIComponent(id)}`,
+    path: invitePathOf(id),
     subject: { kind: "invitation", invitationId: id },
   });
 };

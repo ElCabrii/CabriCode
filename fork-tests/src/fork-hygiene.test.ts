@@ -183,8 +183,8 @@ it("sends nobody in the user guides to T3 Code's command, folder or addresses", 
 
 it("invites with links that every client can read", () => {
   // The cloud makes the link's path, which nothing on the way to the person may rebuild.
-  const path = /invitePath: `(\/accept-invitation\?id=)\$\{id\}`/.exec(
-    read("apps/cloud/src/admin/AdminService.ts"),
+  const path = /invitePathOf = \(id: string\) => `(\/accept-invitation\?id=)\$\{id\}`/.exec(
+    read("apps/cloud/src/notifications/invitations.ts"),
   );
   expect(path, "the path that the cloud answers an invitation with").not.toBeNull();
   // Ids are case-sensitive.

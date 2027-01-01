@@ -1,9 +1,20 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import {
+  RelayConnectionRegistration,
+  RelayConnectionTarget,
+} from "@t3tools/client-runtime/connection";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import {
-  hasSandboxEnded,
+  canExtendSandbox,
   isLiveSandbox,
+  listedSandboxes,
+  sandboxEnvironmentId,
+  sandboxFacts,
+  sandboxProviderKeys,
+  sandboxProviderKeysNotice,
   SANDBOX_STATUS_LABELS,
+  sandboxTemplateNotices,
 } from "@t3tools/client-runtime/state/cabricodeSandboxes";
 import { sharedThreadErrorMessage } from "@t3tools/client-runtime/state/cabricodeSharedThreads";
 import {
@@ -11,6 +22,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   CabriCodeOrg,
   CabriCodeOrgId,
@@ -22,23 +34,29 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type FormEvent, useId, useState } from "react";
 
+import { cabricodeAccount } from "~/cloud/cabricodeAccount";
 import { cabricodeSandboxes } from "~/cloud/cabricodeSandboxes";
 import { sharingOrganizationsAtom } from "~/cloud/cabricodeSharedThreads";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { environmentCatalog } from "~/connection/catalog";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useClientSettings } from "~/hooks/useSettings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { readProjects } from "~/state/entities";
+import { environmentProjects } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 export const CLOUD_SANDBOXES_SECTION_ID = "cloud-sandboxes";
-
-/** Enough to see why a launch failed. The dashboard has the rest. */
-const ENDED_SHOWN = 3;
 
 /** What the cloud takes for one, so that a typo never leaves the form. */
 const BRANCH = String.raw`\s*(?![\-\/.])(?!.*\.\.)[^\s~^:?*\[\\]+\s*`;
@@ -143,12 +161,9 @@ function OrgSandboxes({ org }: { readonly org: CabriCodeOrg }) {
           ) : (
             <LaunchRow orgId={org.id} templates={choices} />
           )}
-          {rows
-            .filter((sandbox) => !hasSandboxEnded(sandbox))
-            .concat(rows.filter(hasSandboxEnded).slice(0, ENDED_SHOWN))
-            .map((sandbox) => (
-              <SandboxRow key={sandbox.id} sandbox={sandbox} />
-            ))}
+          {listedSandboxes(rows).map((sandbox) => (
+            <SandboxRow key={sandbox.id} sandbox={sandbox} />
+          ))}
         </>
       )}
       {failed ? (
@@ -196,12 +211,22 @@ function LaunchRow({
   readonly templates: ReadonlyArray<CabriCodeSandboxTemplateSummary>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const id = useId();
+  const credentials = useAtomValue(cabricodeAccount.providerCredentialsAtom);
+  const [withKeys, setWithKeys] = useState(true);
   const launchSandbox = useAtomCommand(cabricodeSandboxes.launch, { reportFailure: false });
   const { busy, error, run } = useAttempt();
   const [pickedId, setPickedId] = useState<string | null>(null);
   const template = templates.find((choice) => choice.id === pickedId) ?? templates[0];
   if (template === undefined) return null;
+  const keysNotice = sandboxProviderKeysNotice(
+    sandboxProviderKeys(
+      template,
+      AsyncResult.getOrElse(credentials, () => null),
+    ),
+    m,
+  );
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -218,6 +243,7 @@ function LaunchRow({
           label: text("label"),
           ...(repoUrl ? { repoUrl } : {}),
           ...(branch ? { branch } : {}),
+          ...(withKeys ? {} : { withoutProviderKeys: true }),
         },
       }),
     );
@@ -289,6 +315,36 @@ function LaunchRow({
               spellCheck={false}
             />
           </div>
+          {keysNotice === null ? null : (
+            <div className="flex items-start gap-3 sm:col-span-2">
+              <Switch
+                id={`${id}-keys`}
+                aria-describedby={`${id}-keys-notice`}
+                checked={withKeys}
+                disabled={busy}
+                onCheckedChange={setWithKeys}
+              />
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor={`${id}-keys`}>
+                  <T>Send my AI provider keys</T>
+                </Label>
+                <p
+                  id={`${id}-keys-notice`}
+                  className="text-muted-foreground text-xs [overflow-wrap:anywhere]"
+                >
+                  {keysNotice}
+                </p>
+              </div>
+            </div>
+          )}
+          {sandboxTemplateNotices(template, m).map((notice) => (
+            <p
+              key={notice}
+              className="text-muted-foreground text-xs [overflow-wrap:anywhere] sm:col-span-2"
+            >
+              {notice}
+            </p>
+          ))}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" size="sm" disabled={busy}>
@@ -305,18 +361,66 @@ function LaunchRow({
   );
 }
 
+/** How long the sandbox's projects may take to arrive after its connection is asked for. */
+const PROJECTS_TIMEOUT_MS = 20_000;
+
+/** Connects to a sandbox, then starts a thread in the repository it was launched with. */
+function useOpenSandbox() {
+  const gt = useGT();
+  const register = useAtomCommand(environmentCatalog.register, { reportFailure: false });
+  const openThread = useNewThreadHandler();
+  return async ({ label, repoUrl }: CabriCodeSandbox, environmentId: EnvironmentId) => {
+    const result = await register(
+      new RelayConnectionRegistration({
+        target: new RelayConnectionTarget({ environmentId, label }),
+      }),
+    );
+    if (result._tag === "Failure") return result;
+    const folder = repoUrl
+      ?.replace("https://", "")
+      .replace(/\/?$/, "")
+      .replace(/\.git$/, "");
+    const projects = () =>
+      readProjects().filter((project) => project.environmentId === environmentId);
+    const findProject = () =>
+      folder === undefined
+        ? projects()[0]
+        : projects().find(({ workspaceRoot }) => workspaceRoot.endsWith(`/${folder}`));
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: environmentProjects.projectsAtom,
+      predicate: () => findProject() !== undefined,
+      timeoutMs: PROJECTS_TIMEOUT_MS,
+    });
+    // Another sandbox image may clone elsewhere.
+    const project = findProject() ?? projects()[0];
+    if (project !== undefined) {
+      await openThread(scopeProjectRef(environmentId, project.id), {
+        environmentSelection: "manual",
+      });
+    } else {
+      toastManager.add({
+        type: "success",
+        title: gt`Sandbox added`,
+        description: gt`“${{ label }}” is now one of your environments. Add a project there to start a thread.`,
+      });
+    }
+    return result;
+  };
+}
+
 function SandboxRow({ sandbox }: { readonly sandbox: CabriCodeSandbox }) {
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const extendSandbox = useAtomCommand(cabricodeSandboxes.extend, { reportFailure: false });
   const stopSandbox = useAtomCommand(cabricodeSandboxes.stop, { reportFailure: false });
+  const openSandbox = useOpenSandbox();
   const { busy, error, run } = useAttempt();
-  const { label, orgId, status, stoppedAt, idleExpiresAt } = sandbox;
+  const environmentId = sandboxEnvironmentId(sandbox);
+  const { label, orgId, status } = sandbox;
   const target = { orgId, instanceId: sandbox.id };
   const live = isLiveSandbox(sandbox);
-  const atItsEnd = idleExpiresAt === sandbox.maxExpiresAt;
-  const date = formatDateTimeTimestamp(stoppedAt ?? idleExpiresAt, timestampFormat);
 
   const confirmStop = async () => {
     const confirmed = await requestConfirmDialog(
@@ -326,21 +430,6 @@ function SandboxRow({ sandbox }: { readonly sandbox: CabriCodeSandbox }) {
     if (confirmed) await run(() => stopSandbox(target));
   };
 
-  const facts = [
-    sandbox.templateName,
-    sandbox.repoUrl &&
-      sandbox.repoUrl.replace("https://", "") + (sandbox.branch ? `#${sandbox.branch}` : ""),
-    sandbox.environmentId !== null
-      ? gt`Environment ${{ environment: sandbox.environmentId }}`
-      : null,
-    stoppedAt !== null
-      ? gt`Ended ${{ date }}`
-      : !live
-        ? null
-        : atItsEnd
-          ? gt`Stops ${{ date }}`
-          : gt`Stops ${{ date }} unless you extend it`,
-  ];
   const problem = error ?? sandbox.errorMessage;
   return (
     <SettingsRow
@@ -350,7 +439,11 @@ function SandboxRow({ sandbox }: { readonly sandbox: CabriCodeSandbox }) {
           <Badge variant={STATUS_VARIANTS[status]}>{m(SANDBOX_STATUS_LABELS[status])}</Badge>
         </span>
       }
-      description={facts.filter(Boolean).join(" · ")}
+      description={sandboxFacts(
+        sandbox,
+        (date) => formatDateTimeTimestamp(date, timestampFormat),
+        m,
+      )}
       status={
         problem !== null ? (
           <span
@@ -364,7 +457,17 @@ function SandboxRow({ sandbox }: { readonly sandbox: CabriCodeSandbox }) {
       control={
         live ? (
           <div className="flex items-center gap-1.5">
-            {atItsEnd ? null : (
+            {environmentId === null ? null : (
+              <Button
+                size="xs"
+                aria-label={gt`Open ${{ label }}`}
+                disabled={busy}
+                onClick={() => void run(() => openSandbox(sandbox, environmentId))}
+              >
+                <T context="verb, connect to a cloud sandbox">Open</T>
+              </Button>
+            )}
+            {canExtendSandbox(sandbox) ? (
               <Button
                 size="xs"
                 variant="outline"
@@ -374,7 +477,7 @@ function SandboxRow({ sandbox }: { readonly sandbox: CabriCodeSandbox }) {
               >
                 <T context="verb, let a cloud sandbox run for longer">Extend</T>
               </Button>
-            )}
+            ) : null}
             <Button
               size="xs"
               variant="destructive-outline"

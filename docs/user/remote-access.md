@@ -48,6 +48,8 @@ An owner or admin of your organization can let others in it use one machine. In 
 - **Operate**: also run turns, terminals, and commands, and change files. Give it only to people you would let use the computer itself.
 - **Admin**: also change the machine's settings and providers.
 
+To show someone one conversation instead, see [Choose how to share a conversation](./team.md#choose-how-to-share-a-conversation).
+
 Each grant lasts until you revoke it, or for the **Duration** you pick. Your organization can set a maximum.
 
 To share with the same people more than once, make a team in **Organizations → Teams**. Whoever you add to it later gets the team's machines too, and whoever you remove loses them.
@@ -177,7 +179,7 @@ Open a device to revoke it on every environment shown that lists it and that you
 
 ## Guest links
 
-Share one thread with someone who has no account. They follow it live in their browser, and each message they send waits for your approval.
+Share one thread with someone who has no account. They follow it live in their browser, and each message they send waits for your approval. For teammates, a [copy or a grant](./team.md#choose-how-to-share-a-conversation) is often better.
 
 1. On the host, turn on **Settings → Labs → Guest links** and CabriCode Cloud, and keep the host online.
 2. Choose **Share with guest** in the thread menu and send the link to one person. It works in one browser for up to 24 hours without sign-in.

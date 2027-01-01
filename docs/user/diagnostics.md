@@ -21,14 +21,14 @@ Open **Settings → Maintenance → Diagnostics** (select an environment) to ins
 
 On mobile, startup crashes from the last 7 days are recorded under **Settings → Diagnostics** for bug reports.
 
-## Inspect local trace files (`t3 trace`)
+## Inspect local trace files (`cabricode trace`)
 
 Summarize latency, rates, interrupts, and failures from the server's rotated trace files directly from the host terminal:
 
 ```sh
-t3 trace summary                    # Top 25 busiest spans
-t3 trace summary --since 30m        # Spans ended in the last 30 minutes
-t3 trace summary --since 2h --limit 50
+cabricode trace summary                    # Top 25 busiest spans
+cabricode trace summary --since 30m        # Spans ended in the last 30 minutes
+cabricode trace summary --since 2h --limit 50
 ```
 
 Pass `--base-dir <path>` (or set `T3CODE_HOME`) for a non-default data directory.
@@ -37,13 +37,13 @@ Pass `--base-dir <path>` (or set `T3CODE_HOME`) for a non-default data directory
 
 Open the command palette (`Cmd/Ctrl+K`) → **Triage an issue**. Describe the problem in the new thread. The agent can inspect local logs and draft a bug report. Check for private details before sharing.
 
-If the app won't start or in-app triage fails, run:
+If the app won't start or in-app triage fails, run this on the host:
 
 ```sh
-npx t3 triage
+cabricode triage
 # Or choose a specific CLI agent and model:
-npx t3 triage --agent codex --model <model-id>
-npx t3 triage --agent antigravity
+cabricode triage --agent codex --model <model-id>
+cabricode triage --agent antigravity
 ```
 
-Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; T3's managed ACP runtime does not include the standalone terminal CLI).
+Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; CabriCode's managed ACP runtime does not include the standalone terminal CLI).

@@ -1,3 +1,15 @@
+# CabriCode
+
+This repository is CabriCode, a fork of T3 Code. Everything below the line is T3 Code's own guide. It holds here too, except where this part or the files it names say otherwise.
+
+- Read [FORK.md](FORK.md) and [TRD.md](TRD.md) before you plan or change code. New code goes in the Green Zone, upstream files get a thin seam, and the Red Zone stays as it is. Update both files, and `docs/user/`, in the same PR.
+- The live data is in `~/.cabricode`. Treat it as read-only, and `~/.t3` too: that belongs to the user's T3 Code. The command is `cabricode`, not `t3`.
+- The cloud is `apps/cloud`, with `apps/admin` and `deploy/`. Nothing uses Clerk, `infra/relay`, or a service of T3 Tools.
+- Changes to the cloud, sign-in, access, or the tunnel need an allow test and a deny test in `fork-tests/`. Run one with `vp test run fork-tests/src/<file>`.
+- Pull requests go to `ElCabrii/CabriCode`, never to `pingdotgg/t3code`. A change that a person notices gets a line in [CHANGELOG.md](CHANGELOG.md), and in [differences.md](docs/user/differences.md) if T3 Code doesn't have it.
+
+---
+
 # T3 Code
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server connects web, desktop, and mobile clients to provider CLIs and SDKs.

@@ -6,7 +6,7 @@ CabriCode runs coding agents on your computer (or server) and lets you control t
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch CabriCode first: on the Welcome page choose **Set up** for one [provider](#providers), install it if needed and sign in. Choose **Start**, open a folder and select [New thread](./thread-sidebar.md#start-a-thread). For local use, choose **Skip for now** at the CabriCode Cloud sign-in.
 
-CabriCode's only downloads are its [GitHub releases](https://github.com/ElCabrii/CabriCode/releases). If that page has no release yet, [run it from source](#run-from-source): the install scripts below have nothing to download. CabriCode isn't on npm, Homebrew, winget, or any other package manager, and packages named `t3`, `t3-code`, or `t3code` install T3 Code instead.
+CabriCode's only downloads are its [GitHub releases](https://github.com/ElCabrii/CabriCode/releases). If that page has no release yet, [run it from source](#run-from-source): the install scripts below have nothing to download. CabriCode isn't on npm, Homebrew, winget, or any other package manager, and packages named `t3`, `t3-code`, or `t3code` install T3 Code instead. See [what is different](./differences.md).
 
 To use a cloud that you host, the app must know its address. See [Self-hosting](./self-hosting.md#point-your-apps-at-the-cloud).
 
@@ -54,6 +54,22 @@ node apps/server/dist/bin.mjs
 
 Where these guides say `cabricode <command>`, run `node apps/server/dist/bin.mjs <command>` from that folder. The [development runbook](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) covers desktop installers and mobile builds.
 
+### Connect it to your cloud
+
+`cabricode connect` and `cabricode up` link the machine and set up the background service. That service runs the [release](https://github.com/ElCabrii/CabriCode/releases) with the same version as your checkout, not the checkout itself.
+
+Without such a release, or if its download fails, they say why. On a new machine they still link it, and print a command that runs the server. The machine is reachable while that command runs. If an older background service is already installed, they leave it as it was and fail. `cabricode service install` always needs the release.
+
+To run your checkout in any case, link the machine and start the server yourself:
+
+```bash
+export T3CODE_RELAY_URL=https://cloud.example.com
+cabricode connect link
+cabricode serve
+```
+
+Only the background service reads `~/.cabricode/service.env`, so set what you need from it in the shell that runs the server.
+
 ## Desktop app
 
 Download the installer for macOS, Windows, or Linux from the [releases page](https://github.com/ElCabrii/CabriCode/releases).
@@ -86,7 +102,16 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 ## Mobile app
 
-CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Open your cloud's web app in the phone's browser, or [build the mobile app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) with [the address of your cloud](./self-hosting.md#point-your-apps-at-the-cloud).
+CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Open your cloud's web app in the phone's browser, or build the app with [the address of your cloud](./self-hosting.md#point-your-apps-at-the-cloud):
+
+- **Android, on your computer**: in the repository, run the command below. It needs Docker, and writes an APK to the `release` folder.
+
+  ```bash
+  T3CODE_RELAY_URL=https://cloud.example.com bash deploy/homelab/build-android-apk.sh
+  ```
+
+- **Android, on GitHub**: fork the repository, open **Actions → CabriCode Android APK → Run workflow**, and enter your cloud's address. The APK is attached to the finished run for 14 days.
+- **iPhone and iPad**: [build it with Xcode](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) on a Mac.
 
 **Android:** a release that has an Android app lists `cabricode-android-<version>.apk` among its files, for phones with a 64-bit ARM processor. Download it on the phone and open it, and allow your browser to install apps when Android asks. It doesn't update itself: install the next release's file over it. If you have an app that you built yourself, uninstall it first. Releases without this file have no Android app.
 

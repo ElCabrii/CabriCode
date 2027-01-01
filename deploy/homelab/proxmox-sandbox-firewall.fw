@@ -1,6 +1,8 @@
 # Proxmox VE VM Firewall Template for T3OS / Untrusted Agent & CI VMs
 # Copy to: /etc/pve/firewall/<VMID>.fw
-# Replace 192.168.1.50/32 below with your daily laptop's static LAN IP (or Tailscale CIDR).
+# Replace 192.168.1.50/32 below with your daily laptop's static LAN IP, and 192.168.1.1/32 with your router's.
+# This file does nothing until the datacenter's firewall and the one of the VM's network card are on too.
+# Steps, and a command that proves it works: deploy/homelab/README.md
 
 [OPTIONS]
 enable: 1
@@ -23,3 +25,11 @@ OUT DROP -dest 10.0.0.0/8 -log nolog
 OUT DROP -dest 172.16.0.0/12 -log nolog
 OUT DROP -dest 192.168.0.0/16 -log nolog
 OUT DROP -dest 169.254.0.0/16 -log nolog
+# Tailscale, and some internet providers' routers
+OUT DROP -dest 100.64.0.0/10 -log nolog
+
+# No IPv6 at all: the devices at home can have public IPv6 addresses, which no private range covers.
+# Rejected instead of dropped, so that programs fall back to IPv4 at once.
+OUT REJECT -dest fc00::/7 -log nolog
+OUT REJECT -dest fe80::/10 -log nolog
+OUT REJECT -dest 2000::/3 -log nolog

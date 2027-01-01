@@ -1,10 +1,12 @@
 # Security
 
-Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
-[security policy](.github/SECURITY.md) covers disclosure and safe harbor.
+Report vulnerabilities in private through
+[GitHub](https://github.com/ElCabrii/CabriCode/security/advisories/new). The
+[security policy](.github/SECURITY.md) says when to tell T3 Code too.
 
-The rest of this file is for agents and maintainers auditing T3 Code or triaging
-reports. It defines who is trusted with what, which boundaries a real finding
+The rest of this file is for agents and maintainers auditing CabriCode or triaging
+reports. Except for [CabriCode Cloud](#cabricode-cloud), it is T3 Code's text, so read
+`t3` as `cabricode` and T3 Connect as CabriCode Cloud. It defines who is trusted with what, which boundaries a real finding
 crosses, and what is intended. The reasoning behind each boundary lives in
 [environment auth](docs/internals/04_environment-auth.md),
 [T3 Connect](docs/internals/06_t3-connect.md), and
@@ -38,6 +40,34 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | Machine asking to join (host request)                                                            | `t3 connect --for`, proofs signed by its environment key                 | File, poll and cancel its own request. It becomes a linked environment only after someone signed in with the addressed, verified email approves its exact key. It never receives an account credential.                  |
 | Managed policy                                                                                   | Admin-deployed or signed remote file, read at startup                    | Ceilings and locks the server enforces for every client.                                                                                                                                                                 |
 | Preview pages, HTML renders, file previews, agent output                                         | Rendered by clients                                                      | Untrusted content. It must never run script in the app's origin or reach Electron IPC or Node.                                                                                                                           |
+
+## CabriCode Cloud
+
+`apps/cloud` takes the place of T3 Connect's relay, and also holds accounts, organizations, issues and
+settings. [TRD.md](TRD.md) describes its design, and [FORK.md](FORK.md#2-non-negotiable-invariants)
+lists the rules that a change may never break: breaking one is a finding.
+
+**Whoever runs the cloud is trusted.** They hold `BETTER_AUTH_SECRET` and the database, so they can
+read every secret in it and the traffic that passes through the tunnels, and can mint access to linked
+machines. Device approval on a machine limits that last one. Superadmins manage every account and
+organization, but not the server itself.
+
+| Who                                 | What holds them back                                                                                                                                                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A member of an organization         | Sees and changes only that organization, as their role allows. Being a member gives no access to anyone's machine.                                                                                                                                |
+| An organization's admin or owner    | Ends at their organization, and never reads a saved secret. They can't give themselves someone else's machine. The skills they publish load into the agents of their members, and each person can turn that off unless a managed policy locks it. |
+| Someone with access to a machine    | Gets only the scopes of their level. It ends when the grant, the membership or the account does.                                                                                                                                                  |
+| An API key                          | Acts as its owner, but not on the account itself. The organization can forbid it.                                                                                                                                                                 |
+| A linked machine's credential       | Acts for that one machine: its tunnel, its reports, and its owner's issues.                                                                                                                                                                       |
+| A compliance token or a SCIM token  | The first only reads. The second only manages people. One of an organization never reaches another.                                                                                                                                               |
+| A page that a machine serves        | Runs on the tunnel domain, which has none of the cloud's cookies.                                                                                                                                                                                 |
+| A sandbox provisioner               | Gets the AI provider keys of whoever launches, so it is trusted with them. What it reports never gives access.                                                                                                                                    |
+| Whoever calls a webhook address     | Starts that one task. The machine checks the token and the signature, also of a request that the cloud held.                                                                                                                                      |
+| Whoever opens a shared conversation | Reads that one copy, until it expires or is revoked.                                                                                                                                                                                              |
+
+A finding in the cloud crosses one of these lines, reaches another organization, signs in without a
+factor or provider that is required, keeps access that was taken away, or puts a secret in an answer, a
+log or the audit log. What a person may do on a machine is still decided by that machine's server.
 
 ## A real finding crosses one of these
 

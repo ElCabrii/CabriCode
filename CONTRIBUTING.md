@@ -1,5 +1,14 @@
 # Contributing
 
+> **CabriCode is a fork of T3 Code.** If T3 Code has the same bug, fix it
+> [there](https://github.com/pingdotgg/t3code): CabriCode gets the fix with the next sync. For what only
+> CabriCode has, such as the cloud, the dashboard, and `deploy/`, open an
+> [issue here](https://github.com/ElCabrii/CabriCode/issues) before you write code, and read
+> [FORK.md](FORK.md) for where it belongs. Report security problems [in private](.github/SECURITY.md).
+>
+> The rest of this page is T3 Code's policy, unchanged. It applies to pull requests there, and its bots
+> run only there. Its advice on a good pull request holds here too.
+
 T3 Code is a project built by and for the community of agentic devs pushing the absolute limits of
 modern AI tools.
 

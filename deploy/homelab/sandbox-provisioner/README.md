@@ -17,7 +17,7 @@ It needs Docker with Compose, and a public `https://` address that leads to it. 
    ```
 
 3. Lead the address to `http://127.0.0.1:8787`, for example with a `cloudflared` tunnel that runs on this host. CabriCode refuses addresses in a private network. Don't put a login in front: every request is signed, and the provisioner checks it.
-4. [Close off your home network](#close-off-your-home-network), and then launch a sandbox from **Settings → Access → Cloud sandboxes**.
+4. [Close off your home network](#close-off-your-home-network), and then launch a sandbox from **Settings → Sharing & access → Cloud sandboxes**.
 
 To tie the provisioner to one organization, set `SANDBOX_ORG_ID` in `.env` to the organization's id. It then answers `403` to every request for another one. If sandboxes run already, `docker inspect -f '{{index .Config.Labels "cabricode.sandbox.org_id"}}' cabricode-sbx-<id>` prints the id. Left empty, the signature alone decides.
 

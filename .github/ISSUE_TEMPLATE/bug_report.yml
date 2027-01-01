@@ -9,7 +9,7 @@ body:
     attributes:
       value: |
         Use this form for broken behavior, regressions, crashes, or reliability problems.
-        Feature requests belong in [Discussions](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
+        For an idea, open a blank issue instead. Report security problems [in private](https://github.com/ElCabrii/CabriCode/security/advisories/new).
         Search existing issues first and keep the report focused on one problem.
 
   - type: checkboxes
@@ -32,6 +32,8 @@ body:
         - apps/server
         - apps/desktop
         - apps/mobile
+        - CabriCode Cloud or its dashboard
+        - Self-hosting (deploy/)
         - packages/contracts or packages/shared
         - Build, CI, or release tooling
         - Docs

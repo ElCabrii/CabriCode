@@ -1,10 +1,11 @@
 # Shared agent files (`cabricode harness`)
 
-Keep one set of instructions, skills and MCP servers, and let CabriCode pass it on to every coding agent on your machine. It does nothing until you run `cabricode harness init`.
+Each agent looks for instructions, skills and MCP servers in a place of its own. Keep one set of them, and let CabriCode pass it on to every coding agent on your machine, also when you start one outside CabriCode. It does nothing until you run `cabricode harness init`.
 
 ```bash
 cabricode harness init
-# Edit ~/.cabricode/harness/AGENTS.md, mcp.json and skills/
+# Put your instructions in ~/.cabricode/harness/AGENTS.md, your skills in
+# skills/ there, and your MCP servers in mcp.json. Then look first:
 cabricode harness sync --dry-run
 cabricode harness sync
 ```
@@ -14,6 +15,8 @@ While CabriCode runs, it syncs again every minute. `cabricode harness status` sh
 ## What it writes
 
 It covers the agents that it finds: Claude Code, Codex, Antigravity, OpenCode, Cursor, GitHub Copilot, Kiro and fx. It only writes to their default folders, or to the ones that `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `FX_HOME` or `XDG_CONFIG_HOME` name. A provider account with a folder of its own in CabriCode is left out.
+
+To cover only some of them, start with `cabricode harness init --harnesses claude,codex`, or list them later under `"harnesses"` in `~/.cabricode/harness/config.json`. `cabricode harness sync --all` includes agents that aren't installed yet.
 
 - **Instructions**: a link from the agent's global file, such as `~/.claude/CLAUDE.md`, to `AGENTS.md`.
 - **Skills**: a link in the agent's skills folder for each folder in `skills/`.

@@ -30,7 +30,9 @@ Open **Settings → Scheduled tasks**. Choose a new thread each run, continue on
 
 ### Webhook automations
 
-Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). A public URL requires this environment's [CabriCode Cloud](./remote-access.md) tunnel. The address is then the machine's own tunnel name, `https://<machine>.<tunnel domain>/api/hooks/…`. Whoever has it can start the task, so click **Rotate** if it leaks.
+Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). Whoever has the address can start the task, so click **Rotate** to replace it if it leaks.
+
+A service on the internet needs a public address, so [link the machine to your CabriCode Cloud](./remote-access.md) first. Every app then shows the machine's own tunnel address, `https://<machine>.<tunnel domain>/api/hooks/…`. On a machine that isn't linked you see the address that this app uses to reach it, such as `localhost`, and the sender has to be able to reach that too.
 
 - **Prompt placeholders**: Insert `{{body.path}}`, `{{headers.name}}`, `{{query.name}}`, `{{body}}`, or `{{request}}`. Missing values render empty.
 - **Untrusted input protection**: Placeholder values are wrapped in `<webhook-data-…>` tags, and `$`/`@`/leading `/` tokens are neutralized so untrusted payloads can't invoke skills or commands.

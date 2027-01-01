@@ -25,13 +25,17 @@ Nothing. Use your existing Claude Code subscription or another [provider account
 
 Yes, for the source code, which is under the [MIT License](https://github.com/ElCabrii/CabriCode/blob/main/LICENSE). CabriCode is itself an unofficial fork of T3 Code, not affiliated with T3 Tools, Inc. The license does not cover T3 Code's name, wordmark, logos, or icons. See [TRADEMARK.md](https://github.com/ElCabrii/CabriCode/blob/main/TRADEMARK.md).
 
+## How does CabriCode differ from T3 Code?
+
+It adds a cloud that you host yourself, with organizations, issues, and administration, and it leaves out the services that T3 Tools runs. See [What is different from T3 Code](./differences.md).
+
 ## How many machines can I connect to CabriCode Cloud?
 
 As many as your server can carry. CabriCode Cloud sets no limit.
 
 ## Why is my Claude 5-hour limit draining so fast?
 
-Since v0.1.7, Claude in CabriCode drains your 5-hour limit at the same rate as Claude Code directly (an earlier Anthropic Agent SDK discrepancy has been resolved). If you still see it, [update CabriCode](./updating.md) on the machine running your agents.
+Claude in CabriCode drains your 5-hour limit at the same rate as Claude Code directly. If you see a difference, [update CabriCode](./updating.md) on the machine running your agents.
 
 ## How do I use CabriCode remotely?
 
@@ -61,7 +65,7 @@ CabriCode focuses on frontier coding agents. See [Claude routers](./providers-cl
 
 No. Code and prompts go directly from your machine to your chosen provider, and there are no CabriCode servers besides the ones people host themselves.
 
-With CabriCode Cloud, what you see and type on another device passes through that cloud, where its encryption ends. Whoever runs the server could read it, so use one you or your organization controls. The cloud stores your account, issues, and audit log, but no conversations unless you share one. To keep traffic off it, connect over LAN or Tailscale.
+With CabriCode Cloud, what you see and type on another device passes through that cloud, where its encryption ends. Whoever runs the server could read it, so use one you or your organization controls. The cloud stores your account, issues, and audit log, and what your team puts there, such as handoffs, skills, and usage counts. If you save AI provider keys for sandboxes, it stores them encrypted, but whoever runs the server could still read them. It stores no conversations unless you share one. See [what it stores](./telemetry.md#what-your-cabricode-cloud-stores). To keep traffic off it, connect over LAN or Tailscale.
 
 CabriCode sends usage events only where `T3CODE_TELEMETRY_HOST` is set, and by default it isn't. The model list and the optional local voices come from T3 Code's public GitHub, without any information about you. Check [telemetry and mobile diagnostics](./telemetry.md) separately.
 

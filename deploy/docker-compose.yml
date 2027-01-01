@@ -12,6 +12,13 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
 
+# Without a limit, Docker keeps every line a container ever logged.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 x-cloud: &cloud
   image: ghcr.io/elcabrii/cabricode-cloud:${CABRICODE_VERSION:-latest}
   build:
@@ -32,6 +39,7 @@ x-cloud: &cloud
 
 services:
   postgres:
+    logging: *logging
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -50,6 +58,7 @@ services:
     networks: [backend]
 
   migrate:
+    logging: *logging
     <<: [*cloud, *hardened]
     networks: [backend]
     command: ["migrate"]
@@ -61,6 +70,7 @@ services:
         condition: service_healthy
 
   cloud:
+    logging: *logging
     <<: [*cloud, *hardened]
     networks: [backend, frontend]
     restart: unless-stopped
@@ -76,6 +86,7 @@ services:
   # Static files, out of the database's reach. Both apps call their own origin, so each only works on one hostname with
   # the cloud's paths, which the reverse proxy puts together (see Caddyfile).
   web:
+    logging: *logging
     <<: *hardened
     image: ghcr.io/elcabrii/cabricode-web:${CABRICODE_VERSION:-latest}
     build:
@@ -93,6 +104,7 @@ services:
       start_interval: 1s
 
   admin:
+    logging: *logging
     <<: *hardened
     image: ghcr.io/elcabrii/cabricode-admin:${CABRICODE_VERSION:-latest}
     build:
@@ -104,6 +116,7 @@ services:
       - "127.0.0.1:${ADMIN_PORT:-8082}:8080"
 
   caddy:
+    logging: *logging
     profiles: ["caddy"]
     # No `image`, so `docker compose pull` leaves it out: it is always built here.
     build:
@@ -141,6 +154,7 @@ services:
         condition: service_healthy
 
   cloudflared:
+    logging: *logging
     <<: *hardened
     profiles: ["cloudflared"]
     image: cloudflare/cloudflared:latest

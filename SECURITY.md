@@ -52,17 +52,18 @@ read every secret in it and the traffic that passes through the tunnels, and can
 machines. Device approval on a machine limits that last one. Superadmins manage every account and
 organization, but not the server itself.
 
-| Who                                 | What holds them back                                                                                               |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| A member of an organization         | Sees and changes only that organization, as their role allows. Being a member gives no access to anyone's machine. |
-| An organization's admin or owner    | Ends at their organization, and never reads a saved secret. They can't give themselves someone else's machine.     |
-| Someone with access to a machine    | Gets only the scopes of their level. It ends when the grant, the membership or the account does.                   |
-| An API key                          | Acts as its owner, but not on the account itself. The organization can forbid it.                                  |
-| A linked machine's credential       | Acts for that one machine: its tunnel, its reports, and its owner's issues.                                        |
-| A compliance token or a SCIM token  | The first only reads. The second only manages people. One of an organization never reaches another.                |
-| A page that a machine serves        | Runs on the tunnel domain, which has none of the cloud's cookies.                                                  |
-| A sandbox provisioner               | Gets the AI provider keys of whoever launches, so it is trusted with them. What it reports never gives access.     |
-| Whoever opens a shared conversation | Reads that one copy, until it expires or is revoked.                                                               |
+| Who                                 | What holds them back                                                                                                                                                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A member of an organization         | Sees and changes only that organization, as their role allows. Being a member gives no access to anyone's machine.                                                                                                                                |
+| An organization's admin or owner    | Ends at their organization, and never reads a saved secret. They can't give themselves someone else's machine. The skills they publish load into the agents of their members, and each person can turn that off unless a managed policy locks it. |
+| Someone with access to a machine    | Gets only the scopes of their level. It ends when the grant, the membership or the account does.                                                                                                                                                  |
+| An API key                          | Acts as its owner, but not on the account itself. The organization can forbid it.                                                                                                                                                                 |
+| A linked machine's credential       | Acts for that one machine: its tunnel, its reports, and its owner's issues.                                                                                                                                                                       |
+| A compliance token or a SCIM token  | The first only reads. The second only manages people. One of an organization never reaches another.                                                                                                                                               |
+| A page that a machine serves        | Runs on the tunnel domain, which has none of the cloud's cookies.                                                                                                                                                                                 |
+| A sandbox provisioner               | Gets the AI provider keys of whoever launches, so it is trusted with them. What it reports never gives access.                                                                                                                                    |
+| Whoever calls a webhook address     | Starts that one task. The machine checks the token and the signature, also of a request that the cloud held.                                                                                                                                      |
+| Whoever opens a shared conversation | Reads that one copy, until it expires or is revoked.                                                                                                                                                                                              |
 
 A finding in the cloud crosses one of these lines, reaches another organization, signs in without a
 factor or provider that is required, keeps access that was taken away, or puts a secret in an answer, a

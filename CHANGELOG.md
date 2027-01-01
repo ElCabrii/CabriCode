@@ -4,7 +4,7 @@ What changed in CabriCode, in words for the people who use it. The format follow
 
 ## Unreleased
 
-There is no release yet. This is everything since the fork began, compared with T3 Code. [What is different from T3 Code](docs/user/differences.md) has the links to each guide.
+This is everything since the fork began, compared with T3 Code. [What is different from T3 Code](docs/user/differences.md) has the links to each guide.
 
 ### Added
 
@@ -13,6 +13,7 @@ There is no release yet. This is everything since the fork began, compared with 
 - A cloud you host yourself with Docker Compose: accounts, the web app, and access to your machines from anywhere.
 - An administration dashboard for people, organizations, machines, and settings.
 - Organizations with teams and roles, and access to single machines that can end by itself.
+- Ready-made container images for x64 and ARM servers. `CABRICODE_VERSION` chooses the release.
 - `deploy/backup.sh`, which saves the database, deletes old backups, and tests that one can be restored.
 
 **Working together**
@@ -28,14 +29,17 @@ There is no release yet. This is everything since the fork began, compared with 
 - Two-factor authentication, and rules for it in an organization.
 - Single sign-on with OpenID Connect and SAML, roles by group, and accounts through SCIM.
 - Signed policies and a list of MCP servers, published from the dashboard.
-- Themes, starting models, skills, and prompts for a whole organization.
+- Themes, starting models, skills, and prompts for a whole organization. Its skills load into the agents of every linked machine, and each person can turn that off.
 - An audit log with export, webhooks, and read-only tokens.
 - Usage per person and model, and budgets with warnings. Both are off by default.
 - New server secrets without signing anyone out.
 
 **On your machines**
 
-- `cabricode harness`: one set of instructions, skills, and MCP servers for all your agents.
+- `cabricode harness`: one set of instructions, skills, and MCP servers for all your agents. It never replaces an MCP server that you added yourself.
+- Webhook tasks show the machine's public address. Your cloud can hold their webhooks for up to 24 hours while the machine is offline.
+- `cabricode connect` and `cabricode up` also work without a release to download: they link a new machine and print a command that runs the server.
+- Releases on GitHub: desktop apps for macOS, Windows, and Linux, and the `cabricode` command.
 - A homelab guide, and two ways to build an Android app for your cloud.
 
 ### Changed
@@ -44,9 +48,11 @@ There is no release yet. This is everything since the fork began, compared with 
 - Sign-in uses accounts on your own cloud. On a phone it opens in the browser.
 - Nothing is sent to a telemetry service unless whoever runs the server sets one up.
 - Access through the cloud ends within an hour when the cloud is down.
+- CabriCode has version numbers of its own, from `1.0.0`.
+- The macOS and Windows apps are not signed yet. Your system warns you, and the macOS app can't update itself.
 
 ### Removed
 
-- Everything that needs T3 Tools' services: T3 Connect, T3 Chat linking, push notifications and Live Activities, webhooks kept for machines that are offline, and crash reports from phones.
+- Everything that needs T3 Tools' services: T3 Connect, T3 Chat linking, push notifications and Live Activities, and crash reports from phones.
 - Passkeys and Sign in with Apple.
 - Installs from npm, Homebrew, winget, and the app stores.

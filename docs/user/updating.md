@@ -2,7 +2,7 @@
 
 On web or desktop hover over **Update** in the sidebar to preview affected apps, servers and providers. Check active threads before confirming. Choose **Later** to postpone desktop restart.
 
-Use **Settings → Environments** for a single server or **Settings → Providers → Update** for one agent. Running chats keep their CLI until the session ends. On mobile use **Update all** in either section. The mobile app itself isn't in an app store: [build it again](./install.md#mobile-app) to update it.
+Use **Settings → Environments** for a single server or **Settings → Providers → Update** for one agent. Running chats keep their CLI until the session ends. On mobile use **Update all** in either section. The mobile app itself isn't in an app store: [install the new one](./install.md#mobile-app) over it, or build it again. The macOS app [can't update itself](./install.md#open-an-unsigned-app) while it is unsigned.
 
 ## Switch between Stable and Nightly
 

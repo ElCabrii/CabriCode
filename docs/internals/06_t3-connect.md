@@ -1,6 +1,6 @@
 # T3 Connect
 
-> **Fork note:** this describes T3 Tools' relay and Clerk, which CabriCode doesn't run. Its cloud is `apps/cloud`, described in [TRD.md](../../TRD.md). The host's checks of relay proofs, device approval, and direct pairing still apply; outage renewal, webhook forwarding, and T3 Chat don't.
+> **Fork note:** this describes T3 Tools' relay and Clerk, which CabriCode doesn't run. Its cloud is `apps/cloud`, described in [TRD.md](../../TRD.md). The host's checks of relay proofs, device approval, and direct pairing still apply; outage renewal, the relay's webhook address, and T3 Chat don't. Webhooks reach the host through the tunnel, and those that the cloud held carry the delivery proof described here.
 
 [Setup](../operations/02_connect-setup.md) · [Environment authorization](04_environment-auth.md)
 

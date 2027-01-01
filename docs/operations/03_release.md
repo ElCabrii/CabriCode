@@ -10,7 +10,7 @@ How CabriCode is released. `.github/workflows/release.yml` does the work on GitH
    node .github/scripts/set-release-version.cjs 1.0.1
    ```
 
-   For the first release this is done: the manifests say `1.0.0`.
+   For the first release the manifests already say `1.0.0`. In [CHANGELOG.md](../../CHANGELOG.md), put the version and the date in place of **Unreleased**.
 
 2. **Tag the merged commit.** The tag must equal that version, and the commit must be on `main`. Otherwise the run stops before it builds anything.
 

@@ -38,7 +38,7 @@ body:
     attributes:
       label: Version
       description: Version the bug happened on (not the `cabricode triage` CLI version), or unknown.
-      placeholder: 0.0.33
+      placeholder: 1.0.0
     validations:
       required: true
 

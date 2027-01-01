@@ -58,10 +58,11 @@ In Cloudflare Zero Trust → **Networks → Tunnels**, add routes in this exact 
 | `*.example.com`     | _(empty)_                                                             | `http://cloud:8080` |
 
 Verify DNS has proxied CNAMEs for `cloud`, `admin`, and `*` pointing to `<tunnel-id>.cfargotunnel.com`,
-turn on **Always Use HTTPS**, then start the stack:
+turn on **Always Use HTTPS**, then start the stack. This downloads the published images, or builds them if
+there are none:
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 1. Open `https://cloud.example.com/setup` and create your superadmin + organization.
@@ -101,14 +102,22 @@ instead.
 T3CODE_RELAY_URL=https://cloud.example.com bash deploy/homelab/t3os-postinstall-cabricode.sh
 ```
 
-Open a new terminal, so that it finds the command, and link the machine. The server runs
-inside `tmux`, so that it keeps running when you log out:
+Open a new terminal, so that it finds the command, and link the machine:
 
 ```bash
 export T3CODE_RELAY_URL=https://cloud.example.com
-cabricode connect link
+cabricode connect
 # Edit ~/.cabricode/harness/AGENTS.md and ~/.cabricode/harness/mcp.json
 cabricode harness sync
+```
+
+`cabricode connect` also sets up the background service, which starts with the machine and reads both
+settings from `~/.cabricode/service.env`. It runs the release with the same version as your checkout.
+If it can't download that release, for example because there is none yet, it links the machine all the
+same and prints a command that runs the server. Run that command inside `tmux`, so that it keeps running
+when you log out:
+
+```bash
 tmux new -s cabricode
 ```
 
@@ -117,13 +126,12 @@ In the `tmux` session:
 ```bash
 export T3CODE_RELAY_URL=https://cloud.example.com
 export CABRICODE_ACCEPT_ISSUE_DISPATCH=true   # only if it may take issues from your dispatch rules
-cabricode serve
+# Then the command that `cabricode connect` printed
 ```
 
-Leave `tmux` with `Ctrl+B`, then `D`. Start the server again after a reboot. Don't run `cabricode connect`
-on its own: it sets up the background service, which needs a release with the same version and
-[fails without one](../../docs/user/install.md#connect-it-to-your-cloud). Once you run a release, use it
-instead of `tmux`: it starts with the machine, and reads both settings from `~/.cabricode/service.env`.
+Leave `tmux` with `Ctrl+B`, then `D`. Start the server again after a reboot. Once there is a release, stop it
+and run `cabricode connect` again to get the service. More in
+[Connect it to your cloud](../../docs/user/install.md#connect-it-to-your-cloud).
 
 `cabricode` automatically keeps your installed harnesses (Claude Code, Codex, Antigravity,
 OpenCode, Cursor, Copilot, Kiro, fx) synced every minute while running—and you can run
@@ -145,7 +153,7 @@ T3CODE_RELAY_URL=https://cloud.example.com \
   bash t3os-postinstall-cabricode.sh
 ```
 
-Link it and keep the server running as in [step 2](#step-2--primary-agent-box-rog-ally--dedicated-linux).
+Link it as in [step 2](#step-2--primary-agent-box-rog-ally--dedicated-linux).
 
 5. Take a clean Proxmox snapshot (`qm snapshot <VMID> clean-base`). Anytime an agent trashes the
    box, roll back in seconds (`qm rollback <VMID> clean-base`).

@@ -77,6 +77,6 @@ chmod 600 "${SERVICE_ENV}"
 
 echo "Done! Next steps as ${TARGET_USER}:"
 echo "  1. Install cabricode, if it isn't yet: see step 2 in deploy/homelab/README.md"
-echo "  2. Link it and start the server, as in the same step"
+echo "  2. Link it with cabricode connect, as in the same step"
 echo "  3. Run: cabricode harness init && cabricode harness sync"
 echo "  4. Restart systemd-logind (or reboot once) for lid-switch changes to take effect."

@@ -18,6 +18,7 @@ A cloud belongs to whoever hosts it: you or your organization. Its database hold
 - Issues and comments, the repositories they belong to, handoffs, and the conversations you [chose to share](./team.md#share-a-copy-of-a-conversation).
 - [AI provider keys](./team.md#save-ai-provider-keys-for-sandboxes) that you saved in your account. They are encrypted, but the server can decrypt them to start a sandbox.
 - Sandboxes that you launched, with their name, repository address, and branch.
+- Webhook requests for a machine that is offline, for up to 24 hours, only if you turned on [**Hold webhooks while offline**](./project-settings.md#webhook-automations). They are encrypted, but the server can decrypt them to deliver them.
 - The prompt of every issue that was [handed to an agent](./self-hosting.md#hand-issues-to-agents), which includes the issue's text.
 - What administrators set up: skills, prompts, agent profiles, themes, policies, MCP servers, budgets, dispatch rules, sandbox templates, webhooks, and single sign-on.
 - Token counts and cost per day and model, only if an administrator turned on [usage analytics](./self-hosting.md#see-how-your-team-uses-its-agents).

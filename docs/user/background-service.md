@@ -16,7 +16,7 @@ Install the `cabricode` command first ([Command line](./install.md#command-line)
 | Remove service, launcher, and downloads | `cabricode uninstall` (keeps `~/.cabricode/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `cabricode pair` or `cabricode up` on the host to connect a device.
-- `cabricode update` asks before restarting (pass `--yes` in scripts). Pin a version with `cabricode update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
+- `cabricode update` asks before restarting (pass `--yes` in scripts). Pin a version with `cabricode update 1.0.0`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
 
 ## Use the desktop app on the same computer
 

@@ -158,6 +158,11 @@ for (const [title, options, expected] of [
     [false, false, "true", "Generated since undefined"],
   ],
   [
+    "a notice comes before the notes",
+    { release: { channel: "stable", isPrerelease: false, notice: "Unsigned. " } },
+    [false, false, "true", `Unsigned. Generated since ${nightly.previousTag}`],
+  ],
+  [
     "a preview stays a draft",
     { release: { channel: "preview" }, notes: "Warning" },
     [true, true, undefined, "Warning"],

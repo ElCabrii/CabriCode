@@ -8,6 +8,10 @@ name: Release desktop build
 
 on:
   workflow_call:
+    outputs:
+      signed:
+        description: "`true` when the files carry a real certificate. Otherwise they are unsigned."
+        value: ${{ jobs.build.outputs.signed }}
     secrets:
       CSC_LINK:
         required: false
@@ -127,7 +131,7 @@ jobs:
     # "Wait for Linux CLI archive"), so it gets that wait on top of the usual 60.
     timeout-minutes: ${{ inputs.platform == 'win' && 100 || 60 }}
     outputs:
-      windows_signed: ${{ steps.build_desktop.outputs.windows_signed }}
+      signed: ${{ steps.build_desktop.outputs.signed }}
     env:
       T3CODE_RELAY_URL: ${{ inputs.relay_url }}
       T3CODE_HOSTED_APP_URL: ${{ inputs.hosted_app_url }}
@@ -140,28 +144,37 @@ jobs:
           echo "::error::untrusted_bundle cannot be combined with launch_check or cli_archive, which run the bundle."
           exit 1
 
-      # Both the CLI archive and the desktop installer must be signed before publication.
-      - name: Require signing for stable and nightly releases
+      # Without certificates the files ship unsigned, and release.yml says so in the release
+      # notes. A half-set configuration is a mistake, so it stops the release.
+      - name: Check the signing configuration
         if: >-
           (inputs.release_channel == 'stable' || inputs.release_channel == 'nightly') &&
           (inputs.platform == 'mac' || inputs.platform == 'win')
         shell: bash
         env:
-          SIGNING_CONFIGURED: >-
-            ${{ (inputs.platform == 'mac' &&
-              secrets.CSC_LINK != '' && secrets.CSC_KEY_PASSWORD != '' &&
-              secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' &&
-              secrets.APPLE_API_ISSUER != '' && vars.APPLE_TEAM_ID != '' &&
-              secrets.MACOS_PROVISIONING_PROFILE != '') ||
-              (inputs.platform == 'win' &&
-              secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' &&
-              secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_TRUSTED_SIGNING_ENDPOINT != '' &&
-              secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME != '' &&
-              secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME != '' &&
-              secrets.AZURE_TRUSTED_SIGNING_PUBLISHER_NAME != '') }}
+          MAC: >-
+            CSC_LINK=${{ secrets.CSC_LINK != '' }}
+            CSC_KEY_PASSWORD=${{ secrets.CSC_KEY_PASSWORD != '' }}
+            APPLE_API_KEY=${{ secrets.APPLE_API_KEY != '' }}
+            APPLE_API_KEY_ID=${{ secrets.APPLE_API_KEY_ID != '' }}
+            APPLE_API_ISSUER=${{ secrets.APPLE_API_ISSUER != '' }}
+            APPLE_TEAM_ID=${{ vars.APPLE_TEAM_ID != '' }}
+            MACOS_PROVISIONING_PROFILE=${{ secrets.MACOS_PROVISIONING_PROFILE != '' }}
+          WIN: >-
+            AZURE_TENANT_ID=${{ secrets.AZURE_TENANT_ID != '' }}
+            AZURE_CLIENT_ID=${{ secrets.AZURE_CLIENT_ID != '' }}
+            AZURE_CLIENT_SECRET=${{ secrets.AZURE_CLIENT_SECRET != '' }}
+            AZURE_TRUSTED_SIGNING_ENDPOINT=${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT != '' }}
+            AZURE_TRUSTED_SIGNING_ACCOUNT_NAME=${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME != '' }}
+            AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME=${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME != '' }}
+            AZURE_TRUSTED_SIGNING_PUBLISHER_NAME=${{ secrets.AZURE_TRUSTED_SIGNING_PUBLISHER_NAME != '' }}
         run: |
-          if [[ "$SIGNING_CONFIGURED" != "true" ]]; then
-            echo "::error::Missing signing configuration for ${{ inputs.platform }}. See docs/operations/03_release.md."
+          settings="${{ inputs.platform == 'mac' && '$MAC' || '$WIN' }}"
+          missing="$(tr ' ' '\n' <<< "$settings" | sed -n 's/=false$//p' | paste -sd ' ' -)"
+          if [[ "$settings" != *=true* ]]; then
+            echo "::warning::No signing configured for ${{ inputs.platform }}, so its files ship unsigned. See docs/operations/03_release.md."
+          elif [[ -n "$missing" ]]; then
+            echo "::error::Signing for ${{ inputs.platform }} is only partly configured. Missing: $missing. See docs/operations/03_release.md."
             exit 1
           fi
 
@@ -739,6 +752,7 @@ jobs:
 
               echo "macOS signing enabled."
               args+=(--signed)
+              echo "signed=true" >> "$GITHUB_OUTPUT"
             else
               echo "macOS signing disabled (missing one or more Apple signing secrets)."
             fi
@@ -756,7 +770,7 @@ jobs:
               "$AZURE_TRUSTED_SIGNING_PUBLISHER_NAME"; then
               echo "Windows signing enabled (Azure Trusted Signing)."
               args+=(--signed)
-              echo "windows_signed=true" >> "$GITHUB_OUTPUT"
+              echo "signed=true" >> "$GITHUB_OUTPUT"
             else
               echo "Windows signing disabled (missing one or more Azure Trusted Signing secrets)."
             fi
@@ -765,6 +779,15 @@ jobs:
           fi
 
           vp run dist:desktop:artifact "${args[@]}"
+
+      # macOS calls a downloaded app with a broken signature "damaged" and offers no way to open
+      # it. With an intact ad hoc one, people can allow the app in System Settings.
+      - name: Verify the ad hoc signature of an unsigned app
+        if: inputs.platform == 'mac' && steps.build_desktop.outputs.signed != 'true'
+        shell: bash
+        run: |
+          ditto -xk release/*.zip "$RUNNER_TEMP/unsigned-app"
+          codesign --verify --deep --verbose=2 "$RUNNER_TEMP/unsigned-app"/*.app
 
       # The CLI was submitted without waiting so Apple reviews it while the
       # desktop builds. Notarization does not change the archive bytes, but
@@ -838,7 +861,7 @@ jobs:
             appimage=$(ls "$GITHUB_WORKSPACE"/release/*.AppImage)
             chmod +x "$appimage"
             (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract >/dev/null)
-            xvfb-run -a "${check[@]}" --executable "$RUNNER_TEMP/squashfs-root/t3code"
+            xvfb-run -a "${check[@]}" --executable "$RUNNER_TEMP/squashfs-root/cabricode"
           fi
 
       - name: Upload launch check output
@@ -1004,7 +1027,7 @@ jobs:
       # Windows ARM described below does not apply to it.
       - name: Verify signatures
         id: signatures
-        if: needs.build.outputs.windows_signed == 'true'
+        if: inputs.platform == 'win' && needs.build.outputs.signed == 'true'
         background: true
         shell: powershell
         run: |

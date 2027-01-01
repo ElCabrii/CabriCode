@@ -205,6 +205,7 @@
   "4188ef53a7b02ef1": "Obrazy",
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "3c4847d24c0a1ef3": ["Dostępny jest CabriCode ", ["version"], "."],
+  "e262be2119e9fbd6": "Ta kopia nie jest podpisana przez Apple, więc nie może zaktualizować się sama. Pobierz nową wersję i zastąp aplikację.",
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "9836bb67559ddebc": "Otwórz stronę pobierania"
 }

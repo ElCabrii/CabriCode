@@ -579,6 +579,13 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 - `assetlinks.json`: the SHA-256 fingerprint of each Android package's signing certificate in place of the zeros.
 - The app side comes from `T3CODE_HOSTED_APP_URL` at build time (`apps/mobile/app.config.ts`).
 
+### Releases
+
+`docs/operations/03_release.md` is the runbook. `.github/workflows/release.yml` publishes a stable release when a `vX.Y.Z` tag is pushed to a commit of `main` whose manifests already have that version. It needs GitHub-hosted runners and the run's own token, and no secret.
+
+- **Signing:** macOS and Windows files are signed when their certificates are configured. Without any, they ship unsigned and the release notes say so. A half-set configuration fails the release.
+- **Updates of unsigned apps:** macOS refuses to update an app in place without an Apple certificate, so an unsigned macOS app offers the download page instead. An unsigned Windows app updates itself: it has no publisher to compare. Once a signed Windows version has shipped, its installs refuse an unsigned one.
+
 ## Non-functional reqs
 
 - **Tunnel streaming & latency:** Reverse tunnel streams HTTP bodies and WebSocket frames incrementally without buffering large payloads or attachments in memory; single self-hosted network hop.
@@ -732,6 +739,8 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 - `2026-12-30` — A provisioner has to name the sandbox in what it signs — one secret signs for every sandbox of a template, so a report could be sent again for another one — rejected a secret for each sandbox. Provisioners that left `instanceId` out have to add it.
 - `2026-12-30` — A CLI sign-in keeps when and how its approver signed in, and is refused where it acts in an org with a policy — people approve one CLI for all of their orgs — rejected refusing the approval itself.
 - `2026-12-30` — Only first-run setup and superadmins create orgs, and an account may belong to none — which orgs there are is for the instance's administrators to decide — rejected an org for each account at sign-up. Whoever may link in no org gets `403` with `LINKING_ORG_REQUIRED`.
+- `2027-01-01` — Ship macOS and Windows unsigned until there are certificates, and say so in the notes — people can install today, and a certificate can come later without a new setup — rejected holding the release back.
+- `2027-01-01` — A pushed tag must match the version in the manifests — servers, apps, and updaters then agree on it, and nothing has to push to `main` after a release — rejected a version bump by a GitHub App, which needs a secret.
 
 ## Open questions
 

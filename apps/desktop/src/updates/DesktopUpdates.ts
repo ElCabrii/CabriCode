@@ -534,16 +534,19 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // electron-updater uses this marker to install .deb updates with dpkg.
-  const hasDebMarker =
-    environment.platform === "linux" && environment.isPackaged
+  // electron-updater uses the `deb` marker to install updates with dpkg. Our macOS builds without an
+  // Apple certificate carry `unsigned`: Squirrel.Mac refuses every update to such an app.
+  const packageType =
+    environment.platform !== "win32" && environment.isPackaged
       ? yield* fileSystem
           .readFileString(environment.path.join(environment.resourcesPath, "package-type"))
           .pipe(
-            Effect.map((packageType) => packageType.trim() === "deb"),
-            Effect.orElseSucceed(() => false),
+            Effect.map((contents) => contents.trim()),
+            Effect.orElseSucceed(() => ""),
           )
-      : false;
+      : "";
+  const hasDebMarker = environment.platform === "linux" && packageType === "deb";
+  const isUnsignedMacApp = environment.platform === "darwin" && packageType === "unsigned";
 
   const canInstallLinuxPackage = hasDebMarker
     ? yield* dpkgOwnsExecutable()
@@ -555,7 +558,7 @@ export const make = Effect.gen(function* () {
   );
   // AUR also unpacks AppImages. Leave system-owned copies to their package manager.
   const userId = yield* HostProcess.UserId;
-  const manualInstall =
+  const isExtractedAppImage =
     (mockUpdates || officialFeed) &&
     environment.platform === "linux" &&
     environment.isPackaged &&
@@ -569,6 +572,7 @@ export const make = Effect.gen(function* () {
       Effect.map((info) => info.type === "File" && Option.contains(info.uid, userId)),
       Effect.orElseSucceed(() => false),
     ));
+  const manualInstall = isUnsignedMacApp || isExtractedAppImage;
 
   const resolveDisabledReason = Effect.sync(() => {
     return Option.fromNullishOr(

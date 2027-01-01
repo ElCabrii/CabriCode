@@ -121,6 +121,14 @@ jobs:
                 version = process.env.DISPATCH_VERSION || nightly.version;
               }
               release = stableVersion(version);
+              // A build reports the version in its manifests, and nothing but a pull request can
+              // change those on main.
+              const { version: sourceVersion } = require('./apps/desktop/package.json');
+              if (!isDispatch && sourceVersion !== release.version) {
+                throw new Error(
+                  `${release.tag} points at a commit whose version is ${sourceVersion}. Run 'node .github/scripts/set-release-version.cjs ${release.version}' in a pull request, merge it, and tag that commit. See docs/operations/03_release.md.`,
+                );
+              }
             } else {
               // Preview is a manual-only test train: it exercises the release flow up to a
               // draft release for a commit end users must never receive. It stays a draft
@@ -574,7 +582,7 @@ jobs:
       hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: macOS arm64
-      runner: macos-latest
+      runner: macos-26
       platform: mac
       target: dmg
       arch: arm64
@@ -597,7 +605,7 @@ jobs:
       hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: macOS x64
-      runner: macos-latest
+      runner: macos-26
       platform: mac
       target: dmg
       arch: x64
@@ -1061,6 +1069,11 @@ jobs:
           Built from `${{ needs.preflight.outputs.ref }}`.
           EOF
 
+      # GitHub's generated notes would start at the first commit of upstream's history.
+      - name: Write the notes of a first release
+        if: needs.preflight.outputs.release_channel != 'preview' && needs.preflight.outputs.previous_tag == ''
+        run: echo "The first ${{ needs.preflight.outputs.release_channel }} release of CabriCode. Start with the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/${{ needs.preflight.outputs.tag }}/docs/user/install.md)." > release-notes.md
+
       # See .github/scripts/publish-release.cjs for what a re-run does.
       - name: Publish release
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -1073,9 +1086,13 @@ jobs:
           PREVIOUS_TAG: ${{ needs.preflight.outputs.previous_tag }}
           IS_PRERELEASE: ${{ needs.preflight.outputs.is_prerelease }}
           FILES: ${{ steps.release_files.outputs.files }}
+          MAC_SIGNED: ${{ needs.desktop_mac_arm64.outputs.signed == 'true' && needs.desktop_mac_x64.outputs.signed == 'true' }}
+          WINDOWS_SIGNED: ${{ needs.desktop_win_x64.outputs.signed == 'true' && needs.desktop_win_arm64.outputs.signed == 'true' }}
         with:
           script: |
             const { publishRelease } = require('./.github/scripts/publish-release.cjs');
+            const { releaseNotice } = require('./.github/scripts/release-notice.cjs');
+            const files = process.env.FILES.split('\n').filter(Boolean);
             await publishRelease({
               github,
               context,
@@ -1086,10 +1103,15 @@ jobs:
                 tag: process.env.RELEASE_TAG,
                 target: process.env.RELEASE_REF,
                 name: process.env.RELEASE_NAME,
+                notice: process.env.RELEASE_CHANNEL === 'preview' ? '' : releaseNotice({
+                  macSigned: process.env.MAC_SIGNED === 'true',
+                  windowsSigned: process.env.WINDOWS_SIGNED === 'true',
+                  androidApk: files.some((file) => file.endsWith('.apk')),
+                }),
                 notesFile: 'release-notes.md',
                 previousTag: process.env.PREVIOUS_TAG,
                 isPrerelease: process.env.IS_PRERELEASE === 'true',
-                files: process.env.FILES.split('\n').filter(Boolean),
+                files,
               },
             });
 
@@ -1579,16 +1601,25 @@ jobs:
 
   # Commits the version bump as the Release App. It installs nothing and runs no
   # dependency code, so that token never shares a runner with any.
+  # A pushed tag needs no bump: preflight requires the version in its commit. After a manual
+  # release without that app, this names the version to set in a pull request.
   finalize:
     name: Finalize release
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' && needs.preflight.outputs.release_channel == 'stable' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.release.result == 'success' && needs.preflight.outputs.release_channel == 'stable' && github.event_name == 'workflow_dispatch' }}
     needs: [preflight, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - id: app
+        name: Check for the Release App
+        env:
+          CONFIGURED: ${{ secrets.RELEASE_APP_ID != '' && secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+        run: echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+
       # No owner input: the token covers this repository only, with contents write.
       - id: app_token
         name: Mint release app token
+        if: steps.app.outputs.configured == 'true'
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
@@ -1600,8 +1631,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ steps.app_token.outputs.token }}
-          persist-credentials: true
+          token: ${{ steps.app_token.outputs.token || github.token }}
+          persist-credentials: ${{ steps.app.outputs.configured == 'true' }}
           sparse-checkout: |
             /*
             !/.repos/
@@ -1609,6 +1640,7 @@ jobs:
 
       - id: app_bot
         name: Resolve GitHub App bot identity
+        if: steps.app.outputs.configured == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           APP_SLUG: ${{ steps.app_token.outputs.app-slug }}
@@ -1628,9 +1660,15 @@ jobs:
         shell: bash
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          CONFIGURED: ${{ steps.app.outputs.configured }}
         run: |
           if git diff --quiet -- apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json; then
             echo "No version changes to commit."
+            exit 0
+          fi
+          if [[ "$CONFIGURED" != "true" ]]; then
+            echo "::warning::main still has another version. Run 'node .github/scripts/set-release-version.cjs $RELEASE_VERSION' in a pull request and merge it."
             exit 0
           fi
 

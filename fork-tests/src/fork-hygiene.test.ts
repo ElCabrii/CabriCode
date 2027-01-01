@@ -123,15 +123,21 @@ describe("upstream's names", () => {
 it("sends nobody in the user guides to T3 Code's command, folder or addresses", () => {
   const guides = ["docs/user", "README.md"];
   for (const path of guides) expect(git(["ls-files", "--", path]).lines, path).not.toEqual([]);
-  // The command (`npx t3`, `t3 up`), its data folder, and every t3.codes and t3.tools address.
+  // The command as a word of its own (`npx t3@latest`, `t3 up`, `bin/t3`), its data folder under
+  // any parent, and every t3.codes and t3.tools address. Not `t3.json`, `t3-chat` or `@t3tools`.
   const pattern =
-    "(^|[^[:alnum:]./_-])t3(@[^ ]*)? [a-z]|npx t3|[~E][/\\\\]\\.t3|t3\\.(codes|tools)";
+    "(^|[^[:alnum:]._@-])t3([^[:alnum:]._-]|\\.?$|\\.[^[:alnum:]])|(^|[^[:alnum:]])\\.t3([^[:alnum:]_-]|$)|t3\\.(codes|tools)";
   // The only lines that may name them. Keep this list short.
   const allowed = [
     // The project file has T3 Code's format, and so its schema.
     /^docs\/user\/t3-json\.md:.*"https:\/\/t3\.codes\/schema\/t3\.json"/,
     // The table that compares the two.
+    /^docs\/user\/differences\.md: \| Command +\| `t3` +\| \[`cabricode`\]/,
     /^docs\/user\/differences\.md: \| Data folder +\| `~\/\.t3`/,
+    // Warns of the packages that install T3 Code.
+    /^docs\/user\/install\.md: .*packages named `t3`, `t3-code`, or `t3code` install T3 Code instead/,
+    // A path inside a project, which is part of that format.
+    /^docs\/user\/t3-json\.md: "worktreeSparsePatternsPath": "\.t3\/sparse-checkout",/,
   ];
   const found = grepIn(guides, pattern, []);
   expect(found.filter((line) => !allowed.some((entry) => entry.test(line)))).toEqual([]);

@@ -102,6 +102,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { CloudAddressRow } from "../clerk/CabriCodeCloudAddress";
 import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
 import { authEnvironment } from "~/state/auth";
 import { environmentCatalog } from "~/connection/catalog";
@@ -150,6 +151,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { SharedThreadsSettings } from "./SharedThreadsSettings";
 import { ACCESS_SETTINGS_SECTION_ID, AccessSettingsSection } from "./AccessSettingsSection";
 import { CabriCodeSandboxesPanel, CLOUD_SANDBOXES_SECTION_ID } from "./CabriCodeSandboxesPanel";
+import { CabriCodeMachineAccess, MACHINE_ACCESS_SECTION_ID } from "./CabriCodeMachineAccess";
 import { CabriCodeSharedSnapshots, SHARED_SNAPSHOTS_SECTION_ID } from "./CabriCodeSharedSnapshots";
 import {
   AccessClientsSettings,
@@ -244,6 +246,7 @@ function AccessSettings() {
     target !== AUTHORIZED_CLIENTS_TARGET &&
     target !== ACCESS_SETTINGS_SECTION_ID &&
     target !== CLOUD_SANDBOXES_SECTION_ID &&
+    target !== MACHINE_ACCESS_SECTION_ID &&
     target !== SHARED_SNAPSHOTS_SECTION_ID;
   if (several && environment !== null && (machine === null ? needsEnvironment : everyClient)) {
     return (
@@ -301,6 +304,7 @@ function AccessSettings() {
         />
       )}
       <CabriCodeSandboxesPanel />
+      <CabriCodeMachineAccess />
       <CabriCodeSharedSnapshots />
     </SettingsPageContainer>
   );
@@ -1679,6 +1683,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {desktopBridge ? (
         <SettingsSection {...subsection("this-app")}>
           <LocalEnvironmentSetting />
+          <CloudAddressRow />
         </SettingsSection>
       ) : null}
       <SettingsSection

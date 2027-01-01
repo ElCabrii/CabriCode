@@ -13,6 +13,7 @@ import { Route as WrappedRouteImport } from './routes/wrapped'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as DeviceRouteImport } from './routes/device'
@@ -32,6 +33,7 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
+import { Route as CabricodeIssueIssueKeyRouteImport } from './routes/cabricode.issue.$issueKey'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
 import { Route as ChatSettingsToolsRouteImport } from './routes/_chat.settings.tools'
@@ -61,6 +63,8 @@ import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.setti
 import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.access'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
+import { Route as ChatCabricodeHandoffsRouteImport } from './routes/_chat.cabricode.handoffs'
+import { Route as ChatCabricodeAccessRouteImport } from './routes/_chat.cabricode.access'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
@@ -82,6 +86,11 @@ const SignInRoute = SignInRouteImport.update({
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PairRoute = PairRouteImport.update({
@@ -179,6 +188,11 @@ const ThreadsEnvironmentIdThreadIdRoute =
     path: '/threads/$environmentId/$threadId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const CabricodeIssueIssueKeyRoute = CabricodeIssueIssueKeyRouteImport.update({
+  id: '/cabricode/issue/$issueKey',
+  path: '/cabricode/issue/$issueKey',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatSettingsWorktreesRoute = ChatSettingsWorktreesRouteImport.update({
   id: '/worktrees',
   path: '/worktrees',
@@ -328,6 +342,16 @@ const ChatDraftDraftIdRoute = ChatDraftDraftIdRouteImport.update({
   path: '/draft/$draftId',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatCabricodeHandoffsRoute = ChatCabricodeHandoffsRouteImport.update({
+  id: '/cabricode/handoffs',
+  path: '/cabricode/handoffs',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatCabricodeAccessRoute = ChatCabricodeAccessRouteImport.update({
+  id: '/cabricode/access',
+  path: '/cabricode/access',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatEnvironmentIdThreadIdRoute =
   ChatEnvironmentIdThreadIdRouteImport.update({
     id: '/$environmentId/$threadId',
@@ -352,6 +376,7 @@ export interface FileRoutesByFullPath {
   '/device': typeof DeviceRoute
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/welcome': typeof WelcomeRoute
@@ -366,6 +391,8 @@ export interface FileRoutesByFullPath {
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/shared/$snapshotId': typeof SharedSnapshotIdRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/cabricode/access': typeof ChatCabricodeAccessRoute
+  '/cabricode/handoffs': typeof ChatCabricodeHandoffsRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
@@ -395,6 +422,7 @@ export interface FileRoutesByFullPath {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/cabricode/issue/$issueKey': typeof CabricodeIssueIssueKeyRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -406,6 +434,7 @@ export interface FileRoutesByTo {
   '/device': typeof DeviceRoute
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/welcome': typeof WelcomeRoute
@@ -421,6 +450,8 @@ export interface FileRoutesByTo {
   '/shared/$snapshotId': typeof SharedSnapshotIdRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/cabricode/access': typeof ChatCabricodeAccessRoute
+  '/cabricode/handoffs': typeof ChatCabricodeHandoffsRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
@@ -450,6 +481,7 @@ export interface FileRoutesByTo {
   '/settings/tools': typeof ChatSettingsToolsRoute
   '/settings/voice': typeof ChatSettingsVoiceRoute
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/cabricode/issue/$issueKey': typeof CabricodeIssueIssueKeyRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -463,6 +495,7 @@ export interface FileRoutesById {
   '/device': typeof DeviceRoute
   '/guest': typeof GuestRoute
   '/pair': typeof PairRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/welcome': typeof WelcomeRoute
@@ -478,6 +511,8 @@ export interface FileRoutesById {
   '/shared/$snapshotId': typeof SharedSnapshotIdRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/_chat/cabricode/access': typeof ChatCabricodeAccessRoute
+  '/_chat/cabricode/handoffs': typeof ChatCabricodeHandoffsRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
   '/_chat/settings/access': typeof ChatSettingsAccessRoute
@@ -507,6 +542,7 @@ export interface FileRoutesById {
   '/_chat/settings/tools': typeof ChatSettingsToolsRoute
   '/_chat/settings/voice': typeof ChatSettingsVoiceRoute
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
+  '/cabricode/issue/$issueKey': typeof CabricodeIssueIssueKeyRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -521,6 +557,7 @@ export interface FileRouteTypes {
     | '/device'
     | '/guest'
     | '/pair'
+    | '/reset-password'
     | '/setup'
     | '/sign-in'
     | '/welcome'
@@ -535,6 +572,8 @@ export interface FileRouteTypes {
     | '/projects/$projectKey'
     | '/shared/$snapshotId'
     | '/$environmentId/$threadId'
+    | '/cabricode/access'
+    | '/cabricode/handoffs'
     | '/draft/$draftId'
     | '/settings/about'
     | '/settings/access'
@@ -564,6 +603,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/cabricode/issue/$issueKey'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesByTo: FileRoutesByTo
@@ -575,6 +615,7 @@ export interface FileRouteTypes {
     | '/device'
     | '/guest'
     | '/pair'
+    | '/reset-password'
     | '/setup'
     | '/sign-in'
     | '/welcome'
@@ -590,6 +631,8 @@ export interface FileRouteTypes {
     | '/shared/$snapshotId'
     | '/'
     | '/$environmentId/$threadId'
+    | '/cabricode/access'
+    | '/cabricode/handoffs'
     | '/draft/$draftId'
     | '/settings/about'
     | '/settings/access'
@@ -619,6 +662,7 @@ export interface FileRouteTypes {
     | '/settings/tools'
     | '/settings/voice'
     | '/settings/worktrees'
+    | '/cabricode/issue/$issueKey'
     | '/threads/$environmentId/$threadId'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   id:
@@ -631,6 +675,7 @@ export interface FileRouteTypes {
     | '/device'
     | '/guest'
     | '/pair'
+    | '/reset-password'
     | '/setup'
     | '/sign-in'
     | '/welcome'
@@ -646,6 +691,8 @@ export interface FileRouteTypes {
     | '/shared/$snapshotId'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
+    | '/_chat/cabricode/access'
+    | '/_chat/cabricode/handoffs'
     | '/_chat/draft/$draftId'
     | '/_chat/settings/about'
     | '/_chat/settings/access'
@@ -675,6 +722,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/tools'
     | '/_chat/settings/voice'
     | '/_chat/settings/worktrees'
+    | '/cabricode/issue/$issueKey'
     | '/threads/$environmentId/$threadId'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
   fileRoutesById: FileRoutesById
@@ -688,6 +736,7 @@ export interface RootRouteChildren {
   DeviceRoute: typeof DeviceRoute
   GuestRoute: typeof GuestRoute
   PairRoute: typeof PairRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   SetupRoute: typeof SetupRoute
   SignInRoute: typeof SignInRoute
   WelcomeRoute: typeof WelcomeRoute
@@ -695,6 +744,7 @@ export interface RootRouteChildren {
   OauthConsentRoute: typeof OauthConsentRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   SharedSnapshotIdRoute: typeof SharedSnapshotIdRoute
+  CabricodeIssueIssueKeyRoute: typeof CabricodeIssueIssueKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
 }
 
@@ -726,6 +776,13 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pair': {
@@ -859,6 +916,13 @@ declare module '@tanstack/react-router' {
       path: '/threads/$environmentId/$threadId'
       fullPath: '/threads/$environmentId/$threadId'
       preLoaderRoute: typeof ThreadsEnvironmentIdThreadIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cabricode/issue/$issueKey': {
+      id: '/cabricode/issue/$issueKey'
+      path: '/cabricode/issue/$issueKey'
+      fullPath: '/cabricode/issue/$issueKey'
+      preLoaderRoute: typeof CabricodeIssueIssueKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_chat/settings/worktrees': {
@@ -1064,6 +1128,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatDraftDraftIdRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/cabricode/handoffs': {
+      id: '/_chat/cabricode/handoffs'
+      path: '/cabricode/handoffs'
+      fullPath: '/cabricode/handoffs'
+      preLoaderRoute: typeof ChatCabricodeHandoffsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/cabricode/access': {
+      id: '/_chat/cabricode/access'
+      path: '/cabricode/access'
+      fullPath: '/cabricode/access'
+      preLoaderRoute: typeof ChatCabricodeAccessRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/$environmentId/$threadId': {
       id: '/_chat/$environmentId/$threadId'
       path: '/$environmentId/$threadId'
@@ -1156,6 +1234,8 @@ interface ChatRouteChildren {
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
+  ChatCabricodeAccessRoute: typeof ChatCabricodeAccessRoute
+  ChatCabricodeHandoffsRoute: typeof ChatCabricodeHandoffsRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
 }
@@ -1169,6 +1249,8 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
+  ChatCabricodeAccessRoute: ChatCabricodeAccessRoute,
+  ChatCabricodeHandoffsRoute: ChatCabricodeHandoffsRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:
     ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute,
@@ -1185,6 +1267,7 @@ const rootRouteChildren: RootRouteChildren = {
   DeviceRoute: DeviceRoute,
   GuestRoute: GuestRoute,
   PairRoute: PairRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   SetupRoute: SetupRoute,
   SignInRoute: SignInRoute,
   WelcomeRoute: WelcomeRoute,
@@ -1192,6 +1275,7 @@ const rootRouteChildren: RootRouteChildren = {
   OauthConsentRoute: OauthConsentRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   SharedSnapshotIdRoute: SharedSnapshotIdRoute,
+  CabricodeIssueIssueKeyRoute: CabricodeIssueIssueKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,
 }
 export const routeTree = rootRouteImport

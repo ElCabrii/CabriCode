@@ -1,8 +1,10 @@
-import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
+import { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -13,6 +15,8 @@ import * as NetService from "@t3tools/shared/Net";
 import * as EnvironmentAuthPolicy from "../auth/EnvironmentAuthPolicy.ts";
 import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedPolicy from "./ManagedPolicy.ts";
+
+const decodePolicy = Schema.decodeUnknownEffect(ManagedPolicyDocument);
 
 const policy = (limits?: ManagedPolicyDocument["limits"]) => ({
   document: {
@@ -91,6 +95,26 @@ it.effect("refuses unsafe-no-auth under any policy file, even one without limits
     }).pipe(Effect.flip);
     assert.include(error.message, "without authentication");
     assert.isTrue(ManagedLimits.allowsAuthPolicy({ document: undefined }, "unsafe-no-auth"));
+  }),
+);
+
+it.effect.each<readonly [connectAddress: string, valid: boolean]>([
+  ["https://code.example.com", true],
+  ["HTTPS://Code.Example.com:8443/", true],
+  ["https://code.example.com:99999", false],
+  ["https://code.example.com/path", false],
+  ["https://admin@code.example.com", false],
+  ["http://code.example.com", false],
+  ["https://", false],
+])("limits the cloud to %s, or refuses the whole policy", ([connectAddress, valid]) =>
+  Effect.gen(function* () {
+    const { document } = policy({ connectAddress });
+    const decoded = yield* decodePolicy(document).pipe(Effect.option);
+    assert.equal(Option.isSome(decoded), valid);
+    if (Option.isNone(decoded)) return;
+    const managed = { document: decoded.value };
+    assert.isTrue(ManagedLimits.allowsCloud(managed, connectAddress));
+    assert.isFalse(ManagedLimits.allowsCloud(managed, "https://other.example.com"));
   }),
 );
 

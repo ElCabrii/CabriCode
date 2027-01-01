@@ -31,6 +31,7 @@ const ALLOWED: Record<AccessLevel, ReadonlyArray<CabriCodeOrgRole>> = {
 };
 
 export const canWrite = (role: CabriCodeOrgRole) => ALLOWED.write.includes(role);
+export const canManage = (role: CabriCodeOrgRole) => ALLOWED.manage.includes(role);
 
 export interface OrgAccess {
   readonly org: CabriCodeOrg;

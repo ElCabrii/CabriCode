@@ -1,9 +1,15 @@
 import { type AppLink, parseAppLink } from "./appLinks.ts";
 import { isPresentedRoute } from "./routePresentations.ts";
 
+const NOTIFICATION_KINDS: ReadonlySet<AppLink["kind"]> = new Set([
+  "thread",
+  "cabricode-issue",
+  "handoffs",
+]);
+
 /**
- * The thread a tapped notification opens, from the relay's `{ environmentId, threadId, deepLink }`
- * body (apps/mobile's extractAgentNotificationDeepLink). Only thread links are followed.
+ * What a tapped notification opens, from the relay's `{ environmentId, threadId, deepLink }`
+ * body (apps/mobile's extractAgentNotificationDeepLink). Other links are not followed.
  */
 export function notificationLinkFromBody(body: string): AppLink | null {
   let data: unknown;
@@ -16,7 +22,9 @@ export function notificationLinkFromBody(body: string): AppLink | null {
   const { deepLink, environmentId, threadId } = data as Readonly<Record<string, unknown>>;
   if (typeof deepLink === "string" && !/[?#]/.test(deepLink)) {
     const link = parseAppLink(deepLink);
-    if (link?.kind === "thread") return link;
+    if (link !== null && NOTIFICATION_KINDS.has(link.kind)) return link;
+    // The one page of Settings that the cloud notifies about.
+    if (link?.kind === "settings" && link.screen.name === "Access") return link;
   }
   if (
     typeof environmentId === "string" &&

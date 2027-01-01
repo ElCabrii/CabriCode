@@ -16,6 +16,6 @@ export const orgDefaults = createMobileOrgDefaults({
 });
 
 /** Null when the person signs out or changes organization, so nothing of the last one stays. */
-export function storeOrgDefaults(stored: string | null): void {
-  void runAtomCommand(appAtomRegistry, saveMobilePreferences, { orgDefaults: stored });
+export async function storeOrgDefaults(stored: string | null): Promise<void> {
+  await runAtomCommand(appAtomRegistry, saveMobilePreferences, { orgDefaults: stored });
 }

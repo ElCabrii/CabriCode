@@ -12,7 +12,8 @@ import {
 } from "@cabricode/cloud/testkit/cloudServer";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { failAbandonedDispatches } from "../../apps/cloud/src/issues/dispatches.ts";
+import { failAbandonedDispatches } from "../../apps/cloud/src/issues/dispatchReports.ts";
+import { runScheduledRules } from "../../apps/cloud/src/issues/scheduledRules.ts";
 import { reencryptSecrets } from "../../apps/cloud/src/reencryptSecrets.ts";
 import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
 import { done, type Instance, startInstance } from "./instance.ts";
@@ -92,6 +93,14 @@ const start = (by: CloudUser, issueKey: string, body: object) =>
   by.api("POST", `${issuePath(issueKey)}/dispatch`, body);
 const dispatchesOf = async (scopeKey: string): Promise<Array<Record<string, any>>> =>
   (await done(owner.api("GET", admin(owner, `dispatches?scopeKey=${scopeKey}`)))).json.items;
+/** Without what a rule only left a trace of. */
+const startedOf = async (scopeKey: string) =>
+  (await dispatchesOf(scopeKey)).filter(({ status }) => status !== "skipped");
+/** Why the scope's rules did nothing, the latest first. */
+const skipsOf = async (scopeKey: string) =>
+  (await dispatchesOf(scopeKey)).flatMap(({ status, errorMessage }) =>
+    status === "skipped" ? [errorMessage] : [],
+  );
 const promptsOf = async (scopeKey: string) =>
   (
     await instance.rows(`
@@ -248,7 +257,8 @@ describe("a dispatch rule", () => {
     // The rule acts for its maker, and ends with what they may do.
     await done(owner.api("DELETE", `${grants}/${grantId}`));
     await newIssue(scopeKey);
-    expect(await dispatchesOf(scopeKey)).toHaveLength(1);
+    expect(await startedOf(scopeKey)).toHaveLength(1);
+    expect(await skipsOf(scopeKey)).toEqual([expect.stringContaining("may not use its machine")]);
   });
 
   it("sends an owner's machine work only from an owner, also when it is the org's", async () => {
@@ -320,7 +330,7 @@ describe("a dispatch rule", () => {
       });
       // The issue is filed all the same, and nobody else can start the rule by hand.
       await newIssue(scopeKey);
-      expect(await dispatchesOf(scopeKey), name).toHaveLength(1);
+      expect(await startedOf(scopeKey), name).toHaveLength(1);
       expect((await start(member, issueKey, { ruleId })).status, name).toBe(403);
     }
   });
@@ -374,14 +384,28 @@ describe("an issue", () => {
     const addAgain = async () => {
       await setLabels(issueKey, []);
       await setLabels(issueKey, ["agent"]);
-      return (await dispatchesOf(scopeKey)).length;
+      return (await startedOf(scopeKey)).length;
     };
     expect(await addAgain()).toBe(1);
-    const [{ id }] = (await dispatchesOf(scopeKey)) as [{ id: string }];
+    expect(await skipsOf(scopeKey)).toEqual(["The rule already has an agent on this issue."]);
+    const [{ id }] = (await startedOf(scopeKey)) as [{ id: string }];
     await done(machine.claim(id));
     expect(await addAgain()).toBe(1);
     await done(machine.complete(id, { status: "failed" }));
     expect(await addAgain()).toBe(2);
+  });
+
+  it("starts a label's rule when it is filed with the label", async () => {
+    const machine = await linkMachine(owner);
+    const scopeKey = await newScope();
+    const rule = await newRule(scopeKey, machine, {
+      triggerType: "label_added",
+      triggerLabel: "Agent",
+    });
+    await newIssue(scopeKey, { labels: ["bug"] });
+    expect(await dispatchesOf(scopeKey)).toEqual([]);
+    await newIssue(scopeKey, { labels: ["bug", "agent"] });
+    expect(await dispatchesOf(scopeKey)).toMatchObject([{ ruleId: rule.id, status: "queued" }]);
   });
 
   it("is still filed when the rule's machine is gone", async () => {
@@ -390,7 +414,8 @@ describe("an issue", () => {
     await newRule(scopeKey, machine, { triggerType: "issue_created" });
     await done(owner.api("DELETE", `/v1/admin/environments/${machine.environmentId}`));
     await newIssue(scopeKey);
-    expect(await dispatchesOf(scopeKey)).toEqual([]);
+    expect(await startedOf(scopeKey)).toEqual([]);
+    expect(await skipsOf(scopeKey)).toEqual([expect.stringContaining("not linked")]);
   });
 
   it("fills a prompt's placeholders in one pass, so its own text is never a template", async () => {
@@ -423,7 +448,8 @@ describe("an issue", () => {
       `update cabricode_rate_limits set count = 60 where key like '%${rule.id}%'`,
     );
     await newIssue(scopeKey);
-    expect(await dispatchesOf(scopeKey)).toHaveLength(1);
+    expect(await startedOf(scopeKey)).toHaveLength(1);
+    expect(await skipsOf(scopeKey)).toEqual([expect.stringContaining("in the last hour")]);
   });
 });
 
@@ -718,6 +744,7 @@ describe("the machine", () => {
       const [entry] = await instance.audit("issue.dispatch_cancelled");
       expect(entry, name).toMatchObject({ targetId: issueKey, metadata: { dispatchId: id } });
       await done(machine.claim(other));
+      await done(machine.complete(other, { status: "completed" }));
     }
   });
 
@@ -761,7 +788,9 @@ describe("the machine", () => {
     const issueKey = await newIssue(scopeKey);
     const startRule = (by: CloudUser, rule = ruleId) => start(by, issueKey, { ruleId: rule });
     const theirs = (await done(startRule(member))).json.id;
-    const owners = (await done(startRule(owner))).json.id;
+    // One agent of a rule on an issue, so the owner's is on another.
+    const secondIssue = await newIssue(scopeKey);
+    const owners = (await done(start(owner, secondIssue, { ruleId }))).json.id;
     await newIssue(autoScope, {}, member);
     const [automatic] = (await dispatchesOf(autoScope)) as [Record<string, any>];
     expect(automatic).toMatchObject({ status: "queued", requestedByUserId: member.id });
@@ -797,9 +826,9 @@ describe("the machine", () => {
 
       // An issue is filed all the same, and starts an agent only for the machine's owner.
       await newIssue(autoScope, {}, member);
-      expect(await dispatchesOf(autoScope)).toHaveLength(1);
+      expect(await startedOf(autoScope)).toHaveLength(1);
       await newIssue(autoScope);
-      expect(await dispatchesOf(autoScope)).toHaveLength(2);
+      expect(await startedOf(autoScope)).toHaveLength(2);
 
       // What was queued before, by any way around the above, is refused when it is claimed.
       await instance.rows(
@@ -809,7 +838,8 @@ describe("the machine", () => {
     } finally {
       await enforce(false);
     }
-    await done(startRule(member));
+    const thirdIssue = await newIssue(scopeKey);
+    await done(start(member, thirdIssue, { ruleId }));
   });
 
   it("gets nothing that was cancelled, and what it has cannot be cancelled", async () => {
@@ -847,15 +877,15 @@ describe("the machine", () => {
     await done(silent.claim(ids[0]!));
     await done(silent.claim(ids[3]!));
     await cloud.db.execute(
-      `update cabricode_issue_dispatches set dispatched_at = now() - interval '25 hours' where id = '${ids[0]}'`,
+      `update cabricode_issue_dispatches set last_reported_at = now() - interval '25 hours' where id = '${ids[0]}'`,
     );
     await done(owner.api("DELETE", `/v1/admin/environments/${gone.environmentId}`));
-    await failAbandonedDispatches(cloud.db);
+    await cloud.db.transaction((tx) => failAbandonedDispatches(tx));
     const found = await rows(
       `select id, status, error_message from cabricode_issue_dispatches where id in (${ids.map((id) => `'${id}'`).join()})`,
     );
     expect(ids.map((id) => found.find((row) => row.id === id))).toMatchObject([
-      { status: "failed", error_message: "The machine did not report back within 24 hours." },
+      { status: "lost", error_message: "Nobody has heard from the machine for 24 hours." },
       { status: "failed", error_message: "The machine was unlinked before it took this." },
       { status: "queued" },
       { status: "running" },
@@ -1205,7 +1235,10 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
         insert(rules, { ...another, name: "''" }),
         insert(rules, { ...another, prompt_template: "repeat('p', 8193)" }),
         insert(endpoints, { ...endpointRow, provider: "'teams'" }),
-        insert(dispatches, { ...dispatchRow, status: "'lost'" }),
+        insert(dispatches, { ...dispatchRow, status: "'vanished'" }),
+        insert(rules, { ...another, trigger_type: "'schedule'" }),
+        insert(rules, { ...another, max_concurrent: "0" }),
+        insert(dispatches, { ...dispatchRow, result_text: "repeat('r', 2001)" }),
         insert(dispatches, { ...dispatchRow, trigger_source: "'magic'" }),
         insert(dispatches, { ...dispatchRow, error_message: "repeat('e', 501)" }),
       ]) {
@@ -1250,6 +1283,17 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
       200,
       ...Array.from({ length: 19 }, () => 409),
     ]);
+    // A machine has four places, and that one took the first.
+    const more = await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        const target = { targetEnvironmentId: machine.environmentId };
+        const sent = await done(boss.api("POST", `${issues}/RACE-1/dispatch`, target));
+        return sent.json.id as string;
+      }),
+    );
+    const crowd = await Promise.all(more.map((waiting) => machine.claim(waiting)));
+    expect(crowd.map(({ status }) => status).toSorted()).toEqual([200, 200, 200, 409, 409, 409]);
+    await rows("update cabricode_issue_dispatches set status = 'finished'");
 
     const rule = {
       scopeKey: "RACE",
@@ -1270,6 +1314,25 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
         }),
       )
     ).json;
+    const schedule = { timeOfDay: "07:30", weekdays: [1], timeZone: "UTC" };
+    const { triggerLabel: _, ...unlabelled } = rule;
+    const scheduled = (
+      await done(
+        boss.api("POST", `${org}/dispatch-rules`, {
+          ...unlabelled,
+          triggerType: "schedule",
+          schedule,
+        }),
+      )
+    ).json;
+    // Of any number of workers, one runs what is due.
+    await rows(
+      "update cabricode_issue_dispatch_rules set next_run_at = now() where schedule_json is not null",
+    );
+    await Promise.all(Array.from({ length: 6 }, () => cloud.run(runScheduledRules)));
+    expect(
+      await rows(`select status from cabricode_issue_dispatches where rule_id = '${scheduled.id}'`),
+    ).toEqual([{ status: "queued" }]);
     // At once, one rule still puts one agent on an issue.
     await Promise.all(
       Array.from({ length: 12 }, (_, index) =>
@@ -1279,13 +1342,46 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
     await done(boss.api("PATCH", `${issues}/RACE-1`, { labels: [] }));
     await done(boss.api("PATCH", `${issues}/RACE-1`, { labels: ["agent"] }));
     expect(
-      await rows(`select id from cabricode_issue_dispatches where rule_id = '${ruleId}'`),
+      await rows(
+        `select id from cabricode_issue_dispatches where rule_id = '${ruleId}' and status <> 'skipped'`,
+      ),
     ).toHaveLength(1);
 
     const mixed = await Promise.all(
-      Array.from({ length: 120 }, async (_, index) => {
+      Array.from({ length: 168 }, async (_, index) => {
         const { api } = boss;
-        switch (index % 10) {
+        switch (index % 14) {
+          case 10: {
+            const path = `/v1/environments/${machine.environmentId}`;
+            const active = await machine.send("GET", `${path}/active-dispatches`);
+            const [run] = active.status === 200 ? active.json.dispatches : [];
+            return run
+              ? machine.send("POST", `${path}/dispatches/${run.id}/report`, {
+                  status: index % 4 === 0 ? "finished" : "waiting",
+                  threadId: `t-${run.id}`,
+                })
+              : active;
+          }
+          case 11: {
+            const comments = await rows(
+              "select id from cabricode_issue_comments order by random() limit 1",
+            );
+            return comments.length === 0
+              ? { status: 200 }
+              : api("DELETE", `${issues}/RACE-1/comments/${comments[0]!.id}`);
+          }
+          case 12: {
+            const [last] = await rows(
+              "select number from cabricode_issues where number > 1 order by random() limit 1",
+            );
+            return last ? api("DELETE", `${issues}/RACE-${last.number}`) : { status: 200 };
+          }
+          case 13:
+            await rows(
+              `update cabricode_issue_dispatch_rules set next_run_at = now() where id = '${scheduled.id}'`,
+            );
+            await cloud.run(runScheduledRules);
+            return { status: 200 };
           case 0:
             return api("POST", `${issues}/RACE-1/dispatch`, { ruleId });
           case 1:
@@ -1316,10 +1412,13 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
               : made;
           }
           case 7:
-            await failAbandonedDispatches(cloud.db);
+            await rows(
+              "update cabricode_issue_dispatches set last_reported_at = now() - interval '25 hours' where status in ('running', 'waiting')",
+            );
+            await cloud.db.transaction((tx) => failAbandonedDispatches(tx));
             return { status: 200 };
           case 8:
-            return root.api("POST", `${org}/${index % 20 === 8 ? "suspend" : "unsuspend"}`, {});
+            return root.api("POST", `${org}/${index % 28 === 8 ? "suspend" : "unsuspend"}`, {});
           default:
             return api("PATCH", `${org}/issue-scopes/RACE`, { name: `Race ${index}` });
         }

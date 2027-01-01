@@ -50,6 +50,8 @@ const makeMachine = Effect.gen(function* () {
     publish: (slug: string, { file = "SKILL.md", org = "acme" } = {}) => {
       NodeFS.mkdirSync(at(slug, org), { recursive: true });
       NodeFS.writeFileSync(NodePath.join(at(slug, org), file), slug);
+      // The sync keeps its own record beside the skills.
+      NodeFS.writeFileSync(at("manifest.json", org), "{}");
     },
     names: (directory: string) =>
       NodeFS.existsSync(directory) ? NodeFS.readdirSync(directory).toSorted() : null,

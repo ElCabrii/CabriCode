@@ -34,6 +34,7 @@ const LISTED_OVERLAY_ROUTES: ReadonlySet<string> = new Set([
   "ThreadShareSnapshot",
   "ThreadTeammateHandoff",
   "Handoffs",
+  "CabriCodeIssueLink",
   "ThreadHandoff",
   "ThreadPullRequests",
   "ThreadQueue",

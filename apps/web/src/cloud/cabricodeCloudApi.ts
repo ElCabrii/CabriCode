@@ -7,6 +7,7 @@ import {
   CabriCodeBootstrapStatus,
   CabriCodeInvitationPreview,
 } from "@t3tools/contracts/cabricodeCloud";
+import type { CabriCodePasswordResetCompleteInput } from "@t3tools/contracts/cabricodeSignIn";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -48,14 +49,34 @@ export const readBootstrapStatus = async () => decodeStatus(await request("/v1/b
 export const readInvitation = async (id: string) =>
   decodeInvitation(await request(`/v1/invitations/${encodeURIComponent(id)}/preview`));
 
+const decodeResetAvailability = Schema.decodeUnknownSync(Schema.Struct({ email: Schema.Boolean }));
+const PASSWORD_RESET = "/v1/auth/password-reset";
+
+/** Whether the server can mail a link to whoever forgot their password. */
+export const readPasswordResetAvailability = async () =>
+  decodeResetAvailability(await request(PASSWORD_RESET)).email;
+
+const post = (path: string, body: object) =>
+  request(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await post(PASSWORD_RESET, { email });
+}
+
+export async function completePasswordReset(
+  input: typeof CabriCodePasswordResetCompleteInput.Encoded,
+): Promise<void> {
+  await post(`${PASSWORD_RESET}/complete`, input);
+}
+
 export async function setUpInstance(
   input: typeof CabriCodeBootstrapSetupInput.Encoded,
 ): Promise<void> {
-  await request("/v1/bootstrap/setup", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
-  });
+  await post("/v1/bootstrap/setup", input);
 }
 
 export async function inviteMember(

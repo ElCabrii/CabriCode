@@ -18,7 +18,7 @@ import { Timestamp } from "../components/Timestamp";
 import { Badge, type Tone } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { DIALOG_BACKDROP, DIALOG_DESCRIPTION, DIALOG_TITLE } from "../components/ui/dialog-styles";
-import { Checkbox } from "../components/ui/field";
+import { Checkbox, Field, Input } from "../components/ui/field";
 import { Select } from "../components/ui/select";
 import { Cell, EmptyRow, Table } from "../components/ui/table";
 import { OWNERSHIP_MODES, POLICY_COMPLIANCE } from "../lib/access";
@@ -68,6 +68,11 @@ function Machine({ environment }: { readonly environment: CabriCodeAdminEnvironm
           </li>
         ))}
       </ul>
+      {environment.acceptsDispatches === true && (
+        <div className="mt-1 text-xs text-muted-foreground">
+          Takes up issues, {environment.maxConcurrentDispatches} at once
+        </div>
+      )}
     </>
   );
 }
@@ -158,6 +163,51 @@ function OwnershipDialog({ environment }: { readonly environment: CabriCodeAdmin
   );
 }
 
+function AgentsDialog({ environment }: { readonly environment: CabriCodeAdminEnvironment }) {
+  const { orgId, environmentId, label, acceptsDispatches, maxConcurrentDispatches } = environment;
+  return (
+    <FormDialog
+      label="Agents"
+      size="sm"
+      accessibleLabel={`Agents on ${label}`}
+      title={`Agents on ${label}`}
+      description={
+        acceptsDispatches === false ? (
+          <>
+            This machine takes up no issues. Start its server with{" "}
+            <code className="break-all">CABRICODE_ACCEPT_ISSUE_DISPATCH=true</code> to let rules use
+            it.
+          </>
+        ) : (
+          "How many issues it works on at once, whatever rule sent them. More wait in order."
+        )
+      }
+      submitLabel="Save"
+      successMessage="Limit updated"
+      onSubmit={(fields) =>
+        callAdmin((client) =>
+          client.environments.updateOwnership({
+            params: { orgId, environmentId },
+            payload: { maxConcurrentDispatches: Number(fields.get("maxConcurrentDispatches")) },
+          }),
+        )
+      }
+    >
+      <Field label="Agents at once">
+        <Input
+          name="maxConcurrentDispatches"
+          type="number"
+          min={1}
+          max={50}
+          step={1}
+          required
+          defaultValue={maxConcurrentDispatches}
+        />
+      </Field>
+    </FormDialog>
+  );
+}
+
 function GrantsDrawer({ environment }: { readonly environment: CabriCodeAdminEnvironment }) {
   return (
     <Dialog.Root>
@@ -240,6 +290,7 @@ function Row({ environment }: { readonly environment: CabriCodeAdminEnvironment 
         {active && (
           <div className="flex justify-end gap-2">
             <OwnershipDialog environment={environment} />
+            <AgentsDialog environment={environment} />
             <ConfirmButton
               label="Force unlink"
               accessibleLabel={`Force unlink ${environment.label}`}

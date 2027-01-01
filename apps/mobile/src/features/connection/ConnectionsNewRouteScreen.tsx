@@ -28,7 +28,6 @@ import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAuth } from "../cloud/cabricodeAuth";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { CloudEnvironmentRows } from "./CloudEnvironmentRows";
 import {
   autoConnectReport,
@@ -58,7 +57,7 @@ export function ConnectionsNewRouteScreen({
   const routePairingUrl = pairingLinksAllowed() ? (params.pairingUrl?.trim() ?? "") : "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
-  const Form = hasCloudPublicConfig() && params.mode !== "direct" ? CloudPairingForm : PairingForm;
+  const Form = params.mode !== "direct" ? CloudPairingForm : PairingForm;
   // A new prefill link replaces whatever the form held.
   return (
     <Form

@@ -154,6 +154,7 @@
     "maxRuntimeMode": "auto-accept-edits",
     "clients": ["desktop", "local-browser"],
     "connect": false,
+    "connectAddress": "https://code.example",
     "webhookTasks": false,
     "telemetry": false,
     "browserCookieImport": false,

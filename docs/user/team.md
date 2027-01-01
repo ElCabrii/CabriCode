@@ -46,14 +46,17 @@ A handoff doesn't give access to the machine. If your teammate can't open the th
 
 A [sandbox](./self-hosting.md#let-your-team-launch-sandboxes) is a short-lived machine that your organization lets you start. So that its agents can work, you can save API keys in your account. Your own computers never get these keys: there, agents use the sign-in you already have.
 
-1. Open your account menu and choose **Security**. On a phone, open your account and choose **Password and sessions**.
+1. Open your account menu and choose **Security**. On a phone, open your account.
 2. Under **AI provider keys**, choose **Add or replace key**.
 3. Choose Anthropic, OpenAI, Google Gemini, OpenRouter, or a custom environment variable, and paste the key.
 
 - You can't read a key again after you save it. You see only its last four characters.
 - The cloud encrypts the keys. Whoever runs the server could still read them, because it has to decrypt them to start a sandbox.
-- **All your saved keys go to every sandbox you launch**, and on the way through the service that creates it, which your organization runs. An administrator can turn this off for a template. Save only keys that you are willing to use there, and give them a spending limit at the provider.
-- Starting a sandbox isn't in the mobile apps yet. Use the web or desktop app.
+- **Your saved keys go to the sandboxes you launch**, and on the way through the service that creates them, which your organization runs. Before you launch one, CabriCode names the keys that go along. Turn off **Send my AI provider keys**, or choose **Launch without my keys** on a phone, to keep them back. An administrator can also turn this off for a template.
+- Save only keys that you are willing to use there, and give them a spending limit at the provider.
+- To start, open, extend, or stop a sandbox on a phone, go to **Settings → Environments**. On the web and desktop it is under **Settings → Sharing & access**.
+- A sandbox can also get [secrets of your organization](./self-hosting.md#give-sandboxes-your-organizations-secrets). Your own key of the same name wins.
+- To clone a **private repository** into a sandbox, save a git token here too: choose the custom environment variable and name it `GIT_TOKEN`. Your organization may have shared one already. If a sandbox could not clone the repository, or could not switch to your branch, its entry in the list says why.
 - If a key may have leaked, replace it at the provider first, then here. Deleting it here doesn't take it out of sandboxes that are running.
 
 ## More for teams

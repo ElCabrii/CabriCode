@@ -4,7 +4,7 @@ Drive CabriCode from your phone, browser, or another desktop app while your agen
 
 ## CabriCode Cloud (recommended)
 
-CabriCode Cloud is a server that you or your organization hosts. There is no public one: [set up your own](./self-hosting.md), then [point your apps at it](./self-hosting.md#point-your-apps-at-the-cloud). Without one, pair over [your local network or Tailscale](#pair-over-a-lan-or-private-network).
+CabriCode Cloud is a server that you or your organization hosts. There is no public one: [set up your own](./self-hosting.md), then [enter its address](./self-hosting.md#enter-your-address) in your apps. Without one, pair over [your local network or Tailscale](#pair-over-a-lan-or-private-network).
 
 It links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster and allows attachments up to 2 GB. This needs no setup. On Windows, allow CabriCode when Windows Firewall asks.
 
@@ -42,7 +42,9 @@ By default, any device signed into your CabriCode Cloud account can connect. Tur
 
 ### Give other people access
 
-An owner or admin of your organization can let others in it use one machine. In the administration dashboard, open **Environments**, choose the machine, and add a grant for one person, everyone with a role, or a team:
+**Once you link a machine to your cloud, the owners and admins of your organization can share it with its members.** You don't have to agree first, but you hear about it and can end it.
+
+An owner or admin does this for one machine. In the administration dashboard, open **Environments**, choose the machine, and add a grant for one person, everyone with a role, or a team:
 
 - **Connect**: read the machine's threads.
 - **Operate**: also run turns, terminals, and commands, and change files. Give it only to people you would let use the computer itself.
@@ -53,6 +55,10 @@ To show someone one conversation instead, see [Choose how to share a conversatio
 Each grant lasts until you revoke it, or for the **Duration** you pick. Your organization can set a maximum.
 
 To share with the same people more than once, make a team in **Organizations → Teams**. Whoever you add to it later gets the team's machines too, and whoever you remove loses them.
+
+#### See who can use your machines
+
+You get a notification when someone else gives access to a machine of yours, and a mail if your cloud sends any. Open **Settings → Sharing & access → People with access to your machines** to see each grant: who it is for, what they may do, when it ends, and who gave it. Choose **Remove** to end one.
 
 Revoking a grant ends the sessions it gave on the machine, or as soon as it is online again. If your organization is suspended, none of its machines can be reached through the cloud until the suspension ends. Agents keep running, and LAN and Tailscale pairings keep working.
 
@@ -189,7 +195,15 @@ Share one thread with someone who has no account. They follow it live in their b
 
 ## Mobile notifications
 
-CabriCode Cloud doesn't send push notifications, so your phone gets no alerts or Live Activity updates from it while the app is closed. Open the app to see which threads need you.
+Your cloud can tell you when an agent needs you, finishes, or fails, when a teammate hands you a thread, when an issue is assigned to you or gets a comment, when an agent stops on an issue of yours or waits for someone there, when someone gives access to your machine, and when a budget runs out. It works while CabriCode is closed. Tap a notification to open what it is about.
+
+1. On the computer that runs your agents, turn on **Publish agent activity** under **Settings → Sharing & access**. Without it you hear about handoffs, issues, and budgets, but not about agents. Only the person who linked the machine hears about its agents.
+2. Turn on push on each device:
+   - **In a browser**: open your cloud's web app, go to **Settings → General → Notifications from CabriCode Cloud**, and turn on **Push in this browser**. On an iPhone or iPad, add the web app to the Home Screen first and open it from there.
+   - **In the mobile app**: go to **Settings → Notifications** and turn on **Device Notifications**. If that switch is missing, your cloud has no push key for the app. Whoever runs the cloud can [add one](./self-hosting.md#push-to-the-mobile-app), or you can use the web app on your phone's Home Screen.
+3. In the same settings, choose what to be told about. The choices apply to all your devices. **Email** appears if your cloud [can send mail](./self-hosting.md#send-email).
+
+Signing out of a device ends its notifications. So does a week without opening CabriCode there, because the sign-in ends: sign in again to get them back. Live Activities on the iPhone and ongoing notifications on Android are not available. [What Apple, Google, and your browser's maker get to see](./telemetry.md#what-leaves-your-machine).
 
 ## Desktop app as a remote only
 

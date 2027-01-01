@@ -14,19 +14,25 @@ import { clientSecretUse } from "./auth/ssoCrypto.ts";
 import * as CloudConfig from "./config.ts";
 import * as CloudDb from "./db.ts";
 import { chatOpsSecretUse } from "./issues/ChatOps.ts";
+import { slackReplyUse } from "./issues/slackReplies.ts";
+import { vapidKeyUse } from "./notifications/Notifications.ts";
 import { account, jwks } from "./persistence/auth-schema.ts";
 import {
   accountProviderCredentials,
   chatOpsEndpoints,
   heldWebhooks,
+  issueDispatches,
   mintKeys,
   orgPolicyKeys,
+  orgSecrets,
   sandboxTemplates,
   ssoProviders,
   userMfa,
+  vapidKeys,
   webhooks,
 } from "./persistence/schema.ts";
 import { policyKeyUse } from "./policy/policyKeys.ts";
+import { orgSecretUse } from "./sandboxes/OrgSecrets.ts";
 import { templateSecretUse } from "./sandboxes/SandboxDriver.ts";
 import { heldWebhookUse } from "./tunnel/HeldWebhooks.ts";
 
@@ -153,6 +159,17 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
     .from(sandboxTemplates)
     .orderBy(sandboxTemplates.id)
     .for(LOCK);
+  const sharedSecrets = await tx
+    .select({ row: orgSecrets.id, encrypted: orgSecrets.secretEncrypted })
+    .from(orgSecrets)
+    .orderBy(orgSecrets.id)
+    .for(LOCK);
+  const replies = await tx
+    .select({ row: issueDispatches.id, encrypted: issueDispatches.replyUrlEncrypted })
+    .from(issueDispatches)
+    .where(isNotNull(issueDispatches.replyUrlEncrypted))
+    .orderBy(issueDispatches.id)
+    .for(LOCK);
   const endpoints = await tx
     .select({ row: chatOpsEndpoints.id, encrypted: chatOpsEndpoints.secretEncrypted })
     .from(chatOpsEndpoints)
@@ -162,6 +179,11 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
     .select({ row: webhooks.id, encrypted: webhooks.secretEncrypted })
     .from(webhooks)
     .orderBy(webhooks.id)
+    .for(LOCK);
+  const pushKeys = await tx
+    .select({ row: vapidKeys.id, encrypted: vapidKeys.privateKeyEncrypted })
+    .from(vapidKeys)
+    .orderBy(vapidKeys.id)
     .for(LOCK);
   const held = await tx
     .select({ row: heldWebhooks.id })
@@ -288,6 +310,25 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
       })),
       ours(templateSecretUse),
     ),
+    cabricode_org_secrets: await move(
+      "cabricode_org_secrets",
+      sharedSecrets.map((stored) => ({
+        ...stored,
+        write: (secretEncrypted) =>
+          tx.update(orgSecrets).set({ secretEncrypted }).where(eq(orgSecrets.id, stored.row)),
+      })),
+      ours(orgSecretUse),
+    ),
+    cabricode_issue_dispatches: await move(
+      "cabricode_issue_dispatches",
+      replies.map(({ row, encrypted }) => ({
+        row,
+        encrypted: encrypted!,
+        write: (replyUrlEncrypted) =>
+          tx.update(issueDispatches).set({ replyUrlEncrypted }).where(eq(issueDispatches.id, row)),
+      })),
+      ours(slackReplyUse),
+    ),
     cabricode_chatops_endpoints: await move(
       "cabricode_chatops_endpoints",
       endpoints.map((stored) => ({
@@ -308,6 +349,15 @@ const reencryptAll = async (tx: CloudDb.CloudDatabase, secrets: CloudConfig.Auth
           tx.update(webhooks).set({ secretEncrypted }).where(eq(webhooks.id, stored.row)),
       })),
       ours(webhookSecretUse),
+    ),
+    cabricode_vapid_keys: await move(
+      "cabricode_vapid_keys",
+      pushKeys.map((stored) => ({
+        ...stored,
+        write: (privateKeyEncrypted) =>
+          tx.update(vapidKeys).set({ privateKeyEncrypted }).where(eq(vapidKeys.id, stored.row)),
+      })),
+      ours(vapidKeyUse),
     ),
     cabricode_held_webhooks: { total: held.length, reencrypted: heldReencrypted },
   };

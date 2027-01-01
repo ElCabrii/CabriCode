@@ -1,17 +1,18 @@
 // oxlint-disable effecttsgo/node-builtin-import -- makes ids and secrets inside database transactions, which run outside Effect.
 import * as NodeCrypto from "node:crypto";
 
-import type {
-  CabriCodeAdminDispatch,
-  CabriCodeAdminDispatchPage,
-  CabriCodeAdminDispatchQuery,
-  CabriCodeChatOpsEndpoint,
-  CabriCodeChatOpsEndpointCreateInput,
-  CabriCodeChatOpsEndpointUpdateInput,
-  CabriCodeChatOpsEndpointWithSecret,
-  CabriCodeChatOpsSecretInput,
-  CabriCodeDispatchRule,
-  CabriCodeDispatchRuleInput,
+import {
+  CABRICODE_RULE_MAX_CONCURRENT,
+  type CabriCodeAdminDispatch,
+  type CabriCodeAdminDispatchPage,
+  type CabriCodeAdminDispatchQuery,
+  type CabriCodeChatOpsEndpoint,
+  type CabriCodeChatOpsEndpointCreateInput,
+  type CabriCodeChatOpsEndpointUpdateInput,
+  type CabriCodeChatOpsEndpointWithSecret,
+  type CabriCodeChatOpsSecretInput,
+  type CabriCodeDispatchRule,
+  type CabriCodeDispatchRuleInput,
 } from "@t3tools/contracts/cabricodeAdmin";
 import type {
   CabriCodeChatOpsProvider,
@@ -24,6 +25,7 @@ import type {
 import { CabriCodeForbiddenError } from "@t3tools/contracts/cabricodeCloud";
 import { and, asc, desc, eq, type SQL, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -42,6 +44,7 @@ import {
   toDispatch,
 } from "../issues/dispatches.ts";
 import * as IssueStream from "../issues/IssueStream.ts";
+import { nextRunAfter } from "../issues/scheduledRules.ts";
 import { decodeCursor, encodeCursor, InstantCursor, Uuid } from "../persistence/paging.ts";
 import {
   chatOpsEndpoints,
@@ -51,6 +54,7 @@ import {
   issues,
   issueScopes,
 } from "../persistence/schema.ts";
+import { isCompliancePrincipal } from "./AdminAuth.ts";
 import {
   type AdminCaller,
   conflict,
@@ -143,9 +147,13 @@ export class AutomationAdminService extends Context.Service<
 const isUuid = Schema.is(Uuid);
 const encodeDispatchCursor = encodeCursor(InstantCursor);
 
-/** What the machine that gets the work is called now, or null when none is linked. */
-const machineLabel = (orgId: SQL, environmentId: SQL) => sql<string | null>`(
-  select link.environment_label from ${environmentLinks} link
+/** Of the machine that gets the work, or null when none is linked. */
+const ofMachine = <A>(
+  column: "environment_label" | "accepts_dispatches",
+  orgId: SQL,
+  environmentId: SQL,
+) => sql<A | null>`(
+  select link.${sql.identifier(column)} from ${environmentLinks} link
   where link.org_id = ${orgId} and link.environment_id = ${environmentId}
     and link.revoked_at is null
   order by link.created_at, link.id limit 1)`;
@@ -158,7 +166,13 @@ const selectRules = async (
     .select({
       rule: issueDispatchRules,
       scopeKey: issueScopes.key,
-      targetEnvironmentLabel: machineLabel(
+      targetEnvironmentLabel: ofMachine<string>(
+        "environment_label",
+        sql`${issueDispatchRules.orgId}`,
+        sql`${issueDispatchRules.targetEnvironmentId}`,
+      ),
+      targetAcceptsDispatches: ofMachine<boolean>(
+        "accepts_dispatches",
         sql`${issueDispatchRules.orgId}`,
         sql`${issueDispatchRules.targetEnvironmentId}`,
       ),
@@ -167,18 +181,22 @@ const selectRules = async (
     .innerJoin(issueScopes, eq(issueScopes.id, issueDispatchRules.scopeId))
     .where(match)
     .orderBy(asc(issueDispatchRules.createdAt), asc(issueDispatchRules.id));
-  return rows.map(({ rule: { orgId: _, scopeId: __, ...rule }, ...found }) => ({
-    ...rule,
-    ...found,
-    createdAt: rule.createdAt.toISOString(),
-    updatedAt: rule.updatedAt.toISOString(),
-  }));
+  return rows.map(
+    ({ rule: { orgId: _, scopeId: __, scheduleIssueId: ___, ...rule }, ...found }) => ({
+      ...rule,
+      ...found,
+      nextRunAt: rule.nextRunAt?.toISOString() ?? null,
+      createdAt: rule.createdAt.toISOString(),
+      updatedAt: rule.updatedAt.toISOString(),
+    }),
+  );
 };
 
 const selectDispatches = async (
   tx: CloudDb.CloudDatabase,
   match: SQL | undefined,
   limit: number,
+  caller: AdminCaller,
 ) => {
   const rows = await tx
     .select({
@@ -186,7 +204,13 @@ const selectDispatches = async (
       number: issues.number,
       scopeKey: issueScopes.key,
       ruleName: issueDispatchRules.name,
-      environmentLabel: machineLabel(
+      environmentLabel: ofMachine<string>(
+        "environment_label",
+        sql`${issueDispatches.orgId}`,
+        sql`${issueDispatches.environmentId}`,
+      ),
+      environmentAcceptsDispatches: ofMachine<boolean>(
+        "accepts_dispatches",
         sql`${issueDispatches.orgId}`,
         sql`${issueDispatches.environmentId}`,
       ),
@@ -198,21 +222,27 @@ const selectDispatches = async (
     .where(match)
     .orderBy(desc(issueDispatches.createdAt), desc(issueDispatches.id))
     .limit(limit);
-  return rows.map(({ row, environmentLabel, ruleName, ...issue }) =>
-    toAdminDispatch(row, issue, { environmentLabel, ruleName }),
+  const hidesText = isCompliancePrincipal(caller.principal);
+  return rows.map(({ row, number, scopeKey, ...found }) =>
+    toAdminDispatch(hidesText ? { ...row, resultText: null } : row, { number, scopeKey }, found),
   );
 };
 const toAdminDispatch = (
   row: DispatchRow,
   issue: Parameters<typeof toDispatch>[1],
-  names: Pick<CabriCodeAdminDispatch, "environmentLabel" | "ruleName">,
+  found: Pick<
+    CabriCodeAdminDispatch,
+    "environmentLabel" | "environmentAcceptsDispatches" | "ruleName"
+  >,
 ): CabriCodeAdminDispatch => ({
   ...toDispatch(row, issue),
-  ...names,
+  ...found,
   ruleId: row.ruleId,
   threadId: row.threadId,
   requestedByUserId: row.requestedByUserId,
   errorMessage: row.errorMessage,
+  resultText: row.resultText,
+  pullRequestUrls: row.pullRequestUrls,
   dispatchedAt: row.dispatchedAt?.toISOString() ?? null,
   completedAt: row.completedAt?.toISOString() ?? null,
   updatedAt: row.updatedAt.toISOString(),
@@ -305,6 +335,8 @@ export const layer = Layer.effect(
           triggerType: rule.triggerType,
           triggerLabel: rule.triggerLabel,
           targetEnvironmentId: rule.targetEnvironmentId,
+          maxConcurrent: rule.maxConcurrent,
+          schedule: rule.schedule,
           enabled: rule.enabled,
         },
       });
@@ -363,8 +395,13 @@ export const layer = Layer.effect(
     const toRuleColumns = (
       caller: AdminCaller,
       { scopeKey: _, ...input }: CabriCodeDispatchRuleInput,
+      now: DateTime.Utc,
     ) => ({
       ...input,
+      maxConcurrent: input.maxConcurrent ?? CABRICODE_RULE_MAX_CONCURRENT,
+      schedule: input.schedule ?? null,
+      nextRunAt:
+        input.schedule && input.enabled !== false ? nextRunAfter(input.schedule, now) : null,
       triggerLabel: input.triggerLabel ?? null,
       defaultProvider: input.defaultProvider ?? null,
       defaultModel: input.defaultModel ?? null,
@@ -419,6 +456,7 @@ export const layer = Layer.effect(
 
       createRule: Effect.fn("AutomationAdminService.createRule")(function* (caller, orgId, input) {
         yield* requireOrg(caller, orgId);
+        const now = yield* DateTime.now;
         return yield* transaction("admin-create-dispatch-rule", async (tx) => {
           const current = await lockActiveHolder(tx, caller, orgId);
           if (isRefusal(current)) return current;
@@ -428,7 +466,7 @@ export const layer = Layer.effect(
           if (refused) return refused;
           const [rule] = await tx
             .insert(issueDispatchRules)
-            .values({ ...toRuleColumns(caller, input), orgId, scopeId: scope.id })
+            .values({ ...toRuleColumns(caller, input, now), orgId, scopeId: scope.id })
             .returning();
           await auditRule(tx, caller, "created", rule!);
           return loadRule(tx, rule!.id);
@@ -441,6 +479,7 @@ export const layer = Layer.effect(
         input,
       ) {
         yield* requireOrg(caller, orgId);
+        const now = yield* DateTime.now;
         return yield* transaction("admin-replace-dispatch-rule", async (tx) => {
           const current = await lockActiveHolder(tx, caller, orgId);
           if (isRefusal(current)) return current;
@@ -460,7 +499,7 @@ export const layer = Layer.effect(
           if (refused) return refused;
           const [rule] = await tx
             .update(issueDispatchRules)
-            .set({ ...toRuleColumns(caller, input), updatedAt: sql`now()` })
+            .set({ ...toRuleColumns(caller, input, now), updatedAt: sql`now()` })
             .where(eq(issueDispatchRules.id, ruleId))
             .returning();
           await auditRule(tx, caller, "updated", rule!);
@@ -629,6 +668,7 @@ export const layer = Layer.effect(
                 sql`(${issueDispatches.createdAt}, ${issueDispatches.id}) < (${before.at}::timestamptz, ${before.id}::uuid)`,
             ),
             limit + 1,
+            caller,
           ),
         );
         const items = rows.slice(0, limit);
@@ -651,7 +691,7 @@ export const layer = Layer.effect(
           const current = await lockActiveHolder(tx, caller, orgId);
           if (isRefusal(current)) return current;
           const match = and(eq(issueDispatches.id, dispatchId), eq(issueDispatches.orgId, orgId));
-          const [found] = isUuid(dispatchId) ? await selectDispatches(tx, match, 1) : [];
+          const [found] = isUuid(dispatchId) ? await selectDispatches(tx, match, 1, caller) : [];
           if (!found) return notFound("Dispatch");
           const [row] = await tx
             .update(issueDispatches)
@@ -666,7 +706,7 @@ export const layer = Layer.effect(
             targetId: found.issueKey,
             metadata: { dispatchId, environmentId: found.environmentId },
           });
-          return (await selectDispatches(tx, match, 1))[0]!;
+          return (await selectDispatches(tx, match, 1, caller))[0]!;
         });
         yield* stream.publish(orgId, [
           { type: "issue", scopeKey: cancelled.scopeKey, issueKey: cancelled.issueKey },

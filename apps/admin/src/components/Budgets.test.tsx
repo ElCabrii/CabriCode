@@ -31,6 +31,7 @@ const budget = {
   percentUsed: 42,
   warnAtPercent: 80,
   softWallEnabled: false,
+  pauseAutomation: false,
   enabled: true,
   status: "ok",
   lastWarnMonth: null,
@@ -77,6 +78,7 @@ describe("the budgets of an org", () => {
         monthlyUsdLimitMicros: 20_000_000,
         percentUsed: 210,
         status: "exceeded",
+        pauseAutomation: true,
         lastWarnMonth: "2026-12",
         lastExceededMonth: "2026-12",
       },
@@ -86,7 +88,7 @@ describe("the budgets of an org", () => {
       "Everyone Org On track $42.00 of $100.00 42% Warns at 80% · No alert yet",
       "Platform team Team: Platform Soft wall Nearly used up",
       "900K tokens of 1M tokens 90% Warns at 80% · Last alert: nearly used up, 2026-12",
-      "Ada User: ada@example.test Used up $42.00 of $20.00 210%",
+      "Ada User: ada@example.test Automation paused Used up $42.00 of $20.00 210%",
       "Last alert: used up, 2026-12",
       "Paused Org Off",
     ]) {
@@ -124,14 +126,31 @@ describe("the budgets of an org", () => {
       monthlyTokenLimit: null,
       warnAtPercent: 80,
     };
-    await createBudget(orgId, formOf({ ...typed, scopeType: "org", enabled: "on" }));
+    await createBudget(
+      orgId,
+      formOf({ ...typed, scopeType: "org", enabled: "on", pauseAutomation: "on" }),
+    );
     await createBudget(
       orgId,
       formOf({ ...typed, scopeType: "team", scopeId: "t_1", softWallEnabled: "on" }),
     );
     expect(cloud.to(`POST ${BUDGETS}`).map(({ body }) => body)).toEqual([
-      { ...sent, scopeType: "org", scopeId: null, softWallEnabled: false, enabled: true },
-      { ...sent, scopeType: "team", scopeId: "t_1", softWallEnabled: true, enabled: false },
+      {
+        ...sent,
+        scopeType: "org",
+        scopeId: null,
+        softWallEnabled: false,
+        pauseAutomation: true,
+        enabled: true,
+      },
+      {
+        ...sent,
+        scopeType: "team",
+        scopeId: "t_1",
+        softWallEnabled: true,
+        pauseAutomation: false,
+        enabled: false,
+      },
     ]);
     const params = { orgId, budgetId: "b_1" };
     await expect(updateBudget(params, formOf({ ...typed, usd: "" }))).rejects.toThrow(

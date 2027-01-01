@@ -55,7 +55,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         ]).pipe(
           Effect.provideService(BootService.BootService, bootService),
           Effect.provideService(UpConnectHooks, {
-            hasCloudPublicConfig: true,
             linkEnvironmentForConnect: () =>
               CliState.setCliDesiredCloudLink(true, "managed").pipe(
                 Effect.tap(() => Effect.sync(() => events.push("link"))),
@@ -70,7 +69,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           Effect.provideService(HostProcess.Environment, {}),
           Effect.provide(
             Layer.mergeAll(
-              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({ env: { T3CODE_RELAY_URL: "https://code.example" } }),
+              ),
               Layer.fresh(TestConsole.layer),
               FetchHttpClient.layer,
             ),

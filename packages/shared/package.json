@@ -3,9 +3,12 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./cabricodeCloudAddress": "./src/cabricodeCloudAddress.ts",
     "./cabricodeMobileOrgTheme": "./src/cabricodeMobileOrgTheme.ts",
+    "./cabricodeNotificationPaths": "./src/cabricodeNotificationPaths.ts",
     "./cabricodeOrgTheme": "./src/cabricodeOrgTheme.ts",
     "./cabricodePkce": "./src/cabricodePkce.ts",
+    "./cabricodeSchedule": "./src/cabricodeSchedule.ts",
     "./cabricodeSharedText": "./src/cabricodeSharedText.ts",
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",

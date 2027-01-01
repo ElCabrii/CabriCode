@@ -11,12 +11,13 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
 import * as HostEnrollment from "../cloud/HostEnrollment.ts";
-import { hasCloudPublicConfig, relayUrlConfig } from "../cloud/publicConfig.ts";
+import { relayUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerConfig from "../config.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
+import { chooseCloudAddress } from "./cabricodeCloudAddress.ts";
 import { projectLocationFlags } from "./config.ts";
-import { requireConnectAllowed, runCloudCommand } from "./connect.ts";
+import { requireConnectAllowed, runCloudCommand, SHARED_BY_ADMINS_NOTE } from "./connect.ts";
 import { resolveHostCliHint } from "./invocation.ts";
 import * as CliService from "./service.ts";
 
@@ -102,9 +103,9 @@ const ensureBackgroundServer = Effect.fn("cli.connect.request_service")(function
 export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(function* (flags: {
   readonly baseDir: Option.Option<string>;
   readonly address: string;
+  readonly cloud: Option.Option<string>;
   readonly json: boolean;
 }) {
-  if (!hasCloudPublicConfig) return yield* fail("CabriCode Cloud is unavailable in this build.");
   yield* requireConnectAllowed;
   const address = flags.address.trim();
   if (!ADDRESS_PATTERN.test(address)) return yield* fail("Enter a valid email address.");
@@ -117,6 +118,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
     return yield* Console.log(flags.json ? ALREADY_LINKED_JSON : ALREADY_LINKED);
   }
 
+  yield* chooseCloudAddress({ cloud: flags.cloud, ...(flags.json && { interactive: false }) });
   const record = yield* HostEnrollment.createHostRequest({
     relayUrl: yield* relayUrlConfig,
     address,
@@ -141,6 +143,7 @@ export const requestHostEnrollment = Effect.fn("cli.connect.request_host")(funct
           "",
           "On a device signed in to that account, open CabriCode Cloud, check that the code matches, and add the machine.",
           "It connects by itself after approval, even after a restart. This command can exit now.",
+          SHARED_BY_ADMINS_NOTE,
           service,
           `Check: \`${statusCommand}\``,
         ].join("\n"),

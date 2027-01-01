@@ -15,6 +15,7 @@ export const TEST_CONFIG = CloudConfig.CloudConfig.of({
   port: 0,
   publicOrigin: "http://cloud.test",
   webOrigins: ["http://app.test"],
+  adminOrigin: "",
   tunnelBaseDomain: "tunnels.test",
   authSecret: Redacted.make("test-secret-test-secret-test-secret"),
   previousAuthSecrets: [],
@@ -22,6 +23,9 @@ export const TEST_CONFIG = CloudConfig.CloudConfig.of({
   allowPublicSignup: false,
   auditRetentionDays: 365,
   trustProxy: false,
+  smtp: null,
+  apns: null,
+  fcm: null,
 });
 
 // Migrating takes about a second, so each test file does it once and then loads the snapshot.

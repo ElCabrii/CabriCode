@@ -1,0 +1,62 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "87e76493-4592-4ee7-8d91-7195c8de0c6c",
+  "prevIds": ["97bb4705-b36d-4ffb-94df-bdacc10b2628"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_sandbox_instances", "repo_problem"],
+      "writes": [
+        "s|col|public.cabricode_sandbox_instances.repo_problem",
+        "n|col|public.cabricode_sandbox_instances.repo_problem",
+        "e|col|public.cabricode_sandbox_instances.repo_problem"
+      ],
+      "reads": ["n|tbl|public.cabricode_sandbox_instances", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "cabricode_sandbox_instances"],
+      "writes": [
+        "s|ck|public.cabricode_sandbox_instances.cabricode_sandbox_instances_repo_problem",
+        "n|ck|public.cabricode_sandbox_instances.cabricode_sandbox_instances_repo_problem",
+        "e|ck|public.cabricode_sandbox_instances.cabricode_sandbox_instances_repo_problem",
+        "n|con|public.cabricode_sandbox_instances.cabricode_sandbox_instances_repo_problem"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_sandbox_instances",
+        "n|sch|public",
+        "n|col|public.cabricode_sandbox_instances.repo_problem"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_sandbox_instances",
+        "name": "repo_problem",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_sandbox_instances",
+        "name": "cabricode_sandbox_instances_repo_problem",
+        "value": "\"repo_problem\" in ('not_cloned', 'branch_missing', 'kept')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

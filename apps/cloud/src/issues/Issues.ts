@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- makes ids inside database transactions, which run outside Effect.
+import * as NodeCrypto from "node:crypto";
+
 import {
   type CabriCodeEnvironmentThreadLinksInput,
   type CabriCodeEnvironmentThreadLinksResult,
@@ -34,17 +37,19 @@ import type {
   IssueReactionInput,
   IssueTemplateList,
 } from "@t3tools/contracts/issue";
+import { issuePath } from "@t3tools/shared/cabricodeNotificationPaths";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
+import { type AuditHeaders, publishIssueEvent, recordAudit } from "../auth/audit.ts";
 import { isActiveUser } from "../auth/organizations.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
+import { enqueueNotification } from "../notifications/enqueue.ts";
 import { member, user } from "../persistence/auth-schema.ts";
 import {
   decodeCursor,
@@ -445,6 +450,27 @@ interface NewIssue {
   readonly authorUserId: string | null;
 }
 
+const notifyAssigned = (
+  tx: CloudDb.CloudDatabase,
+  assigned: Pick<DispatchedIssue, "scope" | "issue">,
+  userIds: ReadonlyArray<string>,
+  actorUserId: string | null,
+) => {
+  const key = issueKeyOf(assigned);
+  return enqueueNotification(tx, {
+    type: "issue_assigned",
+    orgId: assigned.scope.orgId,
+    // Someone who is assigned again later hears of it again.
+    key: NodeCrypto.randomUUID(),
+    userIds,
+    actorUserId,
+    title: `${key} was assigned to you`,
+    body: assigned.issue.title,
+    path: issuePath(key),
+    subject: { kind: "issue", issueId: assigned.issue.id },
+  });
+};
+
 /** Files an issue. Whoever calls it queues what the scope's rules say, and then tells the org. */
 export const insertIssue = async (
   tx: CloudDb.CloudDatabase,
@@ -486,7 +512,9 @@ export const insertIssue = async (
       .insert(issueAssignees)
       .values(input.assigneeIds.map((userId) => ({ issueId, userId })));
   }
-  return { scope: scope!, issue: issue!, labels: labels.map(({ name }) => name) };
+  const created = { scope: scope!, issue: issue!, labels: labels.map(({ name }) => name) };
+  await notifyAssigned(tx, created, input.assigneeIds ?? [], input.authorUserId);
+  return created;
 };
 
 /** A machine acts as its owner; the entry still says that it was the machine. */
@@ -849,6 +877,12 @@ export const layer = Layer.effect(
             authorUserId: principal.userId,
           });
           const queued = await queueTriggered(tx, created, "issue_created", principal.userId);
+          await publishIssueEvent(tx, {
+            action: "issue.created",
+            orgId: scope.orgId,
+            actorUserId: principal.userId,
+            issueKey: issueKeyOf(created),
+          });
           await auditDispatches(tx, created, queued);
           return issueKeyOf(created);
         });
@@ -864,6 +898,7 @@ export const layer = Layer.effect(
           const events: Array<Pick<IssueEvent, "kind" | "detail">> = [];
           let labels: ReadonlyArray<string> = [];
           let labelsAdded: ReadonlyArray<string> = [];
+          let newAssigneeIds: ReadonlyArray<string> = [];
           if (input.labels) {
             const next = await ensureLabels(tx, scope.id, input.labels);
             const current = await tx
@@ -913,6 +948,7 @@ export const layer = Layer.effect(
               ),
             );
             const { added, removed } = difference(current, [...kept, ...joined]);
+            newAssigneeIds = added.map(({ id }) => id);
             if (removed.length > 0) {
               await tx.delete(issueAssignees).where(
                 and(
@@ -954,6 +990,7 @@ export const layer = Layer.effect(
           };
           const queued = await queueTriggered(tx, updated, { labelsAdded }, principal.userId);
           await auditDispatches(tx, updated, queued);
+          await notifyAssigned(tx, updated, newAssigneeIds, principal.userId);
         });
       }),
 
@@ -985,6 +1022,18 @@ export const layer = Layer.effect(
               detail: state.name,
             },
           ]);
+          await publishIssueEvent(tx, {
+            action: "issue.state_changed",
+            orgId: scope.orgId,
+            actorUserId: principal.userId,
+            issueKey: params.issueKey,
+            metadata: {
+              from: issue.stateName,
+              to: state.name,
+              category: state.category,
+              closeReason: state.closeReason ?? null,
+            },
+          });
         });
       }),
 
@@ -1000,14 +1049,40 @@ export const layer = Layer.effect(
         if (body.trim() === "") {
           return yield* new CabriCodeValidationError({ detail: "The comment is empty." });
         }
-        yield* change(principal, params, "issue", async (tx, issue) => {
-          await tx
+        yield* change(principal, params, "issue", async (tx, issue, scope) => {
+          const [comment] = await tx
             .insert(issueComments)
-            .values({ issueId: issue.id, authorUserId: principal.userId, body });
+            .values({ issueId: issue.id, authorUserId: principal.userId, body })
+            .returning({ id: issueComments.id });
           await tx
             .update(issues)
             .set({ updatedAt: sql`now()` })
             .where(eq(issues.id, issue.id));
+          await publishIssueEvent(tx, {
+            action: "issue.commented",
+            orgId: issue.orgId,
+            actorUserId: principal.userId,
+            issueKey: params.issueKey,
+            metadata: { commentId: comment!.id },
+          });
+          const assignees = await tx
+            .select({ id: issueAssignees.userId })
+            .from(issueAssignees)
+            .where(eq(issueAssignees.issueId, issue.id));
+          const key = issueKeyOf({ scope, issue });
+          await enqueueNotification(tx, {
+            type: "issue_comment",
+            orgId: scope.orgId,
+            key: `comment:${comment!.id}`,
+            userIds: [issue.authorUserId, ...assignees.map(({ id }) => id)].filter(
+              (id) => id !== null,
+            ),
+            actorUserId: principal.userId,
+            title: `New comment on ${key}`,
+            body: issue.title,
+            path: issuePath(key),
+            subject: { kind: "issue", issueId: issue.id },
+          });
         });
       }),
 

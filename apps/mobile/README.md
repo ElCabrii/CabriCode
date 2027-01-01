@@ -148,7 +148,7 @@ The development variant uses `appVersion` to avoid recalculating the native fing
 For preview or production EAS environments, set these as EAS environment variables. None has a
 default, and a build without them leaves the feature off:
 
-- `T3CODE_RELAY_URL`: the CabriCode cloud origin; accounts and remote connections need it.
+- `T3CODE_RELAY_URL`: a CabriCode cloud origin to build in. Without it the app asks for one at sign-in.
 - `T3CODE_EAS_PROJECT_ID` and `T3CODE_EAS_OWNER`: your EAS project, also used for over-the-air updates.
 - `T3CODE_APPLE_TEAM_ID`: the Apple team that signs the iOS app.
 - `T3CODE_HOSTED_APP_URL`: the hosted web app whose thread links open the app.

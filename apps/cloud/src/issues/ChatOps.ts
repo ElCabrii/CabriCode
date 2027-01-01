@@ -16,17 +16,24 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { lockActiveOrg } from "../admin/guards.ts";
-import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
-import { decryptSecretWithFallback, type SecretUse } from "../auth/secretCrypto.ts";
+import type { Reach } from "../admin/webhookRequest.ts";
+import { type AuditHeaders, publishIssueEvent, recordAudit } from "../auth/audit.ts";
+import { decryptSecretWithFallback, encryptSecret, type SecretUse } from "../auth/secretCrypto.ts";
 import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import { organization } from "../persistence/auth-schema.ts";
 import { Uuid } from "../persistence/paging.ts";
 import { isStorableJson } from "../policy/policyDocument.ts";
-import { chatOpsEndpoints, issueDispatchRules, issueScopes } from "../persistence/schema.ts";
+import {
+  chatOpsEndpoints,
+  issueDispatches,
+  issueDispatchRules,
+  issueScopes,
+} from "../persistence/schema.ts";
 import { consumeRateLimit, enforceRateLimit } from "../rateLimits.ts";
 import {
   auditDispatches,
@@ -35,9 +42,11 @@ import {
   queueDispatch,
   queueTriggered,
   ruleProblem,
+  skipDispatch,
 } from "./dispatches.ts";
 import { insertIssue } from "./Issues.ts";
 import * as IssueStream from "./IssueStream.ts";
+import { ephemeral, isSlackReplyUrl, slackReach, slackReplyUse } from "./slackReplies.ts";
 
 /** How far a signed time may be from ours, as Slack recommends. */
 const MAX_SKEW_SECONDS = 5 * 60;
@@ -131,6 +140,8 @@ interface Filed {
   readonly ruleId: string | undefined;
   /** The same for each time that a message is delivered. */
   readonly deliveryId: string;
+  /** Where Slack takes an answer that comes later. */
+  readonly replyUrl?: string;
 }
 type Message = { readonly file: Filed } | { readonly reply: Readonly<Record<string, unknown>> };
 
@@ -150,8 +161,6 @@ const SlackEvent = Schema.Struct({
   ),
 });
 const decodeSlackEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(SlackEvent));
-
-const ephemeral = (text: string) => ({ response_type: "ephemeral", text });
 
 /** The three characters Slack escapes. In one pass: `&amp;lt;` stands for `&lt;`. */
 const unescapeSlack = (text: string) =>
@@ -174,10 +183,10 @@ const parseSlack = Effect.fnUntraced(function* (
   text: string,
   contentType: string,
   signature: string,
+  reach: Reach,
 ): Effect.fn.Return<Message, CabriCodeValidationError> {
   const filed = { labels: [], dispatch: undefined, ruleId: undefined };
   if (contentType.startsWith("application/x-www-form-urlencoded")) {
-    // `response_url` is left alone: calling an address that a request names could reach anything.
     const form = new URLSearchParams(text);
     const parsed = parseSlackText(form.get("text") ?? "", {
       by: form.get("user_name") ?? "someone",
@@ -186,7 +195,15 @@ const parseSlack = Effect.fnUntraced(function* (
     if (parsed === null) {
       return { reply: ephemeral("Write the title of the issue after the command.") };
     }
-    return { file: { ...filed, ...parsed, deliveryId: signature } };
+    const replyUrl = form.get("response_url") ?? "";
+    return {
+      file: {
+        ...filed,
+        ...parsed,
+        deliveryId: signature,
+        ...(isSlackReplyUrl(replyUrl, reach) && { replyUrl }),
+      },
+    };
   }
   const message = yield* decodeSlackEvent(text).pipe(
     Effect.mapError(() => invalid("This is not an event of Slack's Events API.")),
@@ -234,7 +251,8 @@ export const layer = Layer.effect(
   ChatOps,
   Effect.gen(function* () {
     const db = yield* CloudDb.CloudDb;
-    const { authSecret, previousAuthSecrets, publicOrigin } = yield* CloudConfig.CloudConfig;
+    const config = yield* CloudConfig.CloudConfig;
+    const { authSecret, previousAuthSecrets, publicOrigin } = config;
     const stream = yield* IssueStream.IssueStream;
 
     const findEndpoint = Effect.fnUntraced(function* (endpointId: string) {
@@ -261,15 +279,15 @@ export const layer = Layer.effect(
     });
     type Endpoint = Effect.Success<ReturnType<typeof findEndpoint>>;
 
-    /** The rule of the message or else of the endpoint, when it can run on this new issue. */
+    /** The rule of the message or else of the endpoint, and why it does not run on this new issue. */
     const pickRule = async (
       tx: CloudDb.CloudDatabase,
       endpoint: Endpoint,
       issueId: string,
       { dispatch, ruleId }: Filed,
     ) => {
-      if (dispatch === false) return undefined;
       const wanted = ruleId ?? endpoint.defaultRuleId;
+      if (dispatch === false || (dispatch !== true && wanted === null)) return undefined;
       const [rule] =
         wanted !== null && isUuid(wanted)
           ? await tx
@@ -286,10 +304,11 @@ export const layer = Layer.effect(
       const problem = rule
         ? await ruleProblem(tx, rule, issueId, null)
         : "There is no such dispatch rule for this endpoint.";
-      if (problem === undefined) return rule;
       // Whoever asked for an agent by name shall know that none starts, and files nothing.
-      if (dispatch === true || ruleId !== undefined) throw invalid(problem);
-      return undefined;
+      if (problem !== undefined && (dispatch === true || ruleId !== undefined)) {
+        throw invalid(problem);
+      }
+      return rule && { rule, problem };
     };
 
     const file = (endpoint: Endpoint, filed: Filed, headers: AuditHeaders) =>
@@ -312,20 +331,41 @@ export const layer = Layer.effect(
             labels: [...filed.labels, ...(endpoint.defaultLabel ? [endpoint.defaultLabel] : [])],
             authorUserId: null,
           });
-          const rule = await pickRule(tx, endpoint, created.issue.id, filed);
+          const picked = await pickRule(tx, endpoint, created.issue.id, filed);
           const queued: Array<DispatchRow> = [];
-          if (rule) {
-            queued.push(
-              await queueDispatch(tx, {
-                dispatched: created,
-                work: rule,
-                triggerSource: "chatops",
-                requestedByUserId: null,
-              }),
-            );
+          if (picked) {
+            const input = {
+              dispatched: created,
+              work: picked.rule,
+              triggerSource: "chatops",
+              requestedByUserId: null,
+            } as const;
+            if (picked.problem === undefined) queued.push(await queueDispatch(tx, input));
+            else await skipDispatch(tx, input, picked.problem);
           }
-          queued.push(...(await queueTriggered(tx, created, "issue_created", null)));
+          queued.push(
+            ...(await queueTriggered(tx, created, "issue_created", null, picked?.rule.id)),
+          );
+          const [first] = queued;
+          if (first && filed.replyUrl !== undefined) {
+            await tx
+              .update(issueDispatches)
+              .set({
+                replyUrlEncrypted: encryptSecret(
+                  authSecret,
+                  slackReplyUse(first.id),
+                  Redacted.make(filed.replyUrl),
+                ),
+              })
+              .where(eq(issueDispatches.id, first.id));
+          }
           const issueKey = issueKeyOf(created);
+          await publishIssueEvent(tx, {
+            action: "issue.created",
+            orgId: endpoint.orgId,
+            actorUserId: null,
+            issueKey,
+          });
           await recordAudit(tx, {
             action: "chatops.issue_created",
             orgId: endpoint.orgId,
@@ -339,7 +379,12 @@ export const layer = Layer.effect(
             headers,
           });
           await auditDispatches(tx, created, queued, headers);
-          return { issueKey, dispatchIds: queued.map(({ id }) => id) };
+          return {
+            issueKey,
+            dispatchIds: queued.map(({ id }) => id),
+            answersLater: first !== undefined && filed.replyUrl !== undefined,
+            problem: picked?.problem,
+          };
         })
         .pipe(Effect.mapError((error) => (isRefusal(error.cause) ? error.cause : error)));
 
@@ -387,7 +432,7 @@ export const layer = Layer.effect(
         const slack = endpoint.provider === "slack";
         const contentType = headers.get("content-type")?.toLowerCase() ?? "";
         const message = yield* slack
-          ? parseSlack(text, contentType, signature)
+          ? parseSlack(text, contentType, signature, slackReach(config))
           : parseGeneric(text, signature);
         if ("reply" in message) return { status: 200, body: message.reply };
 
@@ -398,13 +443,18 @@ export const layer = Layer.effect(
             body: slack ? ephemeral("This was filed already.") : { duplicate: true },
           };
         }
-        const { issueKey, dispatchIds } = created;
+        const { issueKey, dispatchIds, answersLater, problem } = created;
         yield* stream.publish(endpoint.orgId, [
           { type: "issue", scopeKey: endpoint.scopeKey, issueKey },
         ]);
         const url = `${publicOrigin}/cabricode/issue/${issueKey}`;
         if (!slack) return { status: 201, body: { issueKey, url, dispatchIds } };
-        const started = dispatchIds.length > 0 ? " An agent will start on it." : "";
+        const started =
+          dispatchIds.length > 0
+            ? ` An agent will start on it.${answersLater ? " You get its answer here." : ""}`
+            : problem === undefined
+              ? ""
+              : ` No agent starts on it: ${problem}`;
         return { status: 200, body: ephemeral(`Filed ${issueKey}: ${url}${started}`) };
       }),
     });

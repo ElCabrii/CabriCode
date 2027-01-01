@@ -26,6 +26,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
+import * as CabriCodeWebApp from "./cabricodeWebApp.ts";
 import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
@@ -141,6 +142,7 @@ const withService = <A, E>(
     readonly listSecretNames: () => Effect.Effect<ReadonlyArray<string>>;
     readonly relayCalls: Array<boolean>;
     readonly awarenessLinkForgets: Array<true>;
+    readonly webAppRefreshes: Array<string | null>;
     readonly appliedConfigs: Array<unknown>;
     readonly connectCredentialRequests: Array<
       Parameters<EnvironmentAuth.EnvironmentAuth["Service"]["issueConnectCredential"]>[0]
@@ -150,6 +152,7 @@ const withService = <A, E>(
   Effect.gen(function* () {
     const relayCalls: Array<boolean> = [];
     const awarenessLinkForgets: Array<true> = [];
+    const webAppRefreshes: Array<string | null> = [];
     const appliedConfigs: Array<unknown> = [];
     const connectCredentialRequests: Array<
       Parameters<EnvironmentAuth.EnvironmentAuth["Service"]["issueConnectCredential"]>[0]
@@ -253,6 +256,15 @@ const withService = <A, E>(
       ),
       layerTestHttpServer,
       layerHttpClient,
+      Layer.effect(
+        CabriCodeWebApp.CabriCodeWebApp,
+        Effect.map(ServerSecretStore.ServerSecretStore, (secrets) => ({
+          refresh: readSecretText(secrets, RELAY_URL_SECRET).pipe(
+            Effect.orDie,
+            Effect.map((relayUrl) => void webAppRefreshes.push(relayUrl)),
+          ),
+        })),
+      ).pipe(Layer.provide(layerSecrets)),
     );
     return yield* Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
@@ -274,6 +286,7 @@ const withService = <A, E>(
         listSecretNames,
         relayCalls,
         awarenessLinkForgets,
+        webAppRefreshes,
         appliedConfigs,
         connectCredentialRequests,
       });
@@ -587,7 +600,7 @@ it.effect.each([
   { name: "the relay takes it", relayFails: false, kept: "true" },
   { name: "the relay refuses it", relayFails: true, kept: null },
 ])("agrees with the relay on holding webhooks after a new link: $name", ({ relayFails, kept }) =>
-  withService({ relayFails }, ({ link, secrets, relayCalls }) =>
+  withService({ relayFails }, ({ link, secrets, relayCalls, webAppRefreshes }) =>
     Effect.gen(function* () {
       yield* secrets.set(HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET, encode("true"));
       yield* link.applyRelayConfig({
@@ -600,6 +613,8 @@ it.effect.each([
       assert.deepEqual(relayCalls, [true]);
       assert.equal(yield* readSecretText(secrets, HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET), kept);
       assert.equal(yield* readSecretText(secrets, CLOUD_LINKED_USER_ID), "cloud-user-1");
+      yield* link.unlink();
+      assert.deepEqual(webAppRefreshes, ["https://relay.test", null]);
     }),
   ),
 );
@@ -631,6 +646,39 @@ it.effect("unlinks on startup and refuses to link when the policy turns Connect 
         const mintError = yield* link.mintCredential({ proof: "unused-proof" }).pipe(Effect.flip);
         assert.equal(applyError.message, "Example Corp's policy does not allow CabriCode Cloud.");
         assert.equal(mintError._tag, "ManagedPolicyRefusedError");
+      }),
+  ),
+);
+
+it.effect("keeps to the one cloud the policy names", () =>
+  withService(
+    {
+      policy: {
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: { connectAddress: "https://relay.test" },
+      },
+      seed: [
+        [CLOUD_LINKED_USER_ID, "user-1"],
+        [RELAY_URL_SECRET, "https://other.test"],
+      ],
+    },
+    ({ link, secrets }) =>
+      Effect.gen(function* () {
+        assert.isTrue(Option.isNone(yield* secrets.get(CLOUD_LINKED_USER_ID)));
+        const linkTo = (relayUrl: string) =>
+          link.applyRelayConfig({
+            relayUrl,
+            cloudUserId: "user-1",
+            environmentCredential: "credential",
+            cloudMintPublicKey: cloudMintKeys.publicKey,
+            endpointRuntime: null,
+          });
+        const refused = yield* linkTo("https://other.test").pipe(Effect.flip);
+        assert.equal(refused._tag, "ManagedPolicyRefusedError");
+        assert.isTrue(Option.isNone(yield* secrets.get(CLOUD_LINKED_USER_ID)));
+        yield* linkTo("https://relay.test");
+        assert.equal(yield* readSecretText(secrets, CLOUD_LINKED_USER_ID), "user-1");
       }),
   ),
 );

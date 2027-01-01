@@ -10,15 +10,20 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-import {
-  buildTimeRelayUrl,
-  hasCloudPublicConfig,
-  readBuildTimeValue,
-} from "./hasCloudPublicConfig.ts";
-
+declare const __T3CODE_BUILD_RELAY_URL__: string | undefined;
 declare const __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: string | undefined;
 declare const __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: string | undefined;
 declare const __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: string | undefined;
+
+function readBuildTimeValue(value: string | undefined): string {
+  return typeof value === "undefined" ? "" : value.trim();
+}
+
+/** Empty in published builds: `cabricodeCloudAddress.ts` holds the address a person entered. */
+const buildTimeRelayUrl =
+  typeof __T3CODE_BUILD_RELAY_URL__ === "undefined"
+    ? ""
+    : (normalizeSecureRelayUrl(__T3CODE_BUILD_RELAY_URL__) ?? "");
 
 const CLOUD_CLI_OAUTH_LOOPBACK_PORT = 34338;
 
@@ -155,5 +160,3 @@ export function makeCloudCliOAuthConfig(relayUrlFallback = buildTimeRelayUrl) {
 }
 
 export const cloudCliOAuthConfig = makeCloudCliOAuthConfig();
-
-export { hasCloudPublicConfig };

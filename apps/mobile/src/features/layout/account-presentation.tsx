@@ -7,7 +7,6 @@ import * as Atom from "effect/reactivity/Atom";
 import { Sheet } from "../../components/ui/Sheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AccountView } from "../cloud/AccountView";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 
 // iOS shows the account in a sheet of its own, which can open over any screen, Welcome included.
 const accountSheetAtom = Atom.make<"closed" | "open" | "closing">("closed").pipe(Atom.keepAlive);
@@ -44,7 +43,7 @@ export function AccountSheetHost() {
   function onDismiss() {
     appAtomRegistry.set(accountSheetAtom, "closed");
   }
-  if (!ownsSheet || presentation === "closed" || !hasCloudPublicConfig()) return null;
+  if (!ownsSheet || presentation === "closed") return null;
   return (
     <Sheet title={gt`Account`} open={presentation === "open"} fullHeight onClose={onDismiss}>
       <AccountView onClose={closeAccount} />

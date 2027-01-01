@@ -5,7 +5,7 @@ import { CopyIcon } from "lucide-react";
 import { type SubmitEvent, useState } from "react";
 
 import { activeOrganization, cabricodeAccount } from "../../cloud/cabricodeAccount";
-import { inviteMember } from "../../cloud/cabricodeCloudApi";
+import { inviteMember, readInvitation } from "../../cloud/cabricodeCloudApi";
 import { configuredHostedAppUrl } from "../../hostedPairing";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { AuthError, useAuthSubmit } from "../auth/CloudAuthForm";
@@ -34,9 +34,11 @@ function InviteMemberForm({ organizationId }: { readonly organizationId: string 
   const m = useMessages();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InvitedRole>("member");
-  const [invited, setInvited] = useState<{ readonly email: string; readonly url: string } | null>(
-    null,
-  );
+  const [invited, setInvited] = useState<{
+    readonly email: string;
+    readonly url: string;
+    readonly needsAccount: boolean;
+  } | null>(null);
   const submit = useAuthSubmit();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
@@ -50,7 +52,13 @@ function InviteMemberForm({ organizationId }: { readonly organizationId: string 
     setInvited(null);
     const created = await inviteMember(organizationId, { email: email.trim(), role });
     const url = new URL(created.invitePath, configuredHostedAppUrl() ?? window.location.origin);
-    setInvited({ email: created.invitation.email, url: url.href });
+    // The invitation stands either way, so a read that fails only leaves the warning out.
+    const preview = await readInvitation(created.invitation.id).catch(() => null);
+    setInvited({
+      email: created.invitation.email,
+      url: url.href,
+      needsAccount: preview?.canCreateAccount === false,
+    });
     setEmail("");
   };
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -114,6 +122,15 @@ function InviteMemberForm({ organizationId }: { readonly organizationId: string 
               Only <Var>{invited.email}</Var> can use this link.
             </T>
           </p>
+          {invited.needsAccount ? (
+            <p className="text-xs leading-4.5 text-warning">
+              <T>
+                They need a CabriCode account to accept it, and your invitation does not let them
+                create one. If they have none, ask an administrator of this server to invite them
+                instead.
+              </T>
+            </p>
+          ) : null}
           <div className="flex items-center gap-2">
             <Input
               readOnly

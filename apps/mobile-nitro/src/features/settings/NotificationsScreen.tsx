@@ -5,6 +5,7 @@ import {
   PHONE_ALERT_HOLD_TITLE,
   phoneAlertHoldTargets,
 } from "@t3tools/client-runtime/phone-alert-hold";
+import { CLOUD_SENDS_LIVE_ACTIVITIES } from "@t3tools/client-runtime/state/cabricodeNotifications";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { msg } from "gt-i18n";
@@ -14,6 +15,7 @@ import { Platform } from "nitro-ui-core";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
+import { reachesThisAppAtom } from "../../state/cabricodeNotifications.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import {
@@ -37,6 +39,7 @@ import {
   refreshPushRegistration,
   requestNotificationPermission,
 } from "../notifications/pushRegistration.ts";
+import { CabriCodeNotificationChoices } from "./CabriCodeNotificationChoices.tsx";
 import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { ScopedSettingSwitch } from "./ScopedSettingSwitch.tsx";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
@@ -89,12 +92,13 @@ function PhoneAlertHoldSection() {
   );
 }
 
-/** Settings → Notifications: Device Notifications and iOS Live Activities / Android Live Updates. */
+/** Settings → Notifications: what this device, its environments and the cloud tell the person. */
 export function NotificationsScreen() {
   const m = useMessages();
   const account = useAtomValue(cloudAccountAtom);
   const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
   const registration = useAtomValue(pushRegistrationAtom);
+  const reachesThisApp = useAtomValue(reachesThisAppAtom);
   const preferences = useAtomValue(preferencesAtom);
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
@@ -125,11 +129,11 @@ export function NotificationsScreen() {
     };
   }, []);
 
-  const promptSignInForLiveActivities = async () => {
+  const promptSignIn = async () => {
     const choice = await showAlert(
       mNow(msg`Sign in to ${{ product: "CabriCode Cloud" }}`),
       mNow(
-        msg`Live Activity updates require ${{ product: "CabriCode Cloud" }} so relay can deliver updates to this device.`,
+        msg`Notifications require ${{ product: "CabriCode Cloud" }} so the relay can deliver them to this device.`,
       ),
       [{ title: mNow(msg("Cancel")), style: "cancel" }, { title: mNow(msg("Continue")) }],
     );
@@ -216,18 +220,18 @@ export function NotificationsScreen() {
   const onLiveActivitiesChange = async (enabled: boolean) => {
     if (liveActivityWriteInFlight.current) return;
     if (enabled && !isSignedIn) {
-      await promptSignInForLiveActivities();
+      await promptSignIn();
       return;
     }
 
     liveActivityWriteInFlight.current = true;
     setLiveActivityUpdating(true);
     try {
-      if (enabled && isAndroid) {
+      if (CLOUD_SENDS_LIVE_ACTIVITIES && enabled && isAndroid) {
         const nextPerm = await requestNotificationPermission().catch(() => null);
         if (nextPerm === null) {
           void showAlert(
-            mNow(msg("Ongoing activity unavailable")),
+            mNow(msg("Agent activity unavailable")),
             mNow(msg("Could not enable agent notifications.")),
           );
           return;
@@ -244,7 +248,7 @@ export function NotificationsScreen() {
 
       const clerkToken = isSignedIn ? await readPushSessionClerkToken() : null;
       if (enabled && !clerkToken) {
-        await promptSignInForLiveActivities();
+        await promptSignIn();
         return;
       }
 
@@ -266,9 +270,7 @@ export function NotificationsScreen() {
       } else if (enabled) {
         if (appAtomRegistry.get(pushRegistrationAtom).status === "registered") {
           void showAlert(
-            isAndroid
-              ? mNow(msg("Ongoing activity enabled"))
-              : mNow(msg("Live Activities enabled")),
+            mNow(msg("Agent activity enabled")),
             environmentCount > 0
               ? mNow(msg("Agent activity updates are enabled for eligible environments."))
               : mNow(
@@ -296,9 +298,7 @@ export function NotificationsScreen() {
         );
       } else {
         void showAlert(
-          isAndroid
-            ? mNow(msg("Ongoing activity unavailable"))
-            : mNow(msg("Live Activities unavailable")),
+          mNow(msg("Agent activity unavailable")),
           error instanceof Error
             ? (errorDisplayMessage(error, mNow) ?? error.message)
             : mNow(msg("Could not enable agent activity updates.")),
@@ -312,14 +312,6 @@ export function NotificationsScreen() {
 
   const notificationsReady = registration.status === "registered" && registration.withPushToken;
   const deviceRegistered = registration.status === "registered";
-  const liveActivityTitle = isAndroid
-    ? supportsAndroidLiveUpdateSettings
-      ? m(msg("Agent Live Updates"))
-      : m(msg("Ongoing Agent Activity"))
-    : m(msg("Live Activity Updates"));
-  const liveActivityDescription = isAndroid
-    ? m(msg("Show running agents and pending approvals in an ongoing notification"))
-    : m(msg("Show running agents and pending approvals on the Lock Screen and Dynamic Island"));
   const liveActivityChecked =
     !accountLoaded || !preferencesLoaded
       ? null
@@ -329,26 +321,53 @@ export function NotificationsScreen() {
 
   return (
     <SettingsPage>
-      <GroupedSection title={m(msg("Agent activity"))}>
+      <GroupedSection
+        title={m(msg("Agent activity"))}
+        {...(reachesThisApp === false
+          ? {
+              footer: isAndroid
+                ? m(
+                    msg(
+                      "This CabriCode Cloud cannot send push notifications to this app. Its administrator has to set up Google's push service for it.",
+                    ),
+                  )
+                : m(
+                    msg(
+                      "This CabriCode Cloud cannot send push notifications to this app. Its administrator has to set up Apple's push service for it.",
+                    ),
+                  ),
+            }
+          : {})}
+      >
+        {reachesThisApp === false ? null : (
+          <ToggleRow
+            title={m(msg("Device Notifications"))}
+            description={m(
+              msg("Approvals, questions and finished work, from every environment on your account"),
+            )}
+            value={
+              permission === "checking" ? null : permission === "granted" && notificationsReady
+            }
+            disabled={!accountLoaded || requesting || (isSignedIn && reachesThisApp === null)}
+            onChange={onNotificationsChange}
+          />
+        )}
+        {reachesThisApp === false ? null : (
+          <ToggleRow
+            title={m(msg("Only when a thread needs you"))}
+            description={m(msg("Approvals, questions and failures. Finished turns stay quiet."))}
+            value={preferencesLoaded ? preferences.notificationsOnlyWhenNeeded : null}
+            disabled={savingOnlyWhenNeeded}
+            onChange={(value) => void onOnlyWhenNeededChange(value)}
+          />
+        )}
         <ToggleRow
-          title={m(msg("Device Notifications"))}
+          title={m(msg("Publish agent activity"))}
           description={m(
-            msg("Approvals, questions and finished work, from every environment on your account"),
+            msg(
+              "Your environments tell CabriCode Cloud when an agent needs you, finishes or fails.",
+            ),
           )}
-          value={permission === "checking" ? null : permission === "granted" && notificationsReady}
-          disabled={!accountLoaded || requesting}
-          onChange={onNotificationsChange}
-        />
-        <ToggleRow
-          title={m(msg("Only when a thread needs you"))}
-          description={m(msg("Approvals, questions and failures. Finished turns stay quiet."))}
-          value={preferencesLoaded ? preferences.notificationsOnlyWhenNeeded : null}
-          disabled={savingOnlyWhenNeeded}
-          onChange={(value) => void onOnlyWhenNeededChange(value)}
-        />
-        <ToggleRow
-          title={liveActivityTitle}
-          description={liveActivityDescription}
           value={liveActivityChecked}
           disabled={!accountLoaded || !preferencesLoaded || liveActivityUpdating}
           onChange={(value) => void onLiveActivitiesChange(value)}
@@ -360,12 +379,12 @@ export function NotificationsScreen() {
         preferences.liveActivitiesEnabled ? (
           <ActionRow
             icon="bolt.circle"
-            title={m(msg("Turn off Live Activity preference"))}
+            title={m(msg("Stop publishing agent activity"))}
             disabled={liveActivityUpdating}
             onPress={() => void onLiveActivitiesChange(false)}
           />
         ) : null}
-        {supportsAndroidLiveUpdateSettings ? (
+        {CLOUD_SENDS_LIVE_ACTIVITIES && supportsAndroidLiveUpdateSettings ? (
           <ActionRow
             icon="bolt.circle"
             title={m(msg("Live Update Settings"))}
@@ -383,6 +402,7 @@ export function NotificationsScreen() {
         ) : null}
       </GroupedSection>
       <PhoneAlertHoldSection />
+      {isSignedIn ? <CabriCodeNotificationChoices /> : null}
       {!isSignedIn && accountLoaded ? (
         <Note>
           {m(

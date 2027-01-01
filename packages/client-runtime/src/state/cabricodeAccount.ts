@@ -1,17 +1,20 @@
 /**
  * The signed-in person's own account on the CabriCode cloud: the active organization, password,
- * two-factor authentication, sessions and keys of AI providers, and signing in through a provider in
- * the system browser.
+ * two-factor authentication, sessions, API keys and keys of AI providers, who may use the person's
+ * machines, and signing in through a provider in the system browser.
  */
 import {
   type CabriCodeAccountProviderCredential,
   CabriCodeAccountProviderCredentialUpsertInput,
   type CabriCodeAccountProviderKind,
+  type CabriCodeApiKeyCreateInput,
+  type CabriCodeMachineGrant,
   type CabriCodeOrgId,
   CabriCodeValidationError,
   RESERVED_PROVIDER_ENV_VAR,
 } from "@t3tools/contracts/cabricodeCloud";
 import { CabriCodeMfaChallenge } from "@t3tools/contracts/cabricodeSignIn";
+import type { CloudAddressProblem } from "@t3tools/shared/cabricodeCloudAddress";
 import { pkceChallenge } from "@t3tools/shared/cabricodePkce";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -142,6 +145,48 @@ const deleteProviderCredential = Effect.fn("account.deleteProviderCredential")(f
   yield* (yield* accountClient(target)).deleteProviderCredential({ params: { credentialId } });
 });
 
+const fetchProfile = Effect.fn("account.fetchProfile")(function* (target: AccountTarget) {
+  return yield* (yield* accountClient(target)).getProfile();
+});
+
+const updateProfile = Effect.fn("account.updateProfile")(function* (
+  target: AccountTarget,
+  name: string,
+) {
+  yield* (yield* accountClient(target)).updateProfile({ payload: { name } });
+});
+
+const listApiKeys = Effect.fn("account.listApiKeys")(function* (target: AccountTarget) {
+  return (yield* (yield* accountClient(target)).listApiKeys()).apiKeys;
+});
+
+/** Answers with the key, which nobody can read again later. */
+const createApiKey = Effect.fn("account.createApiKey")(function* (
+  target: AccountTarget,
+  payload: CabriCodeApiKeyCreateInput,
+) {
+  const { key } = yield* (yield* accountClient(target)).createApiKey({ payload });
+  return Redacted.value(key);
+});
+
+const revokeApiKey = Effect.fn("account.revokeApiKey")(function* (
+  target: AccountTarget,
+  apiKeyId: string,
+) {
+  yield* (yield* accountClient(target)).revokeApiKey({ params: { apiKeyId } });
+});
+
+const listMachineAccess = Effect.fn("account.listMachineAccess")(function* (target: AccountTarget) {
+  return (yield* (yield* accountClient(target)).listMachineAccess()).machines;
+});
+
+const revokeMachineAccess = Effect.fn("account.revokeMachineAccess")(function* (
+  target: AccountTarget,
+  grantId: string,
+) {
+  yield* (yield* accountClient(target)).revokeMachineAccess({ params: { grantId } });
+});
+
 /** Needs no session: the sign-in page asks. */
 export const fetchSsoProviders = Effect.fn("account.fetchSsoProviders")(function* (
   relayUrl: string,
@@ -180,6 +225,23 @@ export function createAccountAtoms<R, E>(
       ),
     )
     .pipe(Atom.withLabel(`${label}:provider-credentials`));
+  const profileAtom = runtime
+    .atom((get) =>
+      signedInTarget(relayUrl(), get(managedRelaySessionAtom)).pipe(Effect.flatMap(fetchProfile)),
+    )
+    .pipe(Atom.withLabel(`${label}:profile`));
+  const apiKeysAtom = runtime
+    .atom((get) =>
+      signedInTarget(relayUrl(), get(managedRelaySessionAtom)).pipe(Effect.flatMap(listApiKeys)),
+    )
+    .pipe(Atom.withLabel(`${label}:api-keys`));
+  const machineAccessAtom = runtime
+    .atom((get) =>
+      signedInTarget(relayUrl(), get(managedRelaySessionAtom)).pipe(
+        Effect.flatMap(listMachineAccess),
+      ),
+    )
+    .pipe(Atom.withLabel(`${label}:machine-access`));
   const ssoProvidersAtom = runtime
     .atom(() => fetchSsoProviders(relayUrl()))
     .pipe(Atom.withLabel(`${label}:sso-providers`));
@@ -187,7 +249,7 @@ export function createAccountAtoms<R, E>(
   const scheduler = createAtomCommandScheduler();
   const command = <W, A, E2>(
     name: string,
-    changed: Atom.Atom<unknown>,
+    changed: Atom.Atom<unknown> | ReadonlyArray<Atom.Atom<unknown>>,
     execute: (target: AccountTarget, input: W) => Effect.Effect<A, E2, HttpClient.HttpClient>,
   ) =>
     createRuntimeCommand(runtime, {
@@ -198,7 +260,7 @@ export function createAccountAtoms<R, E>(
       execute: (input: W, registry: AtomRegistry.AtomRegistry) =>
         signedInTarget(relayUrl(), registry.get(managedRelaySessionAtom)).pipe(
           Effect.flatMap((target) => execute(target, input)),
-          Effect.tap(() => Effect.sync(() => registry.refresh(changed))),
+          Effect.tap(() => Effect.sync(() => [changed].flat().forEach(registry.refresh))),
         ),
     });
 
@@ -208,9 +270,16 @@ export function createAccountAtoms<R, E>(
     mfaStatusAtom,
     providerCredentialsAtom,
     ssoProvidersAtom,
+    profileAtom,
+    apiKeysAtom,
+    machineAccessAtom,
+    updateProfile: command("update-profile", profileAtom, updateProfile),
+    createApiKey: command("create-api-key", apiKeysAtom, createApiKey),
+    revokeApiKey: command("revoke-api-key", apiKeysAtom, revokeApiKey),
+    revokeMachineAccess: command("revoke-machine-access", machineAccessAtom, revokeMachineAccess),
     setActiveOrg: command("set-active-org", activeOrgAtom, setActiveOrg),
     leaveOrg: command("leave-org", activeOrgAtom, leaveOrg),
-    changePassword: command("change-password", sessionsAtom, changePassword),
+    changePassword: command("change-password", [sessionsAtom, apiKeysAtom], changePassword),
     revokeSession: command("revoke-session", sessionsAtom, revokeAccountSession),
     setupMfa: command("setup-mfa", mfaStatusAtom, setupMfa),
     verifyMfa: command("verify-mfa", mfaStatusAtom, verifyMfa),
@@ -228,6 +297,51 @@ export function createAccountAtoms<R, E>(
     ),
   };
 }
+
+/** How long a new API key may work. Null is until it is revoked. */
+export const API_KEY_LIFETIMES: ReadonlyArray<{
+  readonly days: number | null;
+  readonly label: string;
+}> = [
+  { days: 30, label: msg("30 days") },
+  { days: 90, label: msg("90 days") },
+  { days: 365, label: msg("1 year") },
+  { days: null, label: msg("No expiry") },
+];
+
+/** Docs on what a key opens and how to send it. */
+export const API_DOCS_URL = "https://github.com/ElCabrii/CabriCode/blob/main/docs/user/api.md";
+
+const ACCESS_LEVEL_NAMES = {
+  connect: msg("Can read threads"),
+  operate: msg("Can run agents and commands, and change files"),
+  admin: msg("Can do everything, settings included"),
+} satisfies Record<CabriCodeMachineGrant["accessLevel"], string>;
+
+const ROLE_GRANTEES: Readonly<Record<string, string>> = {
+  owner: msg("Everyone with the role owner"),
+  admin: msg("Everyone with the role admin"),
+  member: msg("Everyone with the role member"),
+  viewer: msg("Everyone with the role viewer"),
+};
+
+/** Who a grant lets in, and what they may do, in the person's language. */
+export const describeMachineGrant = (
+  grant: Pick<CabriCodeMachineGrant, "subjectType" | "subjectLabel" | "accessLevel">,
+  m: M,
+): { readonly who: string; readonly access: string } => {
+  const { subjectType, subjectLabel } = grant;
+  const role = subjectType === "role" ? ROLE_GRANTEES[subjectLabel] : undefined;
+  return {
+    who:
+      role !== undefined
+        ? m(role)
+        : subjectType === "team"
+          ? m(msg`Team ${{ name: subjectLabel }}`)
+          : subjectLabel,
+    access: m(ACCESS_LEVEL_NAMES[grant.accessLevel]),
+  };
+};
 
 /** In the order to offer them. Without an `envVarName`, the person names the variable. */
 export const PROVIDER_CREDENTIAL_PRESETS: Readonly<
@@ -312,11 +426,23 @@ export function readProviderCredentialDraft(
   return { provider: draft.provider, label, envVarName, secret };
 }
 
+/** Refuses an invitation to an org that the person's provider already added them to. */
+export const ALREADY_MEMBER_CODE = "USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION";
+
 const isMfaChallenge = Schema.is(CabriCodeMfaChallenge);
 
 /** The token to send with a code when a right password was not enough to sign in, or null. */
 export const readMfaChallenge = (answer: unknown): string | null =>
   isMfaChallenge(answer) ? answer.challengeToken : null;
+
+/** Why an entered cloud address was not taken. */
+export const CLOUD_ADDRESS_PROBLEMS: Readonly<Record<CloudAddressProblem, string>> = {
+  invalid: msg("Enter an https address, such as code.example.com."),
+  unreachable: msg("No answer from that address. Check it and your connection."),
+  "not-cloud": msg(
+    "That address is not a CabriCode Cloud, or its version is too old for this app. Check it with the person who invited you.",
+  ),
+};
 
 /** What the cloud refuses a sign-in with, by the `code` of its answer. */
 export const SIGN_IN_REFUSALS: Readonly<Record<string, string>> = {

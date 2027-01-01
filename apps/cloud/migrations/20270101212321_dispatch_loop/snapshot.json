@@ -1,0 +1,770 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "570fdd68-81fc-4e43-af36-a481a8d5eef3",
+  "prevIds": ["73eedc23-438c-4100-940d-f8624511173f"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_environment_links", "accepts_dispatches"],
+      "writes": [
+        "s|col|public.cabricode_environment_links.accepts_dispatches",
+        "n|col|public.cabricode_environment_links.accepts_dispatches",
+        "e|col|public.cabricode_environment_links.accepts_dispatches"
+      ],
+      "reads": ["n|tbl|public.cabricode_environment_links", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cabricode_environment_links",
+        "max_concurrent_dispatches"
+      ],
+      "writes": [
+        "s|col|public.cabricode_environment_links.max_concurrent_dispatches",
+        "n|col|public.cabricode_environment_links.max_concurrent_dispatches",
+        "e|col|public.cabricode_environment_links.max_concurrent_dispatches"
+      ],
+      "reads": ["n|tbl|public.cabricode_environment_links", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatch_rules", "max_concurrent"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatch_rules.max_concurrent",
+        "n|col|public.cabricode_issue_dispatch_rules.max_concurrent",
+        "e|col|public.cabricode_issue_dispatch_rules.max_concurrent"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatch_rules", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatch_rules", "schedule_json"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatch_rules.schedule_json",
+        "n|col|public.cabricode_issue_dispatch_rules.schedule_json",
+        "e|col|public.cabricode_issue_dispatch_rules.schedule_json"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatch_rules", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatch_rules", "next_run_at"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatch_rules.next_run_at",
+        "n|col|public.cabricode_issue_dispatch_rules.next_run_at",
+        "e|col|public.cabricode_issue_dispatch_rules.next_run_at"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatch_rules", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cabricode_issue_dispatch_rules",
+        "schedule_issue_id"
+      ],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatch_rules.schedule_issue_id",
+        "n|col|public.cabricode_issue_dispatch_rules.schedule_issue_id",
+        "e|col|public.cabricode_issue_dispatch_rules.schedule_issue_id"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatch_rules", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatches", "result_text"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatches.result_text",
+        "n|col|public.cabricode_issue_dispatches.result_text",
+        "e|col|public.cabricode_issue_dispatches.result_text"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "cabricode_issue_dispatches",
+        "pull_request_urls_json"
+      ],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatches.pull_request_urls_json",
+        "n|col|public.cabricode_issue_dispatches.pull_request_urls_json",
+        "e|col|public.cabricode_issue_dispatches.pull_request_urls_json"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatches", "comment_id"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatches.comment_id",
+        "n|col|public.cabricode_issue_dispatches.comment_id",
+        "e|col|public.cabricode_issue_dispatches.comment_id"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatches", "reply_url_encrypted"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatches.reply_url_encrypted",
+        "n|col|public.cabricode_issue_dispatches.reply_url_encrypted",
+        "e|col|public.cabricode_issue_dispatches.reply_url_encrypted"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatches", "machine_key"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatches.machine_key",
+        "n|col|public.cabricode_issue_dispatches.machine_key",
+        "e|col|public.cabricode_issue_dispatches.machine_key"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatches", "last_reported_at"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatches.last_reported_at",
+        "n|col|public.cabricode_issue_dispatches.last_reported_at",
+        "e|col|public.cabricode_issue_dispatches.last_reported_at"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_org_budgets", "pause_automation"],
+      "writes": [
+        "s|col|public.cabricode_org_budgets.pause_automation",
+        "n|col|public.cabricode_org_budgets.pause_automation",
+        "e|col|public.cabricode_org_budgets.pause_automation"
+      ],
+      "reads": ["n|tbl|public.cabricode_org_budgets", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cabricode_issue_dispatch_rules",
+        "cabricode_issue_dispatch_rules_due"
+      ],
+      "writes": [
+        "s|idx|public.cabricode_issue_dispatch_rules_due",
+        "n|idx|public.cabricode_issue_dispatch_rules_due",
+        "e|idx|public.cabricode_issue_dispatch_rules_due",
+        "n|rel|public.cabricode_issue_dispatch_rules_due"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatch_rules",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatch_rules.next_run_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cabricode_issue_dispatch_rules",
+        "cabricode_issue_dispatch_rules_issue"
+      ],
+      "writes": [
+        "s|idx|public.cabricode_issue_dispatch_rules_issue",
+        "n|idx|public.cabricode_issue_dispatch_rules_issue",
+        "e|idx|public.cabricode_issue_dispatch_rules_issue",
+        "n|rel|public.cabricode_issue_dispatch_rules_issue"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatch_rules",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatch_rules.schedule_issue_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cabricode_issue_dispatches",
+        "cabricode_issue_dispatches_comment"
+      ],
+      "writes": [
+        "s|idx|public.cabricode_issue_dispatches_comment",
+        "n|idx|public.cabricode_issue_dispatches_comment",
+        "e|idx|public.cabricode_issue_dispatches_comment",
+        "n|rel|public.cabricode_issue_dispatches_comment"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatches",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatches.comment_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "cabricode_issue_dispatches",
+        "cabricode_issue_dispatches_reply"
+      ],
+      "writes": [
+        "s|idx|public.cabricode_issue_dispatches_reply",
+        "n|idx|public.cabricode_issue_dispatches_reply",
+        "e|idx|public.cabricode_issue_dispatches_reply",
+        "n|rel|public.cabricode_issue_dispatches_reply"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatches",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatches.created_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatch_rules"],
+      "writes": [
+        "s|fk|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_cLjXbsABnKiN_fkey",
+        "n|fk|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_cLjXbsABnKiN_fkey",
+        "e|fk|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_cLjXbsABnKiN_fkey",
+        "n|con|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_cLjXbsABnKiN_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatch_rules",
+        "n|sch|public",
+        "n|tbl|public.cabricode_issues",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatch_rules.schedule_issue_id",
+        "n|col|public.cabricode_issues.id",
+        "e|uniqueness|public.cabricode_issues.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatches"],
+      "writes": [
+        "s|fk|public.cabricode_issue_dispatches.cabricode_issue_dispatches_BnXoyWapBp0L_fkey",
+        "n|fk|public.cabricode_issue_dispatches.cabricode_issue_dispatches_BnXoyWapBp0L_fkey",
+        "e|fk|public.cabricode_issue_dispatches.cabricode_issue_dispatches_BnXoyWapBp0L_fkey",
+        "n|con|public.cabricode_issue_dispatches.cabricode_issue_dispatches_BnXoyWapBp0L_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatches",
+        "n|sch|public",
+        "n|tbl|public.cabricode_issue_comments",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatches.comment_id",
+        "n|col|public.cabricode_issue_comments.id",
+        "e|uniqueness|public.cabricode_issue_comments.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "cabricode_environment_links"],
+      "writes": [
+        "s|ck|public.cabricode_environment_links.cabricode_environment_links_concurrent",
+        "n|ck|public.cabricode_environment_links.cabricode_environment_links_concurrent",
+        "e|ck|public.cabricode_environment_links.cabricode_environment_links_concurrent",
+        "n|con|public.cabricode_environment_links.cabricode_environment_links_concurrent"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_environment_links",
+        "n|sch|public",
+        "n|col|public.cabricode_environment_links.max_concurrent_dispatches"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatch_rules"],
+      "writes": [
+        "s|ck|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_schedule",
+        "n|ck|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_schedule",
+        "e|ck|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_schedule",
+        "n|con|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_schedule"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatch_rules",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatch_rules.trigger_type",
+        "n|col|public.cabricode_issue_dispatch_rules.schedule_json"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatch_rules"],
+      "writes": [
+        "s|ck|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_concurrent",
+        "n|ck|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_concurrent",
+        "e|ck|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_concurrent",
+        "n|con|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_concurrent"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatch_rules",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatch_rules.max_concurrent"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatches"],
+      "writes": [
+        "s|ck|public.cabricode_issue_dispatches.cabricode_issue_dispatches_result",
+        "n|ck|public.cabricode_issue_dispatches.cabricode_issue_dispatches_result",
+        "e|ck|public.cabricode_issue_dispatches.cabricode_issue_dispatches_result",
+        "n|con|public.cabricode_issue_dispatches.cabricode_issue_dispatches_result"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatches",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatches.result_text"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatch_rules"],
+      "writes": [
+        "s|ck|public.cabricode_issue_dispatch_rules.cabricode_issue_dispatch_rules_trigger"
+      ],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatch_rules",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatch_rules.trigger_type",
+        "e|col|public.cabricode_issue_dispatch_rules.trigger_type"
+      ],
+      "sqlHash": "4216610c217b18a0"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatches"],
+      "writes": ["s|ck|public.cabricode_issue_dispatches.cabricode_issue_dispatches_status"],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatches",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatches.status",
+        "e|col|public.cabricode_issue_dispatches.status"
+      ],
+      "sqlHash": "77ffd26199754b11"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "cabricode_issue_dispatches"],
+      "writes": ["s|ck|public.cabricode_issue_dispatches.cabricode_issue_dispatches_source"],
+      "reads": [
+        "n|tbl|public.cabricode_issue_dispatches",
+        "n|sch|public",
+        "n|col|public.cabricode_issue_dispatches.trigger_source",
+        "e|col|public.cabricode_issue_dispatches.trigger_source"
+      ],
+      "sqlHash": "03cda4ecb0060e92"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_environment_links",
+        "name": "accepts_dispatches",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_environment_links",
+        "name": "max_concurrent_dispatches",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "4",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "max_concurrent",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "3",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "schedule_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "next_run_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "schedule_issue_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "result_text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "pull_request_urls_json",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "comment_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "reply_url_encrypted",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "machine_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "last_reported_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_org_budgets",
+        "name": "pause_automation",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "cabricode_issue_dispatch_rules_due",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "next_run_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"next_run_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "cabricode_issue_dispatch_rules_issue",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "schedule_issue_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "cabricode_issue_dispatches_comment",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "comment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "cabricode_issue_dispatches_reply",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "created_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"reply_url_encrypted\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "cabricode_issue_dispatch_rules_cLjXbsABnKiN_fkey",
+        "nameExplicit": false,
+        "columns": ["schedule_issue_id"],
+        "schemaTo": "public",
+        "tableTo": "cabricode_issues",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "cabricode_issue_dispatches_BnXoyWapBp0L_fkey",
+        "nameExplicit": false,
+        "columns": ["comment_id"],
+        "schemaTo": "public",
+        "tableTo": "cabricode_issue_comments",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_environment_links",
+        "name": "cabricode_environment_links_concurrent",
+        "value": "\"max_concurrent_dispatches\" between 1 and 50",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "cabricode_issue_dispatch_rules_schedule",
+        "value": "(\"trigger_type\" = 'schedule') = (\"schedule_json\" is not null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatch_rules",
+        "name": "cabricode_issue_dispatch_rules_concurrent",
+        "value": "\"max_concurrent\" between 1 and 50",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "cabricode_issue_dispatches_result",
+        "value": "length(\"result_text\") <= 2000",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"cabricode_issue_dispatch_rules\",\"cabricode_issue_dispatch_rules_trigger\"]",
+      "set": {
+        "value": "\"trigger_type\" in ('manual', 'issue_created', 'label_added', 'schedule')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"cabricode_issue_dispatches\",\"cabricode_issue_dispatches_status\"]",
+      "set": {
+        "value": "\"status\" in ('queued', 'dispatched', 'running', 'waiting', 'completed', 'finished', 'failed', 'cancelled', 'skipped', 'lost')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"cabricode_issue_dispatches\",\"cabricode_issue_dispatches_source\"]",
+      "set": {
+        "value": "\"trigger_source\" in ('manual', 'auto_rule', 'chatops', 'schedule')"
+      }
+    }
+  ]
+}

@@ -33,6 +33,8 @@ import {
 import { totpCode, totpStepAt } from "../../apps/cloud/src/auth/totp.ts";
 import * as CloudConfig from "../../apps/cloud/src/config.ts";
 import * as CloudDb from "../../apps/cloud/src/db.ts";
+import { slackReplyUse } from "../../apps/cloud/src/issues/slackReplies.ts";
+import { vapidKeyUse } from "../../apps/cloud/src/notifications/Notifications.ts";
 import { reencryptSecrets } from "../../apps/cloud/src/reencryptSecrets.ts";
 import { TEST_CONFIG } from "../../apps/cloud/src/testkit/cloudDb.ts";
 import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
@@ -191,7 +193,10 @@ describe("BETTER_AUTH_SECRET", () => {
       union all select 'mint', key_id, private_key_encrypted from cabricode_mint_keys
       union all select 'mfa', user_id, secret_encrypted from cabricode_user_mfa
       union all select 'policy', id::text, private_key_encrypted from cabricode_org_policy_keys
+      union all select 'reply', id::text, reply_url_encrypted from cabricode_issue_dispatches where reply_url_encrypted is not null
+      union all select 'org', id, secret_encrypted from cabricode_org_secrets
       union all select 'sandbox', id, secret_encrypted from cabricode_sandbox_templates
+      union all select 'vapid', id, private_key_encrypted from cabricode_vapid_keys
       union all select 'webhook', id::text, secret_encrypted from cabricode_webhooks
       order by 1, 2`);
 
@@ -241,12 +246,18 @@ describe("BETTER_AUTH_SECRET", () => {
         slug: "node",
         driver: "webhook",
         provisionerUrl: provisioner.url,
-        config: {},
+        config: { injectOrganizationSecrets: true },
         maxConcurrentPerUser: 20,
         maxConcurrentPerOrg: 20,
       }),
     );
     template = { id: made.json.template.id, secret: made.json.signingSecret };
+    await done(
+      owner.api("PUT", `/v1/admin/orgs/${owner.orgId}/secrets`, {
+        envVarName: "NPM_TOKEN",
+        secret: "the-npm-token",
+      }),
+    );
     await done(
       owner.api("POST", `/v1/admin/orgs/${owner.orgId}/issue-scopes`, {
         key: "OPS",
@@ -272,6 +283,8 @@ describe("BETTER_AUTH_SECRET", () => {
         secret: PROVIDER_KEY,
       }),
     );
+    // Makes the key that browsers trust for pushes.
+    await done(owner.api("GET", "/v1/account/notifications"));
     tess = await cloud.signUp("Tess");
     const setup = tess.api("POST", "/v1/account/mfa/setup", { currentPassword: PASSWORD });
     totpSecret = (await done(setup)).json.secret;
@@ -280,6 +293,17 @@ describe("BETTER_AUTH_SECRET", () => {
     // A webhook that waits for a machine which is offline.
     const machine = makeMachine(undefined, publicOrigin);
     const linked = await cloud.link(owner, machine);
+    // Where Slack waits for the answer to a command.
+    const waiting = NodeCrypto.randomUUID();
+    const asked = { title: "Asked in Slack", body: "", labels: [], assignees: [] };
+    await done(owner.api("POST", "/v1/issue-scopes/OPS/issues", asked));
+    await instance.rows(`
+      insert into cabricode_issue_dispatches
+        (id, org_id, scope_id, issue_id, environment_id, trigger_source, prompt_rendered, reply_url_encrypted)
+      select '${waiting}', org_id, scope_id, id,
+        (select environment_id from cabricode_environment_links limit 1), 'chatops', '',
+        '${encryptSecret(A, slackReplyUse(waiting), Redacted.make("http://127.0.0.1:9/never"))}'
+      from cabricode_issues where title = '${asked.title}'`);
     const asMachine = cloud.client({ authorization: `Bearer ${linked.environmentCredential}` });
     await done(
       asMachine("POST", `/v1/environments/${machine.environmentId}/link-preferences`, {
@@ -312,12 +336,17 @@ describe("BETTER_AUTH_SECRET", () => {
     authSecret: Redacted.Redacted<string>,
     previousAuthSecrets: ReadonlyArray<Redacted.Redacted<string>> = [],
   ) => {
-    const [held] = (await storedSecrets()).filter(({ kind }) => kind === "held");
-    const use = heldWebhookUse(String(held!.id));
-    expect(
-      decryptSecretWithFallback(authSecret, previousAuthSecrets, use, String(held!.value))
-        .plaintext,
-    ).toContain("/api/hooks/a/token");
+    for (const [kind, useOf, contents] of [
+      ["held", heldWebhookUse, "/api/hooks/a/token"],
+      ["vapid", vapidKeyUse, "PRIVATE KEY"],
+    ] as const) {
+      const found = (await storedSecrets()).find((secret) => secret.kind === kind)!;
+      const use = useOf(String(found.id));
+      expect(
+        decryptSecretWithFallback(authSecret, previousAuthSecrets, use, String(found.value))
+          .plaintext,
+      ).toContain(contents);
+    }
     // The client secret of the provider.
     const cookie = await ssoSignIn(cloud);
     // The tokens of a linked account, and the key that signs session JWTs.
@@ -352,6 +381,7 @@ describe("BETTER_AUTH_SECRET", () => {
     expect(isSignedWith(template.secret, asked)).toBe(true);
     // The provider credential of whoever launches.
     expect(asked.json.providerEnv).toEqual({ ANTHROPIC_API_KEY: PROVIDER_KEY });
+    expect(asked.json.organizationEnv).toEqual({ NPM_TOKEN: "the-npm-token" });
     const report = { instanceId: launched.json.id, status: "running" };
     const body = JSON.stringify(report);
     const timestamp = epochSeconds();
@@ -408,9 +438,12 @@ describe("BETTER_AUTH_SECRET", () => {
           "jwks",
           "mfa",
           "mint",
+          "org",
           "policy",
           "provider",
+          "reply",
           "sandbox",
+          "vapid",
           "webhook",
         ]),
       );
@@ -433,8 +466,11 @@ describe("BETTER_AUTH_SECRET", () => {
         jwks: { total: 1, reencrypted: 1 },
         cabricode_mint_keys: { total: 1, reencrypted: 1 },
         cabricode_org_policy_keys: { total: 1, reencrypted: 1 },
+        cabricode_org_secrets: { total: 1, reencrypted: 1 },
         cabricode_sandbox_templates: { total: 1, reencrypted: 1 },
         cabricode_chatops_endpoints: { total: 1, reencrypted: 1 },
+        cabricode_issue_dispatches: { total: 1, reencrypted: 1 },
+        cabricode_vapid_keys: { total: 1, reencrypted: 1 },
         cabricode_webhooks: { total: 1, reencrypted: 1 },
         cabricode_held_webhooks: { total: 1, reencrypted: 1 },
       });

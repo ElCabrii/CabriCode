@@ -25,7 +25,7 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { msg } from "gt-i18n";
 
-import { RELAY_URL } from "../../cloud/config.ts";
+import { relayUrl as currentRelayUrl } from "../../cloud/config.ts";
 import { loadOrCreateDeviceId } from "../../connection/backgroundActivity.ts";
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m } from "../../i18n/messages.ts";
@@ -163,9 +163,9 @@ const updateLinkedEnvironmentLiveActivityPreference = Effect.fn(
     ),
     Effect.mapError(
       cloudEnvironmentLinkError(
-        m(msg("Could not update the environment's Live Activity preference.")),
+        m(msg("Could not change whether the environment publishes agent activity.")),
         (detail) =>
-          m(msg`Could not update the environment's Live Activity preference: ${{ detail }}`),
+          m(msg`Could not change whether the environment publishes agent activity: ${{ detail }}`),
       ),
     ),
   );
@@ -186,7 +186,7 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
     target._tag === "PrimaryConnectionTarget"
       ? target.wsBaseUrl
       : httpBaseUrl.replace(/^http/, "ws");
-  const relayUrl = RELAY_URL;
+  const relayUrl = currentRelayUrl();
 
   yield* executeConnectedEnvironmentHttpRequest({
     group: "connect",
@@ -355,7 +355,7 @@ export async function applyLiveActivityUpdatesPreference(input: {
               if (Exit.isFailure(exit)) {
                 throw toCloudEnvironmentLinkError(
                   Cause.squash(exit.cause),
-                  m(msg("Could not update the environment's Live Activity preference.")),
+                  m(msg("Could not change whether the environment publishes agent activity.")),
                 );
               }
               status = exit.value;

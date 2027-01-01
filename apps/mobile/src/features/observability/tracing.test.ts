@@ -10,6 +10,7 @@ import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import { setConnectionTracesEnabled } from "./diagnosticsSetting";
 import * as Tracing from "./tracing";
 
+vi.mock("expo-secure-store", () => ({ getItem: () => null }));
 vi.mock("expo-constants", () => ({
   default: {
     expoConfig: {

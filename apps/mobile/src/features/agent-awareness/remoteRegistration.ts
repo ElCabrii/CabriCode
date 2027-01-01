@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts/relay";
 import { findErrorTraceId } from "@t3tools/client-runtime/errors";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
+import { CLOUD_SENDS_LIVE_ACTIVITIES } from "@t3tools/client-runtime/state/cabricodeNotifications";
 import { liveActivityEnvironmentId } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import {
   isAtomCommandInterrupted,
@@ -111,7 +112,7 @@ let stopEnvironmentListener: (() => void) | null = null;
 let activityEnvironment: EnvironmentId | null | undefined;
 let provisionalFilter = false;
 
-let androidDeviceReplayedAt: number | null = null;
+let deviceSentAt: number | null = null;
 let lastNativePushToken: string | null = null;
 let registeredWithPushToken = false;
 let nativePushTokenRotations = 0;
@@ -233,7 +234,7 @@ export function setAgentAwarenessRelayTokenProvider(
     if (provider) {
       publishWidget({ kind: "loading" });
     }
-    androidDeviceReplayedAt = null;
+    deviceSentAt = null;
     deviceRegistrationGeneration++;
     activeDeviceRegistration = null;
     pendingDeviceRegistration = null;
@@ -314,7 +315,7 @@ export function releaseAgentAwarenessRelayTokenProvider(): void {
   deviceRegistrationGeneration++;
   activeDeviceRegistration = null;
   pendingDeviceRegistration = null;
-  androidDeviceReplayedAt = null;
+  deviceSentAt = null;
   pushTokenSubscription?.remove();
   pushTokenSubscription = null;
   appStateSubscription?.remove();
@@ -478,20 +479,18 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
   }
   const payload = body;
   const signature = `${relayConfig.url}|${registrationSignature(payload)}`;
-  // Android registration also silently replays the current card. Collapse
-  // foreground bursts, but repair missed pushes on cold start or a return
-  // after time away, just like re-registering an iOS activity token.
+  // The saved record does not prove that the cloud has the device: an older one answered and kept
+  // nothing, and it drops a token that Apple or Google refused. Collapse foreground bursts, but
+  // send again on cold start or a return after time away.
   const now = yield* Clock.currentTimeMillis;
-  const needsAndroidReplay =
-    body.platform === "android" &&
-    (androidDeviceReplayedAt === null ||
-      now - androidDeviceReplayedAt >= ACTIVITY_TOKEN_REREGISTER_INTERVAL_MS);
+  const isSendDue =
+    deviceSentAt === null || now - deviceSentAt >= ACTIVITY_TOKEN_REREGISTER_INTERVAL_MS;
   if (
     !force &&
     persisted &&
     persisted.identity === identity &&
     persisted.signature === signature &&
-    !needsAndroidReplay
+    !isSendDue
   ) {
     setRegistrationStatus("registered", Boolean(payload.pushToken));
     return;
@@ -522,7 +521,7 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
     // stale success must not overwrite either.
     return;
   }
-  if (body.platform === "android") androidDeviceReplayedAt = yield* Clock.currentTimeMillis;
+  deviceSentAt = yield* Clock.currentTimeMillis;
   setRegistrationStatus("registered", Boolean(payload.pushToken));
   yield* storage.saveAgentAwarenessRegistrationRecord({ identity, signature }).pipe(
     Effect.catch((error) =>
@@ -571,7 +570,7 @@ export function armAgentAwarenessLiveActivityForLocalWork(input: {
   readonly threadTitle: string;
   readonly projectTitle: string;
 }): void {
-  if (!canRegisterRemoteLiveActivities() || !relayTokenProvider) {
+  if (!CLOUD_SENDS_LIVE_ACTIVITIES || !canRegisterRemoteLiveActivities() || !relayTokenProvider) {
     return;
   }
   if (!environmentPublishesAgentActivity(input.environmentId)) {
@@ -994,7 +993,7 @@ export function __resetAgentAwarenessRemoteRegistrationForTest(): void {
   pendingDeviceRegistration = null;
   registrationStatus = "unknown";
   registeredWithPushToken = false;
-  androidDeviceReplayedAt = null;
+  deviceSentAt = null;
   lastNativePushToken = null;
   nativePushTokenRotations = 0;
   registrationStatusListeners.clear();

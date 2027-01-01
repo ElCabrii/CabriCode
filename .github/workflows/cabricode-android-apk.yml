@@ -13,14 +13,6 @@ on:
       ref:
         required: true
         type: string
-      relay_url:
-        required: false
-        default: ""
-        type: string
-      hosted_app_url:
-        required: false
-        default: ""
-        type: string
       variant:
         required: false
         default: production
@@ -45,7 +37,7 @@ on:
   workflow_dispatch:
     inputs:
       relay_url:
-        description: CabriCode Cloud URL baked into the APK (e.g. https://cloud.example.com). Leave empty for LAN/Tailscale-only.
+        description: CabriCode Cloud address to build in (e.g. https://cloud.example.com). Leave empty and the app asks for it.
         required: false
         default: ""
         type: string

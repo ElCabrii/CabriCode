@@ -16,19 +16,24 @@ import { Badge, type Tone } from "../ui/badge";
 import { Cell, EmptyRow, Table } from "../ui/table";
 import { AutomationSection } from "./AutomationSection";
 
-const COLUMNS = ["Issue", "Machine", "Started by", "Status", "Thread", "Created", ""];
+const COLUMNS = ["Issue", "Machine", "Started by", "Status", "Result", "Thread", "Created", ""];
 const STATUS: Record<CabriCodeDispatchStatus, { readonly label: string; readonly tone: Tone }> = {
-  queued: { label: "Queued", tone: "warning" },
-  dispatched: { label: "Dispatched", tone: "warning" },
-  running: { label: "Starting", tone: "warning" },
+  queued: { label: "Queued", tone: "neutral" },
+  dispatched: { label: "Starting", tone: "warning" },
+  running: { label: "Running", tone: "warning" },
+  waiting: { label: "Waits for a person", tone: "warning" },
   completed: { label: "Started", tone: "success" },
+  finished: { label: "Finished", tone: "success" },
   failed: { label: "Failed", tone: "danger" },
+  lost: { label: "Machine went silent", tone: "danger" },
   cancelled: { label: "Cancelled", tone: "neutral" },
+  skipped: { label: "Skipped", tone: "neutral" },
 };
 const SOURCES: Record<CabriCodeDispatchTriggerSource, string> = {
   manual: "A person",
   auto_rule: "A rule",
   chatops: "A webhook",
+  schedule: "A schedule",
 };
 
 export const cancelDispatch = ({ orgId }: ScopeParams, dispatchId: string) =>
@@ -54,12 +59,39 @@ function ThreadLink({ dispatch }: { readonly dispatch: CabriCodeAdminDispatch })
   );
 }
 
+/** What came of it, or why nothing did. */
+function Outcome({ dispatch }: { readonly dispatch: CabriCodeAdminDispatch }) {
+  const { errorMessage, resultText, pullRequestUrls, status } = dispatch;
+  const text =
+    errorMessage ??
+    resultText ??
+    (status === "queued" && dispatch.environmentAcceptsDispatches === false
+      ? "Its machine takes up no issues. See the rule."
+      : null);
+  return (
+    <div className="flex max-w-80 min-w-40 flex-col gap-1 text-xs text-muted-foreground">
+      {text !== null && <p className="line-clamp-4 whitespace-pre-wrap wrap-anywhere">{text}</p>}
+      {pullRequestUrls.map((url) => (
+        <a
+          key={url}
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="break-all text-foreground underline underline-offset-4"
+        >
+          {url.replace(/^https?:\/\//u, "")}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 export function RecentDispatches({ params }: { readonly params: ScopeParams }) {
   const query = useInfiniteQuery(dispatchesQuery(params));
   return (
     <AutomationSection
       title="Recent dispatches"
-      description="The issues of this scope that were handed to an agent, newest first."
+      description="The issues of this scope that were handed to an agent, and those a rule skipped, newest first."
     >
       <QueryState query={query}>
         {({ pages }) => {
@@ -89,11 +121,9 @@ export function RecentDispatches({ params }: { readonly params: ScopeParams }) {
                     <Badge tone={STATUS[dispatch.status].tone} dot>
                       {STATUS[dispatch.status].label}
                     </Badge>
-                    {dispatch.errorMessage !== null && (
-                      <div className="max-w-64 min-w-40 pt-1 text-xs wrap-anywhere text-muted-foreground">
-                        {dispatch.errorMessage}
-                      </div>
-                    )}
+                  </Cell>
+                  <Cell>
+                    <Outcome dispatch={dispatch} />
                   </Cell>
                   <Cell>
                     <ThreadLink dispatch={dispatch} />

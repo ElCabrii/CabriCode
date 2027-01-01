@@ -4,6 +4,8 @@ name: cabricode-sandbox-provisioner
 services:
   provisioner:
     build: .
+    # Also the image of the proxy beside each sandbox whose template limits the network.
+    image: &image cabricode-sandbox-provisioner
     restart: unless-stopped
     init: true
     read_only: true
@@ -14,8 +16,9 @@ services:
     environment:
       SANDBOX_WEBHOOK_SECRET: ${SANDBOX_WEBHOOK_SECRET:?Set it in .env}
       SANDBOX_ORG_ID: ${SANDBOX_ORG_ID:-}
-      SANDBOX_DEFAULT_IMAGE: ${SANDBOX_DEFAULT_IMAGE:-}
+      SANDBOX_DEFAULT_IMAGE: ${SANDBOX_DEFAULT_IMAGE:-ghcr.io/elcabrii/cabricode-sandbox:latest}
       SANDBOX_NETWORK: ${SANDBOX_NETWORK:-cabricode-sandboxes}
+      SANDBOX_PROXY_IMAGE: *image
       PORT: "8787"
     ports:
       # For a tunnel or reverse proxy on this host, which adds https://.

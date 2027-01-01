@@ -6,6 +6,7 @@ import { OrgSelect } from "../components/OrgSelect";
 import { Page } from "../components/Page";
 import { QueryState } from "../components/QueryState";
 import { SandboxInstances } from "../components/sandboxes/SandboxInstances";
+import { SandboxSecrets } from "../components/sandboxes/SandboxSecrets";
 import { SandboxTemplates } from "../components/sandboxes/SandboxTemplates";
 import { Alert } from "../components/ui/alert";
 import { Tab, TabList } from "../components/ui/tabs";
@@ -26,6 +27,7 @@ function OrgSandboxes({ org }: { readonly org: CabriCodeAdminOrg }) {
         <TabList>
           <Tab value="templates">Templates</Tab>
           <Tab value="instances">Active instances</Tab>
+          <Tab value="secrets">Secrets</Tab>
         </TabList>
         {/* Mounted throughout, so that a look at the other tab does not lose a new secret. */}
         <Tabs.Panel value="templates" keepMounted>
@@ -33,6 +35,9 @@ function OrgSandboxes({ org }: { readonly org: CabriCodeAdminOrg }) {
         </Tabs.Panel>
         <Tabs.Panel value="instances">
           <SandboxInstances orgId={org.id} />
+        </Tabs.Panel>
+        <Tabs.Panel value="secrets">
+          <SandboxSecrets orgId={org.id} readOnly={readOnly} />
         </Tabs.Panel>
       </Tabs.Root>
     </>

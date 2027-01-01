@@ -34,11 +34,31 @@ The app needs a connection to a machine that has a project connected to the scop
 
 - Open the **Issues** page with **Open issues** in the command palette. Open an issue to read it, comment, and change its state, labels, and who it is assigned to.
 - Choose **Link to this thread** to keep an issue with the thread that works on it. The issue then shows its threads on every linked machine, not only yours.
-- Nobody gets a message when you assign an issue or comment on it. Tell them, or [hand off the thread](./team.md#hand-off-a-thread).
-- Issues and comments can't be deleted, and comments can't be edited. You can edit an issue's title and description, or close it. Don't put secrets in them.
+- People hear of it when you assign them an issue, when you comment on theirs, or when an agent on it finishes, fails, or waits for someone, if they [turned notifications on](./remote-access.md#mobile-notifications).
+- You can edit an issue's title and description, but not a comment.
+
+## Hand an issue to an agent
+
+Sign in to the cloud in your app, and open an issue of that cloud. Under **Agents**, choose **Hand to an agent** and pick a rule. An administrator [sets up the rules](./self-hosting.md#hand-issues-to-agents). You see only those that you may start. A rule is greyed out while its machine takes up no issues.
+
+**Agents** then shows each run: whether it waits for a machine, works, waits for a person, finished, or failed. It also shows what the agent said last and the pull requests it made before it ended. The list can be half a minute behind. One comment on the issue says the same and changes as the run goes on.
+
+- Everyone who can read the issue can read that text.
+- When a run waits for a person, answer the agent in its thread, on the machine.
+- Agents have no way to start a rule themselves. An issue that an agent files can still trigger one, like any other issue.
+
+## Delete an issue or a comment
+
+You can delete what you wrote, in every app. Owners and admins of the organization can delete everything. You have to be signed in to the cloud of the issue.
+
+Deleting is for good and for everyone. It also works in an archived scope. Deleting an issue deletes its comments and its runs, but doesn't stop an agent that already works on it: stop its thread on the machine. Deleting the comment of a run also deletes what the agent said from the run, and nothing that it says later appears there.
+
+If you wrote a secret into an issue, delete it and then replace the secret. Backups, and agents that read it, still have it.
 
 ## What agents can do
 
-An agent in a connected project can list, read, and create issues, comment on them, change their state, and link them to its thread. Ask for it in your own words, such as "file an issue for the flaky test" or "take WEB-12".
+An agent in a connected project can list, read, and create issues, comment on them, change their state, and link them to its thread. Ask for it in your own words, such as "file an issue for the flaky test" or "take WEB-12". It can't delete anything.
 
 Everything written through a machine, by an agent or by someone who uses it, appears under the name of whoever the machine belongs to.
+
+To use issues from a script, see [Use the cloud's API](./api.md).

@@ -12,6 +12,8 @@ How CabriCode is released. `.github/workflows/release.yml` does the work on GitH
 
    For the first release the manifests already say `1.0.0`. In [CHANGELOG.md](../../CHANGELOG.md), put the version and the date in place of **Unreleased**.
 
+   In `deploy/homelab/sandbox-provisioner/sandbox/Dockerfile`, raise the versions of the agents to the latest ones that are at least a week old.
+
 2. **Tag the merged commit.** The tag must equal that version, and the commit must be on `main`. Otherwise the run stops before it builds anything.
 
    ```sh
@@ -20,8 +22,8 @@ How CabriCode is released. `.github/workflows/release.yml` does the work on GitH
    git push origin v1.0.1
    ```
 
-3. **Watch the Release run** in Actions. If a job fails for a passing reason, choose **Re-run failed jobs**. Nothing is public until every file is uploaded.
-4. **After the first release only**, make the three images public, or nobody else can pull them. On GitHub, open your profile, then **Packages**, and for `cabricode-cloud`, `cabricode-web`, and `cabricode-admin` choose **Package settings → Change visibility → Public**.
+3. **Watch the Release run** in Actions. If a job fails for a passing reason, choose **Re-run failed jobs**. Nothing is public until every file is uploaded. Only the sandbox image does not hold up a release: if its job failed, the run still succeeds, so look at it, and rerun it to push the image afterwards.
+4. **After the first release only**, make the four images public, or nobody else can pull them. On GitHub, open your profile, then **Packages**, and for `cabricode-cloud`, `cabricode-web`, `cabricode-admin`, and `cabricode-sandbox` choose **Package settings → Change visibility → Public**.
 5. **Try it:** install the app on a system you have, run `scripts/install.sh` and `cabricode --version`, and run `docker compose pull` in `deploy/`.
 6. **Freeze the policy settings of the release**, in the next pull request. Older machines must keep reading them, so never edit a frozen file.
 
@@ -35,14 +37,14 @@ To rehearse, run **Release** by hand with the channel `preview`, from any branch
 
 ## What it publishes
 
-| Files                                   | For                                             | Without secrets                       |
-| --------------------------------------- | ----------------------------------------------- | ------------------------------------- |
-| `.dmg`, `.zip`                          | macOS, Apple and Intel processors               | Unsigned. Can't update itself         |
-| `.exe`                                  | Windows, x64 and ARM                            | Unsigned. Updates itself              |
-| `.AppImage`, `.deb`                     | Linux, x64 and ARM                              | The same. Linux has no such signature |
-| `t3-*.tar.gz`, `t3-*.zip`, `SHA256SUMS` | The `cabricode` command and the service updates | Unsigned on macOS and Windows         |
-| `cabricode-android-*.apk`               | Android phones with a 64-bit ARM processor      | Left out                              |
-| `ghcr.io/elcabrii/cabricode-*`          | `deploy/docker-compose.yml`, x64 and ARM        | The same                              |
+| Files                                   | For                                                                     | Without secrets                       |
+| --------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------- |
+| `.dmg`, `.zip`                          | macOS, Apple and Intel processors                                       | Unsigned. Can't update itself         |
+| `.exe`                                  | Windows, x64 and ARM                                                    | Unsigned. Updates itself              |
+| `.AppImage`, `.deb`                     | Linux, x64 and ARM                                                      | The same. Linux has no such signature |
+| `t3-*.tar.gz`, `t3-*.zip`, `SHA256SUMS` | The `cabricode` command and the service updates                         | Unsigned on macOS and Windows         |
+| `cabricode-android-*.apk`               | Android phones with a 64-bit ARM processor                              | Left out                              |
+| `ghcr.io/elcabrii/cabricode-*`          | `deploy/docker-compose.yml`, x64 and ARM. The sandbox image is x64 only | The same                              |
 
 `.github/scripts/release-notice.cjs` writes what is unsigned or missing at the top of the release notes.
 
@@ -59,17 +61,17 @@ Publish a higher version. A public release is never changed: a new run for the s
 To withdraw one until then:
 
 1. Delete the release and its tag on GitHub, so that no app or server is offered it.
-2. Point the `latest` images back at the release before it, here `1.0.0`. Otherwise `docker compose pull` still installs the bad ones.
+2. Point the `latest` images back at the release before it, here `1.0.0`. Otherwise `docker compose pull` still installs the bad ones. Leave out `sandbox` if that release has no such image.
 
    ```sh
    gh auth refresh -s write:packages
    gh auth token | docker login ghcr.io -u ElCabrii --password-stdin
-   for image in cloud web admin; do
+   for image in cloud web admin sandbox; do
      docker buildx imagetools create --tag "ghcr.io/elcabrii/cabricode-$image:latest" "ghcr.io/elcabrii/cabricode-$image:1.0.0"
    done
    ```
 
-3. On GitHub, open each of the three packages and delete the bad version. If it was the first release, delete it and skip step 2: Compose then builds from source.
+3. On GitHub, open each of the four packages and delete the bad version. If it was the first release, delete it and skip step 2: Compose then builds from source.
 
 This doesn't reach machines that already run it. A cloud that updated its database can't go back without its [backup](../user/self-hosting.md#upgrade): it waits for the higher version.
 

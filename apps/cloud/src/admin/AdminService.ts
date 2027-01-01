@@ -17,6 +17,7 @@ import type {
   CabriCodeAdminResetPasswordResult,
   CabriCodeAdminUser,
   CabriCodeAdminUserCreateInput,
+  CabriCodeAdminUserUpdateInput,
   CabriCodeAdminUserPage,
   CabriCodeAdminUserQuery,
   CabriCodeAuditLog,
@@ -70,7 +71,13 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { invitationRef, recordAudit } from "../auth/audit.ts";
-import { deleteCredentials, PASSWORD_PROVIDER } from "../auth/credentials.ts";
+import { enqueueMachineAccess } from "../notifications/machineAccess.ts";
+import {
+  deleteCredentials,
+  passwordAccount,
+  saveProfile,
+  setPassword,
+} from "../auth/credentials.ts";
 import {
   auditHandOver,
   banAccount,
@@ -147,6 +154,7 @@ import {
   userMfa,
   webhooks,
 } from "../persistence/schema.ts";
+import { enqueueInvitation, invitePathOf } from "../notifications/invitations.ts";
 import { enforceRateLimit } from "../rateLimits.ts";
 import * as Handoffs from "../multiplayer/Handoffs.ts";
 import { isActiveSandbox } from "../sandboxes/SandboxTemplates.ts";
@@ -276,6 +284,12 @@ export class AdminService extends Context.Service<
     readonly createUser: (
       caller: AdminCaller,
       input: CabriCodeAdminUserCreateInput,
+    ) => Effect.Effect<CabriCodeAdminUser, GuardedError | CabriCodeValidationError>;
+    /** A new address ends everything the user is signed in with, as it does through SCIM. */
+    readonly updateUser: (
+      caller: AdminCaller,
+      userId: string,
+      input: CabriCodeAdminUserUpdateInput,
     ) => Effect.Effect<CabriCodeAdminUser, GuardedError | CabriCodeValidationError>;
     /** Ends everything the user is signed in with. Whoever has no password yet gets one. */
     readonly resetUserPassword: (
@@ -698,6 +712,8 @@ export const layer = Layer.effect(
         serverVersion: link.serverVersion,
         osPlatform: link.osPlatform,
         hostname: link.hostname,
+        acceptsDispatches: link.acceptsDispatches,
+        maxConcurrentDispatches: link.maxConcurrentDispatches,
         policyFingerprint: link.policyFingerprint,
         policyOrganization: link.policyOrganization,
         activeProviders: link.activeProviders ?? [],
@@ -1078,10 +1094,9 @@ export const layer = Layer.effect(
             headers: caller.headers,
           });
           const [created] = await selectInvitations(tx, eq(invitation.id, id));
-          return {
-            invitation: created!,
-            invitePath: `/accept-invitation?id=${id}`,
-          };
+          const invitePath = invitePathOf(id);
+          await enqueueInvitation(tx, { id, orgId, email: address, inviterId: userId });
+          return { invitation: created!, invitePath };
         });
       }),
       cancelInvitation: Effect.fn("AdminService.cancelInvitation")(function* (caller, input) {
@@ -1155,7 +1170,7 @@ export const layer = Layer.effect(
             .values({ id: userId, name, email, emailVerified: true, role: "user" })
             .onConflictDoNothing({ target: user.email })
             .returning({ id: user.id });
-          if (created.length === 0) return conflict("An account with this address exists already.");
+          if (created.length === 0) return conflict(ADDRESS_TAKEN);
           await tx.insert(account).values(passwordAccount(userId, password));
           const entry = {
             actorUserId: caller.principal.userId,
@@ -1182,6 +1197,68 @@ export const layer = Layer.effect(
           return (await selectUsers(tx, eq(user.id, userId), 1))[0]!;
         });
       }),
+      updateUser: Effect.fn("AdminService.updateUser")(function* (caller, userId, input) {
+        yield* requireSuperadmin(caller);
+        const email = input.email === undefined ? undefined : yield* parseAddress(input.email);
+        const { queued, updated } = yield* transaction("admin-update-user", async (tx) => {
+          // Two superadmins who change each other would wait for the other's account.
+          await lockSuperadmins(tx);
+          const allowed = await lockSuperadmin(tx, caller);
+          if (isForbidden(allowed)) return allowed;
+          const [target] = await tx
+            .select({ name: user.name, email: user.email })
+            .from(user)
+            .where(eq(user.id, userId))
+            .for("no key update");
+          if (!target) return notFound("User");
+          const next = { name: input.name ?? target.name, email: email ?? target.email };
+          const changed = (["name", "email"] as const).filter(
+            (field) => next[field] !== target[field],
+          );
+          const load = async () => (await selectUsers(tx, eq(user.id, userId), 1))[0]!;
+          if (changed.length === 0) return { queued: [], updated: await load() };
+          const moved = changed.includes("email");
+          if (moved) {
+            const taken = await tx
+              .select({ id: user.id })
+              .from(user)
+              .where(eq(user.email, next.email));
+            if (taken.length > 0) return conflict(ADDRESS_TAKEN);
+          }
+          const ended = await saveProfile(tx, userId, next, { moved });
+          await recordAudit(tx, {
+            action: "user.updated",
+            actorUserId: caller.principal.userId,
+            targetType: "user",
+            targetId: userId,
+            metadata: {
+              changed,
+              ...(moved && { from: target.email, to: next.email }),
+              ...ended,
+            },
+            headers: caller.headers,
+          });
+          return {
+            updated: await load(),
+            queued: moved
+              ? await EnvironmentSessions.queueRevocationsEverywhere(tx, {
+                  actorUserId: userId,
+                  ownMachines: true,
+                  reason: "user.updated",
+                })
+              : [],
+          };
+        }).pipe(
+          Effect.catchIf(
+            (error) => error._tag === "CloudDbError" && CloudDb.isUniqueViolation(error.cause),
+            // Someone took the address in the same moment.
+            () => Effect.fail(conflict(ADDRESS_TAKEN)),
+          ),
+        );
+        if (queued.length > 0) yield* streams.closeStreamsOf(userId);
+        yield* sessions.deliver({ queued, ...by(caller) });
+        return updated;
+      }, EnvironmentSessions.finishAfterHangup),
       resetUserPassword: Effect.fn("AdminService.resetUserPassword")(function* (
         caller,
         userId,
@@ -1205,14 +1282,7 @@ export const layer = Layer.effect(
               .where(eq(user.id, userId))
               .for("no key update");
             if (!target) return notFound("User");
-            const replaced = await tx
-              .update(account)
-              .set({ password, updatedAt: CloudDb.utcNow })
-              .where(and(eq(account.userId, userId), eq(account.providerId, PASSWORD_PROVIDER)))
-              .returning({ id: account.id });
-            if (replaced.length === 0) {
-              await tx.insert(account).values(passwordAccount(userId, password));
-            }
+            await setPassword(tx, userId, password);
             const ended = await deleteCredentials(tx, userId);
             await recordAudit(tx, {
               action: "user.password_reset",
@@ -1541,8 +1611,8 @@ export const layer = Layer.effect(
       }),
       updateOwnership: Effect.fn("AdminService.updateOwnership")(function* (caller, target, input) {
         const { orgId, environmentId } = target;
-        if (input.ownershipMode === undefined && input.ownerUserId === undefined) {
-          return yield* invalid("Choose an ownership mode or a new owner.");
+        if (Object.values(input).every((value) => value === undefined)) {
+          return yield* invalid("Choose an ownership mode, a new owner or a limit.");
         }
         yield* requireOrg(caller, orgId);
         const { environment, queued } = yield* transaction("admin-update-ownership", async (tx) => {
@@ -1612,6 +1682,14 @@ export const layer = Layer.effect(
               .set({ ownershipMode, updatedAt: sql`now()` })
               .where(eq(environmentLinks.id, link.id));
           }
+          const { maxConcurrentDispatches: max = link.maxConcurrentDispatches } = input;
+          const limits = max !== link.maxConcurrentDispatches;
+          if (limits) {
+            await tx
+              .update(environmentLinks)
+              .set({ maxConcurrentDispatches: max, updatedAt: sql`now()` })
+              .where(eq(environmentLinks.id, link.id));
+          }
           const queued = await EnvironmentSessions.queueRevocations(tx, {
             hosts: moves && link.managedTunnelsEnabled ? [link] : [],
             actorUserId: link.ownerUserId,
@@ -1630,6 +1708,17 @@ export const layer = Layer.effect(
                 previousOwnerUserId: link.ownerUserId,
                 ownerUserId,
               },
+              headers: caller.headers,
+            });
+          }
+          if (limits) {
+            await recordAudit(tx, {
+              action: "environment.dispatch_limit_updated",
+              orgId,
+              actorUserId: current.principal.userId,
+              targetType: "environment",
+              targetId: environmentId,
+              metadata: { from: link.maxConcurrentDispatches, to: max },
               headers: caller.headers,
             });
           }
@@ -1826,6 +1915,12 @@ export const layer = Layer.effect(
             actorUserId: caller.principal.userId,
             headers: caller.headers,
           });
+          await enqueueMachineAccess(tx, {
+            grant: created!,
+            ownerUserId: link.ownerUserId,
+            actorUserId: caller.principal.userId,
+            teamName: team?.name,
+          });
           return { grant: toGrant(created!, team?.name), queued };
         });
         yield* sessions.deliver({ queued: outcome.queued, ...by(caller) });
@@ -2007,15 +2102,6 @@ const isForOwner = (row: { readonly role: string | null }) =>
 const linksOf = ({ orgId, environmentId }: GrantTarget) =>
   and(eq(environmentLinks.orgId, orgId), eq(environmentLinks.environmentId, environmentId));
 
-const passwordAccount = (userId: string, password: string) => ({
-  id: NodeCrypto.randomUUID(),
-  accountId: userId,
-  providerId: PASSWORD_PROVIDER,
-  userId,
-  password,
-  updatedAt: CloudDb.utcNow,
-});
-
 const isInstantText = Schema.is(InstantText);
 /** Postgres refuses dates that do not exist, or that lie beyond its calendar. */
 const parseInstant = (text: string | undefined) => {
@@ -2047,6 +2133,7 @@ const lockSuspension = async (tx: CloudDb.CloudDatabase, caller: AdminCaller, or
   return org ?? notFound("Organization");
 };
 
+const ADDRESS_TAKEN = "An account with this address exists already.";
 const lastSuperadmin = () => conflict("This server needs at least one superadmin.");
 
 const grantsOf = ({

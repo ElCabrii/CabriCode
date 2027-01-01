@@ -7,6 +7,7 @@ import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
+import { hostedAppUrl } from "@t3tools/shared/connectAuth";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergePathValues } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
@@ -93,6 +94,16 @@ const DESKTOP_BACKEND_ENV_NAMES = [
   "T3CODE_TAILSCALE_SERVE",
   "T3CODE_TAILSCALE_SERVE_PORT",
 ] as const;
+
+/**
+ * The web app that thread links name on a machine without a link; a linked server asks its cloud
+ * (`cabricodeWebApp.ts`). The relay URL stays the server's own: the `cabricode` command's sign-in
+ * belongs to that one.
+ */
+const hostedAppEnv = (env: NodeJS.ProcessEnv): Record<string, string> => {
+  const url = env.T3CODE_HOSTED_APP_URL ?? hostedAppUrl();
+  return url === undefined ? {} : { T3CODE_HOSTED_APP_URL: url };
+};
 
 // Windows forwards these variables into WSL only through WSLENV.
 const WSL_FORWARDED_ENV_NAMES = [
@@ -586,6 +597,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
         [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
+        ...hostedAppEnv(hostEnv),
         // The server's own list names the upstream scheme. Packaged windows send no Origin.
         ...(environment.isDevelopment
           ? {
@@ -711,8 +723,11 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   const httpBaseUrl = new URL(`http://${rendererHost}:${input.port}`);
 
   const distroArgs = distroForConfig ? ["-d", distroForConfig] : [];
-  const forwardedEnv: Record<string, string> = { [DESKTOP_HOST_SCOPE_ENV]: input.hostScope };
-  const forwardedEnvNames: string[] = [DESKTOP_HOST_SCOPE_ENV];
+  const forwardedEnv: Record<string, string> = {
+    [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
+    ...hostedAppEnv(env),
+  };
+  const forwardedEnvNames = Object.keys(forwardedEnv);
   for (const name of WSL_FORWARDED_ENV_NAMES) {
     const value = env[name];
     if (value !== undefined && value.length > 0) {

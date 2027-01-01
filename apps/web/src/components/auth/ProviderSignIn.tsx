@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { cabricodeAccount, cloudRelayUrl } from "../../cloud/cabricodeAccount";
 import { CabriCodeAuthRequestError, loadCabriCodeAuthClient } from "../../cloud/cabricodeAuth";
@@ -97,9 +97,12 @@ export function useProviderRefusal(): string | null {
 export function ProviderSignInButtons({
   submit,
   returnHref,
+  sole,
 }: {
   readonly submit: ReturnType<typeof useAuthSubmit>;
   readonly returnHref?: string;
+  /** Set where there is no other way to sign in. Shown while the providers are not known. */
+  readonly sole?: ReactNode;
 }) {
   const gt = useGT();
   // The password still works when this read fails, so there is nothing to report.
@@ -107,24 +110,28 @@ export function ProviderSignInButtons({
     useAtomValue(cabricodeAccount.ssoProvidersAtom),
     () => [],
   );
-  if (providers.length === 0) return null;
+  if (providers.length === 0) return sole;
+  const buttons = (
+    <div className="flex flex-wrap gap-2">
+      {providers.map(({ providerId, displayName }) => (
+        <Button
+          key={providerId}
+          variant={sole === undefined ? "outline" : "default"}
+          disabled={submit.pending}
+          onClick={() => void submit.run(() => signInWithProvider(providerId, returnHref))}
+        >
+          {gt`Continue with ${{ provider: displayName }}`}
+        </Button>
+      ))}
+    </div>
+  );
+  if (sole !== undefined) return buttons;
   return (
     <div className="mt-6 space-y-3 border-t pt-6">
       <p className="text-xs text-muted-foreground">
         <T>Or use your organization's account</T>
       </p>
-      <div className="flex flex-wrap gap-2">
-        {providers.map(({ providerId, displayName }) => (
-          <Button
-            key={providerId}
-            variant="outline"
-            disabled={submit.pending}
-            onClick={() => void submit.run(() => signInWithProvider(providerId, returnHref))}
-          >
-            {gt`Continue with ${{ provider: displayName }}`}
-          </Button>
-        ))}
-      </div>
+      {buttons}
     </div>
   );
 }

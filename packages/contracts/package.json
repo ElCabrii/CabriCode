@@ -22,6 +22,7 @@
     "./cabricodeAdmin": "./src/cabricodeAdmin.ts",
     "./cabricodeCloud": "./src/cabricodeCloud.ts",
     "./cabricodeEnvironment": "./src/cabricodeEnvironment.ts",
+    "./cabricodeNotifications": "./src/cabricodeNotifications.ts",
     "./cabricodeSignIn": "./src/cabricodeSignIn.ts",
     "./cabricodeTunnel": "./src/cabricodeTunnel.ts",
     "./canonicalDigest": "./src/canonicalDigest.ts",

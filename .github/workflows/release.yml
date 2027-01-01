@@ -445,8 +445,8 @@ jobs:
 
   # The platform-independent JS (server bundle, web client, Electron main) is
   # built exactly once here and handed to every platform job as `js-bundle`.
-  # The CabriCode Cloud addresses are baked into the bundle, so they belong to this
-  # job as well as to the packaging jobs. Unset variables build with cloud features off.
+  # Releases serve every organization, so no job gives them a cloud address: people
+  # enter their own in the app.
   build_bundle:
     name: Build JS bundle
     needs: [preflight]
@@ -455,9 +455,6 @@ jobs:
     timeout-minutes: 30
     outputs:
       npm_launcher_artifact_id: ${{ steps.npm_launcher.outputs.artifact-id }}
-    env:
-      T3CODE_RELAY_URL: ${{ vars.T3CODE_RELAY_URL }}
-      T3CODE_HOSTED_APP_URL: ${{ vars.T3CODE_HOSTED_APP_URL }}
     steps:
       - name: Checkout
         shell: bash
@@ -582,8 +579,6 @@ jobs:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
       release_channel: ${{ needs.preflight.outputs.release_channel }}
-      relay_url: ${{ vars.T3CODE_RELAY_URL }}
-      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: macOS arm64
       runner: macos-26
@@ -605,8 +600,6 @@ jobs:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
       release_channel: ${{ needs.preflight.outputs.release_channel }}
-      relay_url: ${{ vars.T3CODE_RELAY_URL }}
-      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: macOS x64
       runner: macos-26
@@ -630,8 +623,6 @@ jobs:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
       release_channel: ${{ needs.preflight.outputs.release_channel }}
-      relay_url: ${{ vars.T3CODE_RELAY_URL }}
-      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: Linux x64
       runner: ubuntu-24.04
@@ -655,8 +646,6 @@ jobs:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
       release_channel: ${{ needs.preflight.outputs.release_channel }}
-      relay_url: ${{ vars.T3CODE_RELAY_URL }}
-      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: Linux arm64
       runner: ubuntu-24.04-arm
@@ -682,8 +671,6 @@ jobs:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
       release_channel: ${{ needs.preflight.outputs.release_channel }}
-      relay_url: ${{ vars.T3CODE_RELAY_URL }}
-      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: Windows x64
       runner: ubuntu-24.04
@@ -705,8 +692,6 @@ jobs:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
       release_channel: ${{ needs.preflight.outputs.release_channel }}
-      relay_url: ${{ vars.T3CODE_RELAY_URL }}
-      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
       bundle_job: Build JS bundle
       label: Windows arm64
       runner: ubuntu-24.04
@@ -812,8 +797,6 @@ jobs:
     with:
       version: ${{ needs.preflight.outputs.version }}
       ref: ${{ needs.preflight.outputs.ref }}
-      relay_url: ${{ vars.T3CODE_RELAY_URL }}
-      hosted_app_url: ${{ vars.T3CODE_HOSTED_APP_URL }}
 
   # A short model summary over GitHub's full list. It runs beside the builds and
   # never holds up a release, which uses GitHub's generated notes without it.
@@ -885,9 +868,20 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # Nobody's server needs the sandbox image, so its failure holds up neither the others nor the
+    # release. Rerun the job then: it pushes what is missing.
+    continue-on-error: ${{ matrix.image == 'sandbox' }}
     strategy:
+      fail-fast: false
       matrix:
-        image: [cloud, web, admin]
+        include:
+          - { image: cloud, file: apps/cloud/Dockerfile, platforms: "linux/amd64,linux/arm64" }
+          - { image: web, file: apps/web/Dockerfile, platforms: "linux/amd64,linux/arm64" }
+          - { image: admin, file: apps/admin/Dockerfile, platforms: "linux/amd64,linux/arm64" }
+          # It compiles and downloads for the processor it runs on, which needs a runner of that kind.
+          - image: sandbox
+            file: deploy/homelab/sandbox-provisioner/sandbox/Dockerfile
+            platforms: linux/amd64
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -923,8 +917,8 @@ jobs:
           fi
           docker buildx create --use > /dev/null
           docker buildx build . \
-            --file "apps/${{ matrix.image }}/Dockerfile" \
-            --platform linux/amd64,linux/arm64 \
+            --file "${{ matrix.file }}" \
+            --platform "${{ matrix.platforms }}" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.version=$RELEASE_VERSION" \
             --label "org.opencontainers.image.revision=$RELEASE_REF" \
@@ -1227,8 +1221,12 @@ jobs:
             exit 0
           fi
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
-          for image in cloud web admin; do
+          for image in cloud web admin sandbox; do
             name="ghcr.io/elcabrii/cabricode-$image"
+            if [[ "$image" == sandbox ]] && ! docker buildx imagetools inspect "$name:$RELEASE_VERSION" > /dev/null; then
+              echo "::warning::$name has no $RELEASE_VERSION, so its latest stays as it is."
+              continue
+            fi
             docker buildx imagetools create --tag "$name:latest" "$name:$RELEASE_VERSION"
           done
 

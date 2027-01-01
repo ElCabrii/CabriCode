@@ -314,6 +314,8 @@ describe("the automation of a scope", () => {
     policyOrganization: null,
     activeProviders: [],
     lastHeartbeatAt: null,
+    acceptsDispatches: null,
+    maxConcurrentDispatches: 4,
     ...change,
   });
   const rule = {
@@ -324,6 +326,10 @@ describe("the automation of a scope", () => {
     triggerLabel: "agent",
     targetEnvironmentId: "env_1",
     targetEnvironmentLabel: "Machine env_1",
+    targetAcceptsDispatches: true,
+    maxConcurrent: 3,
+    schedule: null,
+    nextRunAt: null,
     promptTemplate: "Fix {{issue.key}}",
     defaultProvider: "codex",
     defaultModel: null,
@@ -332,6 +338,16 @@ describe("the automation of a scope", () => {
     createdAt: AT,
     updatedAt: AT,
   } as const;
+  const nightly = {
+    ...rule,
+    id: "rule_2",
+    name: "Nightly triage",
+    triggerType: "schedule",
+    triggerLabel: null,
+    targetAcceptsDispatches: false,
+    schedule: { timeOfDay: "02:30", weekdays: [1, 5], timeZone: "Europe/Paris" },
+    nextRunAt: AT,
+  };
   const endpoint = {
     id: "endpoint_1",
     scopeKey: "WEB",
@@ -351,6 +367,9 @@ describe("the automation of a scope", () => {
     issueKey: `WEB-${id}`,
     environmentId: "env_1",
     environmentLabel: "Machine env_1",
+    environmentAcceptsDispatches: true,
+    resultText: null,
+    pullRequestUrls: [],
     status: "queued",
     triggerSource: "auto_rule",
     ruleId: "rule_1",
@@ -366,7 +385,7 @@ describe("the automation of a scope", () => {
   });
   const answers = {
     ...asOrgAdmin,
-    [`GET ${ADMIN}/dispatch-rules`]: () => Response.json({ rules: [rule] }),
+    [`GET ${ADMIN}/dispatch-rules`]: () => Response.json({ rules: [rule, nightly] }),
     [`GET ${ADMIN}/chatops-endpoints`]: () => Response.json({ endpoints: [endpoint] }),
     [`GET ${ADMIN}/dispatches`]: () =>
       Response.json({
@@ -374,6 +393,13 @@ describe("the automation of a scope", () => {
           dispatch("1"),
           dispatch("2", { status: "failed", errorMessage: "No project here." }),
           dispatch("3", { status: "completed", threadId: "thread-7" }),
+          dispatch("4", {
+            status: "finished",
+            triggerSource: "schedule",
+            resultText: "Sorted nine issues.",
+            pullRequestUrls: ["https://git.test/web/pull/4"],
+          }),
+          dispatch("5", { status: "skipped", errorMessage: "An agent works on it already." }),
         ],
         nextCursor: null,
       }),
@@ -397,6 +423,11 @@ describe("the automation of a scope", () => {
       endpoint.url,
       "No project here.",
       "thread-7",
+      "02:30 · Mon, Fri · Europe/Paris",
+      "Machine has not opted in",
+      "Sorted nine issues.",
+      'href="https://git.test/web/pull/4"',
+      "An agent works on it already.",
     ]) {
       expect(html).toContain(part);
     }
@@ -429,6 +460,8 @@ describe("the automation of a scope", () => {
     expect(form([machine("env_2")])).toContain("A machine that is no longer linked");
     expect(form([])).toContain("Trigger label");
     expect(form([], { triggerType: "manual", triggerLabel: null })).not.toContain("Trigger label");
+    expect(form([machine("env_1", { acceptsDispatches: false })])).toContain("takes up no issues");
+    expect(form([], nightly)).toContain("Europe/Paris");
   });
 
   it("saves a rule as its form says, without the label of another trigger", async () => {
@@ -446,6 +479,7 @@ describe("the automation of a scope", () => {
       promptTemplate: "    Fix\n",
       defaultProvider: "codex",
       defaultModel: "",
+      maxConcurrent: "2",
     };
     await createRule(params, formOf({ ...fields, enabled: "on" }));
     await replaceRule(params, "rule_1", formOf({ ...fields, triggerType: "manual" }));
@@ -459,6 +493,8 @@ describe("the automation of a scope", () => {
       promptTemplate: "    Fix\n",
       defaultProvider: "codex",
       defaultModel: null,
+      maxConcurrent: 2,
+      schedule: null,
       enabled: true,
     };
     expect(cloud.to(`POST ${ADMIN}/dispatch-rules`)[0]?.body).toEqual(saved);
@@ -469,6 +505,28 @@ describe("the automation of a scope", () => {
       enabled: false,
     });
     expect(cloud.to(`DELETE ${ADMIN}/dispatch-rules/rule_1`)).toHaveLength(1);
+  });
+
+  it("saves when a rule runs, and refuses one without a day", async () => {
+    const cloud = fakeCloud({
+      ...answers,
+      [`POST ${ADMIN}/dispatch-rules`]: () => Response.json(nightly),
+    });
+    const fields = {
+      name: "Nightly triage",
+      triggerType: "schedule",
+      targetEnvironmentId: "env_1",
+      promptTemplate: "Triage",
+      maxConcurrent: "1",
+      timeOfDay: "02:30",
+      timeZone: "Europe/Paris",
+    };
+    await createRule(params, formOf({ ...fields, weekdays: ["1", "5"] }));
+    expect(cloud.to(`POST ${ADMIN}/dispatch-rules`)[0]?.body).toMatchObject({
+      triggerType: "schedule",
+      schedule: nightly.schedule,
+    });
+    await expect(createRule(params, formOf(fields))).rejects.toThrow("Choose at least one day.");
   });
 
   it("sends Slack's secret along, and lets the server make the others", async () => {

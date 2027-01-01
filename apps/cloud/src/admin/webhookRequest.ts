@@ -123,7 +123,7 @@ export interface Attempt {
   readonly error: string | null;
 }
 
-const encodeBody = (payload: unknown) => Buffer.from(JSON.stringify(payload));
+export const encodeBody = (payload: unknown) => Buffer.from(JSON.stringify(payload));
 
 const describe = (cause: unknown) => {
   if (!(cause instanceof Error)) return "The receiver could not be reached.";
@@ -134,46 +134,38 @@ const describe = (cause: unknown) => {
   return cause.message || String(Reflect.get(cause, "code") ?? cause.name);
 };
 
-interface SignedAnswer extends Attempt {
+interface Answer extends Attempt {
   /** The start of an accepted answer, as far as it was asked for. */
   readonly text: string;
 }
 
-/** Signs and sends one request. A failure is a result, not an error. */
-export const sendSigned = Effect.fn("sendSigned")(function* (input: {
+/** Posts to an address someone else chose. A failure is a result, not an error. */
+export const sendRequest = Effect.fn("sendRequest")(function* (input: {
   readonly url: string;
-  readonly secret: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly payload: unknown;
+  readonly body: Buffer;
   readonly reach: Reach;
   /** Whose address it is, for the message that refuses it. */
-  readonly whose?: string;
-  readonly maxAnswerBytes?: number;
+  readonly whose?: string | undefined;
+  readonly maxAnswerBytes?: number | undefined;
 }) {
   const problem = webhookUrlProblem(input.url, input.reach, input.whose);
   if (problem !== undefined) {
-    return { status: null, error: problem, text: "" } satisfies SignedAnswer;
+    return { status: null, error: problem, text: "" } satisfies Answer;
   }
-  const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1_000);
-  const body = encodeBody(input.payload);
   return yield* Effect.tryPromise({
     try: (interrupted) =>
       post(
         new URL(input.url),
-        {
-          "content-type": "application/json",
-          ...input.headers,
-          "x-cabricode-timestamp": String(timestamp),
-          "x-cabricode-signature-256": signWebhook(input.secret, timestamp, body),
-        },
-        body,
+        input.headers,
+        input.body,
         input.reach,
         AbortSignal.any([interrupted, AbortSignal.timeout(TIMEOUT_MS)]),
         input.maxAnswerBytes ?? 0,
       ),
-    catch: (cause): SignedAnswer => ({ status: null, error: describe(cause), text: "" }),
+    catch: (cause): Answer => ({ status: null, error: describe(cause), text: "" }),
   }).pipe(
-    Effect.map(({ status, text }): SignedAnswer =>
+    Effect.map(({ status, text }): Answer =>
       isAccepted(status)
         ? { status, error: null, text }
         : {
@@ -187,7 +179,7 @@ export const sendSigned = Effect.fn("sendSigned")(function* (input: {
     Effect.timeoutOrElse({
       duration: HARD_TIMEOUT,
       orElse: () =>
-        Effect.succeed<SignedAnswer>({
+        Effect.succeed<Answer>({
           status: null,
           error: "The receiver took too long.",
           text: "",
@@ -195,6 +187,42 @@ export const sendSigned = Effect.fn("sendSigned")(function* (input: {
     }),
   );
 });
+
+/** The same, signed. */
+export const sendSigned = Effect.fn("sendSigned")(function* ({
+  secret,
+  payload,
+  ...input
+}: Omit<Parameters<typeof sendRequest>[0], "body"> & {
+  readonly secret: string;
+  readonly payload: unknown;
+}) {
+  const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1_000);
+  const body = encodeBody(payload);
+  return yield* sendRequest({
+    ...input,
+    body,
+    headers: {
+      "content-type": "application/json",
+      ...input.headers,
+      "x-cabricode-timestamp": String(timestamp),
+      "x-cabricode-signature-256": signWebhook(secret, timestamp, body),
+    },
+  });
+});
+
+/** Slack checks nothing but the address, which holds a secret of its own. */
+export const sendToSlack = (input: {
+  readonly url: string;
+  readonly text: string;
+  readonly reach: Reach;
+}): Effect.Effect<Attempt> =>
+  sendRequest({
+    url: input.url,
+    headers: { "content-type": "application/json", "user-agent": "CabriCode-Webhooks" },
+    body: encodeBody({ text: input.text }),
+    reach: input.reach,
+  }).pipe(Effect.map(({ status, error }) => ({ status, error })));
 
 /** Signs and sends one delivery. */
 export const sendWebhook = (input: {

@@ -2,11 +2,11 @@
 # Build a standalone CabriCode Android Release APK inside Docker (zero Android SDK on host).
 #
 # Usage:
-#   T3CODE_RELAY_URL=https://cloud.example.com \
-#   T3CODE_HOSTED_APP_URL=https://cloud.example.com \
 #   bash deploy/homelab/build-android-apk.sh
 #
 # Optional env vars:
+#   T3CODE_RELAY_URL=https://cloud.example.com       (builds your cloud's address in; otherwise the app asks)
+#   T3CODE_HOSTED_APP_URL=https://cloud.example.com  (default: T3CODE_RELAY_URL)
 #   APP_VARIANT=production|preview|development   (default: production)
 #   ANDROID_ABI=arm64-v8a                        (default: arm64-v8a; comma-separated for multi-ABI)
 #   OUT_DIR=./release                            (default: <repo>/release)
@@ -17,11 +17,6 @@ APP_VARIANT="${APP_VARIANT:-production}"
 ANDROID_ABI="${ANDROID_ABI:-arm64-v8a}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/release}"
 IMAGE_NAME="cabricode-android-builder:local"
-
-if [[ -z "${T3CODE_RELAY_URL:-}" ]]; then
-  echo "Warning: T3CODE_RELAY_URL is unset — CabriCode Cloud sign-in will be disabled in this APK." >&2
-  echo "         (Direct LAN / Tailscale pairing will still work.)" >&2
-fi
 
 mkdir -p "${OUT_DIR}"
 

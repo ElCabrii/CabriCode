@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts/cabricodeCloud";
 import * as HttpApi from "effect/http-api/HttpApi";
 
-it("requires a credential on every cloud endpoint except setup, invitation previews, sign-in providers, shared links and signed sandbox callbacks", () => {
+it("requires a credential on every cloud endpoint except setup, invitation previews, sign-in providers, shared links, signed sandbox callbacks and sandboxes with their own token", () => {
   const open: Array<string> = [];
   const guarded: Array<string> = [];
   const sessionOnly: Array<string> = [];
@@ -29,6 +29,7 @@ it("requires a credential on every cloud endpoint except setup, invitation previ
     "GET /v1/auth/sso-providers",
     "GET /v1/shared-threads/:snapshotId",
     "POST /v1/sandboxes/:instanceId/callback",
+    "POST /v1/sandboxes/:instanceId/enroll",
   ]);
   // An agent holds API keys and machine credentials, and must not be able to publish with them,
   // speak for the person, nor take over the account.
@@ -42,6 +43,16 @@ it("requires a credential on every cloud endpoint except setup, invitation previ
     "GET /v1/account/provider-credentials",
     "PUT /v1/account/provider-credentials",
     "DELETE /v1/account/provider-credentials/:credentialId",
+    "GET /v1/account/profile",
+    "PUT /v1/account/profile",
+    "GET /v1/account/api-keys",
+    "POST /v1/account/api-keys",
+    "DELETE /v1/account/api-keys/:apiKeyId",
+    "GET /v1/environment-grants",
+    "DELETE /v1/environment-grants/:grantId",
+    "GET /v1/issue-scopes/:scopeKey/issues/:issueKey/automation",
+    "DELETE /v1/issue-scopes/:scopeKey/issues/:issueKey",
+    "DELETE /v1/issue-scopes/:scopeKey/issues/:issueKey/comments/:commentId",
     "POST /v1/issue-scopes/:scopeKey/issues/:issueKey/dispatch",
     "GET /v1/orgs/:orgId/budget-status",
     "POST /v1/orgs/:orgId/shared-threads",

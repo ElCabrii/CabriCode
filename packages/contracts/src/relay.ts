@@ -1100,6 +1100,8 @@ export type RelayPublishResponse = typeof RelayPublishResponse.Type;
 export const RelayHealthResponse = Schema.Struct({
   ok: Schema.Boolean,
   service: Schema.Literal("relay"),
+  /** Only CabriCode Cloud sends it. Apps check an entered address by it and learn the web app. */
+  cabricode: Schema.optionalKey(Schema.Struct({ webOrigin: Schema.String })),
 });
 export type RelayHealthResponse = typeof RelayHealthResponse.Type;
 

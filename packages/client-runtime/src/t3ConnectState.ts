@@ -4,7 +4,38 @@ import {
   type RelayManagedEndpoint,
   type RelayManagedEndpointProviderKind,
 } from "@t3tools/contracts/relay";
+import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import { parseUrl } from "@t3tools/shared/url";
+
+/** Whether the link belongs to another cloud than `relayUrl`. An unknown address proves nothing. */
+export function linkedToOtherCloud(
+  linkState: Pick<EnvironmentCloudLinkStateResult, "linked" | "relayUrl">,
+  relayUrl: string | null,
+): boolean {
+  const linkedTo = normalizeSecureRelayUrl(linkState.relayUrl ?? "");
+  const current = normalizeSecureRelayUrl(relayUrl ?? "");
+  return linkState.linked && linkedTo !== null && current !== null && linkedTo !== current;
+}
+
+/** The link as a client of the cloud at `relayUrl` sees it: one to another cloud is none here. */
+export function linkStateForCloud(
+  linkState: EnvironmentCloudLinkStateResult,
+  relayUrl: string | null,
+): EnvironmentCloudLinkStateResult {
+  if (!linkedToOtherCloud(linkState, relayUrl)) return linkState;
+  const { linkableHere, orgSkills } = linkState;
+  return {
+    linked: false,
+    cloudUserId: null,
+    relayUrl: null,
+    relayIssuer: null,
+    managedTunnelActive: false,
+    publishAgentActivity: false,
+    ...(linkableHere === undefined ? {} : { linkableHere }),
+    // Its agents still load them, and the switch for that is the environment's own.
+    ...(orgSkills === undefined ? {} : { orgSkills }),
+  };
+}
 
 // Require managed discovery: stale tunnel config after a publish-only switch causes endpoint_provider_not_managed.
 export function isManagedTunnelActive(

@@ -4,8 +4,9 @@ import type {
   CabriCodeIssueDispatch,
   CabriCodeIssueKey,
 } from "@t3tools/contracts/cabricodeCloud";
-import { and, asc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
 
+import { automationPause } from "../analytics/BudgetService.ts";
 import { type AuditEvent, type AuditHeaders, recordAudit } from "../auth/audit.ts";
 import { highestOrgRole, holdsRole, isActiveUser } from "../auth/organizations.ts";
 import { loadOrgSettings } from "../auth/orgSettings.ts";
@@ -38,8 +39,10 @@ export interface DispatchedIssue {
 export const MAX_AUTOMATIC_DISPATCHES_PER_HOUR = 60;
 const MAX_PROMPT_LENGTH = 100_000;
 
+/** On a machine. One that waits for a person still holds its worktree, and so its place. */
+export const ON_MACHINE = ["dispatched", "running", "waiting"] as const;
 /** Still waiting for a machine, or being worked on. */
-const ACTIVE = ["queued", "dispatched", "running"] as const;
+export const ACTIVE = ["queued", ...ON_MACHINE] as const;
 
 export const issueKeyOf = ({ scope, issue }: Pick<DispatchedIssue, "scope" | "issue">) =>
   `${scope.key}-${issue.number}` as CabriCodeIssueKey;
@@ -73,6 +76,13 @@ export const findTarget = async (tx: CloudDatabase, orgId: string, environmentId
   return link;
 };
 type Target = NonNullable<Awaited<ReturnType<typeof findTarget>>>;
+
+/** The latest name the machine of a dispatch was linked under, also after it was unlinked. */
+export const machineLabel = sql<string | null>`(
+  select link.environment_label from ${environmentLinks} link
+  where link.org_id = ${issueDispatches.orgId}
+    and link.environment_id = ${issueDispatches.environmentId}
+  order by link.created_at desc limit 1)`;
 
 /** Whether someone may have agents work on a machine: their own, or one they hold a grant for. */
 export const mayOperate = async (tx: CloudDatabase, userId: string | null, target: Target) => {
@@ -161,16 +171,12 @@ export const dispatchProblem = async (
     : "Whoever asked for this may not use this machine any more.";
 };
 
-const CANCELLED = {
-  status: "cancelled",
-  completedAt: sql`now()`,
-  updatedAt: sql`now()`,
-} as const;
+export const STOPPED = { completedAt: sql`now()`, updatedAt: sql`now()` } as const;
 
 export const cancelLocked = async (tx: CloudDatabase, id: string, errorMessage: string) =>
   tx
     .update(issueDispatches)
-    .set({ ...CANCELLED, errorMessage })
+    .set({ ...STOPPED, status: "cancelled", errorMessage })
     .where(eq(issueDispatches.id, id));
 
 interface CancelledDispatch {
@@ -269,6 +275,27 @@ interface QueueInput {
   readonly requestedByUserId: string | null;
 }
 
+/** Leaves a trace of what a rule did not do, for whoever wonders why no agent came. */
+export const skipDispatch = async (
+  tx: CloudDatabase,
+  { dispatched, work, triggerSource, requestedByUserId }: QueueInput,
+  reason: string,
+) => {
+  await tx.insert(issueDispatches).values({
+    ruleId: work.id,
+    orgId: dispatched.scope.orgId,
+    scopeId: dispatched.scope.id,
+    issueId: dispatched.issue.id,
+    environmentId: work.targetEnvironmentId,
+    triggerSource,
+    status: "skipped",
+    promptRendered: "",
+    requestedByUserId,
+    errorMessage: reason,
+    ...STOPPED,
+  });
+};
+
 export const queueDispatch = async (
   tx: CloudDatabase,
   { dispatched, work, triggerSource, requestedByUserId }: QueueInput,
@@ -316,6 +343,26 @@ export const auditDispatches = async (
   }
 };
 
+/** Whether an earlier run of the rule on the issue has not ended. Hold the lock of the issue. */
+export const isRuleActive = async (tx: CloudDatabase, ruleId: string, issueId: string) => {
+  const [active] = await tx
+    .select({ id: issueDispatches.id })
+    .from(issueDispatches)
+    .where(
+      and(
+        eq(issueDispatches.issueId, issueId),
+        eq(issueDispatches.ruleId, ruleId),
+        inArray(issueDispatches.status, ACTIVE),
+      ),
+    )
+    .limit(1);
+  return active !== undefined;
+};
+
+export const ALREADY_ACTIVE = "The rule already has an agent on this issue.";
+export const NOT_OPTED_IN =
+  "The machine does not take up issues. Whoever runs it has to turn that on there.";
+
 /** Why a rule does not run now, or undefined. Hold the lock of the issue, or two could both run. */
 export const ruleProblem = async (
   tx: CloudDatabase,
@@ -336,18 +383,11 @@ export const ruleProblem = async (
   ) {
     return "The organization shares sandboxes alone, so only whoever the rule's machine belongs to can start it.";
   }
-  const [active] = await tx
-    .select({ id: issueDispatches.id })
-    .from(issueDispatches)
-    .where(
-      and(
-        eq(issueDispatches.issueId, issueId),
-        eq(issueDispatches.ruleId, rule.id),
-        inArray(issueDispatches.status, ACTIVE),
-      ),
-    )
-    .limit(1);
-  if (active) return "The rule already has an agent on this issue.";
+  // Null is a machine that has not said: the work waits for it.
+  if (target.acceptsDispatches === false) return NOT_OPTED_IN;
+  if (await isRuleActive(tx, rule.id, issueId)) return ALREADY_ACTIVE;
+  const pause = await automationPause(tx, { orgId: rule.orgId, userId: target.ownerUserId });
+  if (pause !== undefined) return pause;
   const { allowed } = await consumeRateLimit(tx, {
     bucket: "dispatch-rule",
     subject: rule.id,
@@ -357,15 +397,21 @@ export const ruleProblem = async (
   return allowed ? undefined : "The rule started too many agents in the last hour.";
 };
 
-/** Queues what the scope's rules say about a new issue, or about labels that were just added. */
+/**
+ * Queues what the scope's rules say about a new issue, which counts as adding the labels it has, or
+ * about labels that were just added.
+ */
 export const queueTriggered = async (
   tx: CloudDatabase,
   dispatched: DispatchedIssue,
   trigger: "issue_created" | { readonly labelsAdded: ReadonlyArray<string> },
   requestedByUserId: string | null,
+  /** A rule that had its say about this issue already. */
+  decidedRuleId: string | null = null,
 ): Promise<ReadonlyArray<DispatchRow>> => {
   const created = trigger === "issue_created";
-  if (!created && trigger.labelsAdded.length === 0) return [];
+  const labels = created ? dispatched.labels : trigger.labelsAdded;
+  if (!created && labels.length === 0) return [];
   const rules = await tx
     .select()
     .from(issueDispatchRules)
@@ -373,30 +419,33 @@ export const queueTriggered = async (
       and(
         eq(issueDispatchRules.scopeId, dispatched.scope.id),
         eq(issueDispatchRules.enabled, true),
-        eq(issueDispatchRules.triggerType, created ? "issue_created" : "label_added"),
-        created
-          ? undefined
-          : inArray(
+        decidedRuleId === null ? undefined : ne(issueDispatchRules.id, decidedRuleId),
+        or(
+          created ? eq(issueDispatchRules.triggerType, "issue_created") : undefined,
+          and(
+            eq(issueDispatchRules.triggerType, "label_added"),
+            inArray(
               sql`lower(${issueDispatchRules.triggerLabel})`,
-              trigger.labelsAdded.map((label) => label.toLowerCase()),
+              labels.map((label) => label.toLowerCase()),
             ),
+          ),
+        ),
       ),
     )
     .orderBy(asc(issueDispatchRules.id))
     .for("key share");
   const queued: Array<DispatchRow> = [];
   for (const rule of rules) {
+    const input = {
+      dispatched,
+      work: rule,
+      triggerSource: "auto_rule",
+      requestedByUserId,
+    } as const;
     // The issue is saved either way: a rule that cannot run must not stop people from filing one.
-    if ((await ruleProblem(tx, rule, dispatched.issue.id, requestedByUserId)) !== undefined)
-      continue;
-    queued.push(
-      await queueDispatch(tx, {
-        dispatched,
-        work: rule,
-        triggerSource: "auto_rule",
-        requestedByUserId,
-      }),
-    );
+    const problem = await ruleProblem(tx, rule, dispatched.issue.id, requestedByUserId);
+    if (problem === undefined) queued.push(await queueDispatch(tx, input));
+    else await skipDispatch(tx, input, problem);
   }
   return queued;
 };
@@ -414,39 +463,24 @@ export const toDispatch = (
   createdAt: row.createdAt.toISOString(),
 });
 
-/** Ends what no machine will finish, or a rule would wait for it and never run on the issue again. */
-export const failAbandonedDispatches = async (tx: CloudDatabase): Promise<void> => {
-  const isLost = and(
-    inArray(issueDispatches.status, ["dispatched", "running"]),
-    lt(issueDispatches.dispatchedAt, sql`now() - interval '24 hours'`),
-  );
-  const isStranded = and(
-    eq(issueDispatches.status, "queued"),
-    sql`not exists (
-      select 1 from ${environmentLinks} where ${environmentLinks.revokedAt} is null
-        and ${environmentLinks.orgId} = ${issueDispatches.orgId}
-        and ${environmentLinks.environmentId} = ${issueDispatches.environmentId}
-        and ${environmentLinks.createdAt} <= ${issueDispatches.createdAt})`,
-  );
-  await tx
-    .update(issueDispatches)
-    .set({
-      status: "failed",
-      errorMessage: sql`case when ${issueDispatches.status} = 'queued'
-        then 'The machine was unlinked before it took this.'
-        else 'The machine did not report back within 24 hours.' end`,
-      completedAt: sql`now()`,
-      updatedAt: sql`now()`,
+/** How many agents each rule, and the machine, has at work. Hold the lock of the machine's link. */
+export const occupancyOf = async (tx: CloudDatabase, onMachine: SQL) => {
+  const rows = await tx
+    .select({
+      ruleId: issueDispatches.ruleId,
+      maxConcurrent: issueDispatchRules.maxConcurrent,
+      total: count(),
     })
-    .where(
-      inArray(
-        issueDispatches.id,
-        tx
-          .select({ id: issueDispatches.id })
-          .from(issueDispatches)
-          .where(or(isLost, isStranded))
-          .orderBy(asc(issueDispatches.id))
-          .for("update", { skipLocked: true }),
-      ),
-    );
+    .from(issueDispatches)
+    .leftJoin(issueDispatchRules, eq(issueDispatchRules.id, issueDispatches.ruleId))
+    .where(and(onMachine, inArray(issueDispatches.status, ON_MACHINE)))
+    .groupBy(issueDispatches.ruleId, issueDispatchRules.maxConcurrent);
+  const byRule = new Map(rows.map((row) => [row.ruleId, row.total]));
+  return {
+    byRule,
+    total: rows.reduce((sum, row) => sum + row.total, 0),
+    fullRuleIds: rows.flatMap(({ ruleId, maxConcurrent, total }) =>
+      ruleId !== null && maxConcurrent !== null && total >= maxConcurrent ? [ruleId] : [],
+    ),
+  };
 };

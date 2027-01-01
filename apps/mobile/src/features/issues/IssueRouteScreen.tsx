@@ -2,6 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { issueEventSentence } from "@t3tools/client-runtime/issue-presentation";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { mayDeleteFromIssue } from "@t3tools/client-runtime/state/cabricodeIssueAutomation";
 import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { workflowRunsAboutIssue } from "@t3tools/client-runtime/workflows";
@@ -64,6 +65,11 @@ import { ReactionPills } from "../pull-requests/PullRequestReactions";
 import { PullRequestSectionHeading } from "../pull-requests/PullRequestSectionHeading";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 import { usePullRequestConnected } from "../pull-requests/usePullRequestConnected";
+import {
+  CabriCodeIssueAgents,
+  useDeleteFromIssue,
+  useIssueAutomation,
+} from "./CabriCodeIssueAgents";
 import { IssueCommentComposer } from "./IssueCommentComposer";
 import { issueIdentity, issueParamsKey, issueTarget, type IssueParams } from "./issueParams";
 import {
@@ -399,6 +405,8 @@ function IssueCommentCard(props: {
   readonly params: IssueParams;
   readonly comment: IssueComment;
   readonly canReact: boolean;
+  /** Absent for someone who may not. */
+  readonly onDelete?: () => void;
 }) {
   const gt = useGT();
   const { comment } = props;
@@ -410,7 +418,12 @@ function IssueCommentCard(props: {
           : "gap-3 rounded-2xl bg-grouped-card p-3"
       }
     >
-      <View accessible accessibilityRole="header" className="flex-row items-center gap-2">
+      <View
+        // One element would hide the button in it from a screen reader.
+        accessible={props.onDelete === undefined}
+        accessibilityRole="header"
+        className="flex-row items-center gap-2"
+      >
         <PullRequestAvatar actor={comment.author} size={22} />
         <Text className="min-w-0 flex-1 text-sm font-t3-medium" numberOfLines={1}>
           {comment.author?.login ?? gt`Unknown author`}
@@ -423,6 +436,17 @@ function IssueCommentCard(props: {
         <Text className="text-2xs text-foreground-tertiary">
           <RelativeTime timestamp={comment.createdAt} />
         </Text>
+        {props.onDelete ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Delete comment`}
+            hitSlop={12}
+            onPress={props.onDelete}
+            className="active:opacity-60"
+          >
+            <SymbolView name="trash" size={13} tintColorClassName="accent-icon-muted" />
+          </Pressable>
+        ) : null}
       </View>
       <PullRequestMarkdown markdown={comment.body} />
       {comment.reactions !== undefined ? (
@@ -570,6 +594,8 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const { comments, nextCursor, loadingOlder, canLoadOlder } = useAtomValue(pager.view);
   const detail = detailQuery.data;
   const issue: IssueSummary | null = detail ?? params.initialSummary ?? null;
+  const automation = useIssueAutomation(detail?.url ?? "");
+  const { askDeleteIssue, askDeleteComment } = useDeleteFromIssue(detail?.url ?? "");
   const access = useIssueAccess(params, detail);
 
   const loadComments = useAtomCommand(issueEnvironment.comments, { reportFailure: false });
@@ -580,13 +606,25 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const [olderCommentsError, setOlderCommentsError] = useState<string | null>(null);
   const [composerHeight, setComposerHeight] = useState(0);
 
+  const refresh = () =>
+    pager.refresh(registry, () =>
+      pullRefresh.onRefresh(async () => issueEnvironment.oweDetailRefresh(registry, detailAtom)),
+    );
+
   const timeline = detail
     ? [
         ...comments.map((comment) => ({
           key: `c:${comment.id}`,
           at: comment.createdAt,
           content: (
-            <IssueCommentCard params={params} comment={comment} canReact={access?.react === true} />
+            <IssueCommentCard
+              params={params}
+              comment={comment}
+              canReact={access?.react === true}
+              {...(mayDeleteFromIssue(automation, comment)
+                ? { onDelete: () => askDeleteComment(comment.id, () => void refresh()) }
+                : {})}
+            />
           ),
         })),
         ...detail.events.map((event) => ({
@@ -700,6 +738,21 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                       },
                     ]
                   : []),
+                ...(detail && mayDeleteFromIssue(automation, detail)
+                  ? [
+                      {
+                        id: "delete",
+                        title: gt`Delete issue`,
+                        icon: "trash",
+                        destructive: true,
+                        onPress: () =>
+                          askDeleteIssue(detail.displayKey, () => {
+                            refreshIssueLists(target.environmentId);
+                            returnToList();
+                          }),
+                      },
+                    ]
+                  : []),
               ],
             },
           ]}
@@ -717,13 +770,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
             refreshControl={
               <RefreshControl
                 refreshing={pullRefresh.refreshing}
-                onRefresh={() =>
-                  void pager.refresh(registry, () =>
-                    pullRefresh.onRefresh(async () =>
-                      issueEnvironment.oweDetailRefresh(registry, detailAtom),
-                    ),
-                  )
-                }
+                onRefresh={() => void refresh()}
               />
             }
             contentContainerStyle={{
@@ -781,6 +828,9 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                         ) : undefined
                       }
                     />
+                    {automation === null ? null : (
+                      <CabriCodeIssueAgents automation={automation} issueUrl={detail.url} />
+                    )}
                     {detail.linkedPullRequests.length > 0 ? (
                       <LinkedPullRequests params={params} links={detail.linkedPullRequests} />
                     ) : null}

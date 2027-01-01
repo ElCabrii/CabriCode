@@ -1,4 +1,5 @@
 import { INVITATION_HEADER } from "@t3tools/client-runtime/relay";
+import { ALREADY_MEMBER_CODE } from "@t3tools/client-runtime/state/cabricodeAccount";
 import type { CabriCodeInvitationPreview } from "@t3tools/contracts/cabricodeCloud";
 import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
@@ -11,6 +12,7 @@ import {
 } from "../../cloud/cabricodeAuth";
 import { CabriCodeCloudError, readInvitation } from "../../cloud/cabricodeCloudApi";
 import { changeOrganization } from "../../cloud/managedAuth";
+import { AppAddressHint } from "../clerk/CabriCodeCloudAddress";
 import { Button } from "../ui/button";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import {
@@ -27,12 +29,14 @@ const isCloudError = Schema.is(CabriCodeCloudError);
 async function acceptInvitation(invitationId: string): Promise<void> {
   const client = await loadCabriCodeAuthClient();
   const { data, error } = await client.organization.acceptInvitation({ invitationId });
-  if (error) throw CabriCodeAuthRequestError.from(error);
-  await changeOrganization(async () => {
-    const { organizationId } = data.invitation;
-    const active = await client.organization.setActive({ organizationId });
-    if (active.error) throw CabriCodeAuthRequestError.from(active.error);
-  });
+  if (error && error.code !== ALREADY_MEMBER_CODE) throw CabriCodeAuthRequestError.from(error);
+  if (data) {
+    await changeOrganization(async () => {
+      const { organizationId } = data.invitation;
+      const active = await client.organization.setActive({ organizationId });
+      if (active.error) throw CabriCodeAuthRequestError.from(active.error);
+    });
+  }
   window.location.assign("/");
 }
 
@@ -115,6 +119,59 @@ function Invitation({
   const refusal = useProviderRefusal();
   const title = gt`Join ${{ organization: invitation.organizationName }}`;
 
+  if (userEmail === null && invitation.requiresSso) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          title={title}
+          description={
+            <T>
+              This invitation is for <Var>{invitation.email}</Var>. Sign in with your organization's
+              single sign-on to accept it.
+            </T>
+          }
+        />
+        <div className="mt-6 space-y-4">
+          <AuthError>{refusal}</AuthError>
+          <AuthError>{submit.error}</AuthError>
+          <ProviderSignInButtons
+            submit={submit}
+            sole={
+              <Button disabled={submit.pending} onClick={() => void openSignIn()}>
+                <T>Sign in</T>
+              </Button>
+            }
+          />
+        </div>
+      </StandalonePage>
+    );
+  }
+
+  if (userEmail === null && invitation.canCreateAccount === false) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          title={title}
+          description={
+            <T>
+              This invitation is for <Var>{invitation.email}</Var>. Sign in with that account to
+              accept it. If you have none, ask an administrator of this server for an account. The
+              person who invited you cannot create one.
+            </T>
+          }
+        />
+        <div className="mt-6 space-y-4">
+          <AuthError>{refusal}</AuthError>
+          <AuthError>{submit.error}</AuthError>
+          <Button disabled={submit.pending} onClick={() => void openSignIn()}>
+            <T>Sign in</T>
+          </Button>
+        </div>
+        <ProviderSignInButtons submit={submit} />
+      </StandalonePage>
+    );
+  }
+
   if (userEmail === null || (signingUp && submit.pending)) {
     return (
       <StandalonePage>
@@ -170,6 +227,9 @@ function Invitation({
           />
         </AuthForm>
         <ProviderSignInButtons submit={submit} />
+        <div className="mt-6">
+          <AppAddressHint />
+        </div>
       </StandalonePage>
     );
   }
@@ -204,6 +264,7 @@ function Invitation({
           <T>Use another account</T>
         </Button>
       )}
+      <AppAddressHint />
     </Notice>
   );
 }

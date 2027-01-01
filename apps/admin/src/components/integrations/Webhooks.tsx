@@ -1,4 +1,9 @@
-import { CABRICODE_BUDGET_EVENTS, type CabriCodeWebhook } from "@t3tools/contracts/cabricodeAdmin";
+import {
+  CABRICODE_BUDGET_EVENTS,
+  CABRICODE_ISSUE_EVENTS,
+  type CabriCodeWebhook,
+  type CabriCodeWebhookFormat,
+} from "@t3tools/contracts/cabricodeAdmin";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -14,6 +19,7 @@ import { Timestamp } from "../Timestamp";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox, Field, Input, NameField } from "../ui/field";
+import { Select, type SelectOption } from "../ui/select";
 import { Cell, EmptyRow, Table } from "../ui/table";
 import { toast } from "../ui/toast";
 import { HolderName, holderOf, HolderSelect } from "./Holder";
@@ -26,6 +32,20 @@ const EVENT = String.raw`(\*|[a-z0-9_]+(\.[a-z0-9_]+)*(\.\*)?)`;
 const PRESETS = [
   { label: "All events", events: ["*"] },
   { label: "Budget alerts", events: CABRICODE_BUDGET_EVENTS },
+  {
+    label: "Issues and agents",
+    events: [
+      ...CABRICODE_ISSUE_EVENTS,
+      "issue.dispatch_finished",
+      "issue.dispatch_failed",
+      "issue.dispatch_lost",
+    ],
+  },
+];
+
+const FORMATS: ReadonlyArray<SelectOption<CabriCodeWebhookFormat>> = [
+  { value: "json", label: "Signed JSON" },
+  { value: "slack", label: "Slack message" },
 ];
 
 /** Adds to what was typed, except that `*` stands alone. */
@@ -48,7 +68,13 @@ const webhookFields = (fields: FormData) => ({
 
 export const createWebhook = (fields: FormData) =>
   callAdmin((client) =>
-    client.webhooks.create({ payload: { orgId: holderOf(fields), ...webhookFields(fields) } }),
+    client.webhooks.create({
+      payload: {
+        orgId: holderOf(fields),
+        ...webhookFields(fields),
+        format: text(fields, "format") === "slack" ? "slack" : "json",
+      },
+    }),
   );
 export const updateWebhook = (webhookId: string, fields: FormData) =>
   callAdmin((client) =>
@@ -61,9 +87,28 @@ export const testWebhook = (webhookId: string) =>
 
 export function WebhookFields({ webhook }: { readonly webhook?: CabriCodeWebhook }) {
   const [events, setEvents] = useState(webhook?.events.join(", ") ?? "*");
+  const [format, setFormat] = useState(webhook?.format ?? "json");
   return (
     <>
       <NameField defaultValue={webhook?.name} />
+      <div className="flex flex-col gap-1.5">
+        {!webhook && (
+          <Select
+            label="Format"
+            name="format"
+            options={FORMATS}
+            value={format}
+            onChange={setFormat}
+          />
+        )}
+        {format === "slack" && (
+          <p className="text-xs text-muted-foreground">
+            For the incoming webhook of a Slack channel, or of any chat that reads the same. It gets
+            a short message for handoffs, budgets, invitations, dispatches and member changes, and
+            nothing else. Who knows the URL can post there, and administrators see it here.
+          </p>
+        )}
+      </div>
       <Field label="URL">
         <Input
           name="url"
@@ -72,7 +117,11 @@ export function WebhookFields({ webhook }: { readonly webhook?: CabriCodeWebhook
           defaultValue={webhook?.url}
           required
           maxLength={2048}
-          placeholder="https://siem.example.com/ingest"
+          placeholder={
+            format === "slack"
+              ? "https://hooks.slack.com/services/…"
+              : "https://siem.example.com/ingest"
+          }
           autoComplete="off"
         />
       </Field>
@@ -104,7 +153,10 @@ export function WebhookFields({ webhook }: { readonly webhook?: CabriCodeWebhook
         <p className="text-xs text-muted-foreground">
           The actions of the audit log: <code>*</code> is all of them, <code>member.*</code> all
           that start with “member.”. Budgets send <code>analytics.budget_warning</code> and{" "}
-          <code>analytics.budget_exceeded</code>.
+          <code>analytics.budget_exceeded</code>. What happens to issues is not in the audit log, so{" "}
+          <code>*</code> leaves it out: name <code>issue.created</code>,{" "}
+          <code>issue.state_changed</code>, <code>issue.commented</code> or{" "}
+          <code>issue.dispatch_waiting</code>, or <code>issue.*</code> for all.
         </p>
       </div>
       <Checkbox
@@ -155,7 +207,7 @@ function Actions({ webhook }: { readonly webhook: CabriCodeWebhook }) {
         accessibleLabel={`Edit ${name}`}
         size="sm"
         title={`Edit ${name}`}
-        description="The signing secret and the scope stay as they are."
+        description="Its format, scope and signing secret stay as they are. Add another webhook for a different format."
         submitLabel="Save"
         successMessage="Webhook updated"
         onSubmit={(fields) => updateWebhook(id, fields)}
@@ -184,18 +236,23 @@ export function Webhooks() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-prose text-muted-foreground">
           Each event of the audit log is sent as signed JSON to the address you choose, such as your
-          SIEM.
+          SIEM. A Slack channel gets the few that people act on, as short messages.
         </p>
         <FormDialog
           label="Add webhook"
           icon={<PlusIcon aria-hidden />}
           variant="primary"
           title="Add a webhook"
-          description="You get its signing secret once it is added."
+          description="One that gets signed JSON shows its signing secret once it is added."
           successMessage="Webhook added"
           onSubmit={createWebhook}
           onSaved={({ webhook, secret }) =>
-            setCreated({ label: `Signing secret of ${webhook.name}`, secret })
+            // Slack checks no signature.
+            setCreated(
+              webhook.format === "json"
+                ? { label: `Signing secret of ${webhook.name}`, secret }
+                : undefined,
+            )
           }
         >
           <HolderSelect />
@@ -218,7 +275,10 @@ export function Webhooks() {
             {rows.map((webhook) => (
               <tr key={webhook.id}>
                 <Cell className="min-w-56">
-                  <div className="font-medium">{webhook.name}</div>
+                  <div className="flex items-center gap-1.5 font-medium">
+                    {webhook.name}
+                    {webhook.format === "slack" && <Badge>Slack</Badge>}
+                  </div>
                   <div className="font-mono text-xs break-all text-muted-foreground">
                     {webhook.url}
                   </div>

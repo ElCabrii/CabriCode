@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { configuredHostedAppUrl } from "../hostedPairing.ts";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig.ts";
 
 const RELAY_URL = "https://cloud.example.test";
@@ -18,20 +19,24 @@ afterEach(() => {
 });
 
 describe("hasCloudPublicConfig", () => {
-  it("uses the desktop build's cloud only when the frontend has none", () => {
+  it("uses the address the desktop app signs in to, whatever was built in", () => {
     const desktopBridge = {
-      connectConfig: { relayUrl: "https://desktop.example.test" },
+      connectConfig: {
+        relayUrl: "https://desktop.example.test",
+        hostedAppUrl: "https://web.example.test",
+      },
       cloudAuth: {},
     };
     vi.stubGlobal("window", { desktopBridge });
-    expect(resolveCloudPublicConfig().relayUrl).toBe(RELAY_URL);
-
-    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
     expect(resolveCloudPublicConfig().relayUrl).toBe("https://desktop.example.test");
+    expect(configuredHostedAppUrl()).toBe("https://web.example.test");
     expect(hasCloudPublicConfig()).toBe(true);
 
-    vi.stubGlobal("window", { desktopBridge: { ...desktopBridge, connectConfig: null } });
-    expect(hasCloudPublicConfig()).toBe(false);
+    // Nobody entered an address, and a managed policy that allows no cloud.
+    for (const connectConfig of [null, { managedBy: "Example Corp" }]) {
+      vi.stubGlobal("window", { desktopBridge: { ...desktopBridge, connectConfig } });
+      expect(hasCloudPublicConfig()).toBe(false);
+    }
   });
 
   it.each([
@@ -57,6 +62,13 @@ describe("hasCloudPublicConfig", () => {
   ])("in a browser, is limited to the hosted app: %s", (href, enabled) => {
     vi.stubGlobal("window", { location: new URL(href) });
     expect(hasCloudPublicConfig()).toBe(enabled);
+  });
+
+  it("names no hosted app in a build without a cloud", () => {
+    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
+    vi.stubEnv("VITE_HOSTED_APP_URL", "");
+    expect(configuredHostedAppUrl()).toBeUndefined();
+    expect(hasCloudPublicConfig()).toBe(false);
   });
 
   it("needs a desktop shell that can sign in", () => {

@@ -21,7 +21,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { InboxIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   deleteHandoff,
@@ -30,12 +30,13 @@ import {
   setHandoffStatus,
 } from "~/cloud/cabricodeMultiplayer";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { cn } from "~/lib/utils";
 import { useServerConfigs } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
-import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -48,8 +49,8 @@ export function CabriCodeHandoffInbox() {
 
 function HandoffInbox({ count }: { readonly count: number }) {
   const gt = useGT();
-  const m = useMessages();
-  const [view, setView] = useState<HandoffView>("inbox");
+  const [open, setOpen] = useState(false);
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   const label =
     count === 0
       ? gt`Handoffs`
@@ -59,7 +60,7 @@ function HandoffInbox({ count }: { readonly count: number }) {
         )}`;
   return (
     <SidebarMenuItem className="min-w-0 *:max-w-full">
-      <Popover>
+      <Popover open={open} onOpenChange={setOpen}>
         <SharedTooltipTrigger
           render={
             <PopoverTrigger
@@ -77,34 +78,71 @@ function HandoffInbox({ count }: { readonly count: number }) {
           ) : null}
         </SharedTooltipTrigger>
         <PopoverPopup side="top" align="start" padding="compact" width="lg">
-          <div className="flex items-center justify-between gap-2">
-            <PopoverTitle>
-              <T>Handoffs</T>
-            </PopoverTitle>
-            <ToggleGroup
-              size="xs"
-              aria-label={gt`Which handoffs to show`}
-              value={[view]}
-              onValueChange={([next]) => {
-                const chosen = HANDOFF_VIEWS.find((option) => option.view === next);
-                if (chosen) setView(chosen.view);
-              }}
-            >
-              {HANDOFF_VIEWS.map((option) => (
-                <Toggle key={option.view} value={option.view}>
-                  {m(option.label)}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          </div>
-          <HandoffList view={view} />
+          <Handoffs
+            title={
+              <PopoverTitle>
+                <T>Handoffs</T>
+              </PopoverTitle>
+            }
+            listClassName="max-h-96"
+            onOpenThread={() => {
+              setOpen(false);
+              if (isMobile) setOpenMobile(false);
+            }}
+          />
         </PopoverPopup>
       </Popover>
     </SidebarMenuItem>
   );
 }
 
-function HandoffList({ view }: { readonly view: HandoffView }) {
+/** Both lists of handoffs, in the sidebar's popover or on a page of their own. */
+export function Handoffs({
+  title,
+  listClassName,
+  onOpenThread,
+}: {
+  readonly title: ReactNode;
+  readonly listClassName?: string;
+  readonly onOpenThread?: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [view, setView] = useState<HandoffView>("inbox");
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        {title}
+        <ToggleGroup
+          size="xs"
+          aria-label={gt`Which handoffs to show`}
+          value={[view]}
+          onValueChange={([next]) => {
+            const chosen = HANDOFF_VIEWS.find((option) => option.view === next);
+            if (chosen) setView(chosen.view);
+          }}
+        >
+          {HANDOFF_VIEWS.map((option) => (
+            <Toggle key={option.view} value={option.view}>
+              {m(option.label)}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      </div>
+      <HandoffList view={view} className={listClassName} onOpenThread={onOpenThread} />
+    </>
+  );
+}
+
+function HandoffList({
+  view,
+  className,
+  onOpenThread,
+}: {
+  readonly view: HandoffView;
+  readonly className: string | undefined;
+  readonly onOpenThread: (() => void) | undefined;
+}) {
   const m = useMessages();
   const result = useAtomValue(handoffsAtom(view));
   const reload = useAtomRefresh(handoffsAtom(view));
@@ -130,9 +168,9 @@ function HandoffList({ view }: { readonly view: HandoffView }) {
   }
   return (
     <>
-      <ul className="mt-2 max-h-96 divide-y divide-border/60 overflow-y-auto">
+      <ul className={cn("mt-2 divide-y divide-border/60 overflow-y-auto", className)}>
         {loaded.items.map((handoff) => (
-          <HandoffItem key={handoff.id} handoff={handoff} />
+          <HandoffItem key={handoff.id} handoff={handoff} onOpenThread={onOpenThread} />
         ))}
       </ul>
       {loaded.truncated ? (
@@ -144,10 +182,15 @@ function HandoffList({ view }: { readonly view: HandoffView }) {
   );
 }
 
-function HandoffItem({ handoff }: { readonly handoff: CabriCodeHandoff }) {
+function HandoffItem({
+  handoff,
+  onOpenThread,
+}: {
+  readonly handoff: CabriCodeHandoff;
+  readonly onOpenThread: (() => void) | undefined;
+}) {
   const m = useMessages();
   const navigate = useNavigate();
-  const { isMobile, setOpenMobile } = useSidebarMobile();
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
   const known = useServerConfigs().has(handoff.environmentId);
   const setStatus = useAtomCommand(setHandoffStatus, { reportFailure: false });
@@ -186,25 +229,21 @@ function HandoffItem({ handoff }: { readonly handoff: CabriCodeHandoff }) {
       ) : null}
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {known ? (
-          <PopoverClose
-            render={
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false);
-                  void navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(
-                      scopeThreadRef(handoff.environmentId, handoff.threadId),
-                    ),
-                  });
-                }}
-              />
-            }
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              onOpenThread?.();
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(
+                  scopeThreadRef(handoff.environmentId, handoff.threadId),
+                ),
+              });
+            }}
           >
             <T>Open thread</T>
-          </PopoverClose>
+          </Button>
         ) : (
           <span className="me-1 text-2xs text-muted-foreground">
             <T>Connect to its environment to open the thread.</T>

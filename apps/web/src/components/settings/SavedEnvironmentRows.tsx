@@ -59,6 +59,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { isElectron } from "~/env";
 import { useT3ConnectTurnOn } from "~/cloud/useT3ConnectTurnOn";
 import { accessSettingTarget, tunnelOffQuestion } from "@t3tools/client-runtime/access-settings";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -822,7 +823,7 @@ function ConfiguredCloudLinkRow({
         type: "success",
         title: enabled ? gt`Agent activity enabled` : gt`Agent activity disabled`,
         description: enabled
-          ? gt`This environment publishes agent activity to your mobile clients.`
+          ? gt`CabriCode Cloud can now notify your phones and browsers about the agents of this environment.`
           : gt`This environment will stop publishing agent activity.`,
       });
     }
@@ -868,7 +869,7 @@ function ConfiguredCloudLinkRow({
                         : gt`CabriCode Cloud is on. Reachability has not been checked yet.`
                     : managedTunnelOutOfSync
                       ? gt`CabriCode Cloud is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn CabriCode Cloud on to repair it.`
-                      : gt`Make this environment available to your other devices through CabriCode Cloud.`
+                      : gt`Make this environment available to your other devices through CabriCode Cloud. Owners and admins of your organization can also share it with its members.`
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
           managed={managedTunnelActive ? undefined : connectDenial}
@@ -916,8 +917,8 @@ function ConfiguredCloudLinkRow({
           title={setting("publish-agent-activity").title}
           description={
             signedOut
-              ? gt`Sign in to send activity to mobile notifications and Live Activities.`
-              : gt`Send activity to mobile notifications and Live Activities without CabriCode Cloud.`
+              ? gt`Sign in to get notifications about the agents of this environment.`
+              : gt`Tells CabriCode Cloud when an agent needs you, finishes or fails, so that it can notify your phones and browsers.`
           }
           managed={connectDenial}
           control={
@@ -925,7 +926,7 @@ function ConfiguredCloudLinkRow({
               signInButton
             ) : (
               <CloudLinkSwitch
-                ariaLabel={gt`Publish agent activity to mobile clients`}
+                ariaLabel={gt`Publish agent activity`}
                 checked={publishAgentActivity}
                 disabled={switchDisabled || publishNeedsConfigure}
                 disabledReason={disabledReason ?? (publishNeedsConfigure ? configureReason : null)}
@@ -1027,7 +1028,9 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         <EmptyDescription>
           {cloudEnabled
             ? gt`Click “Add environment” to pair another environment, or connect one from CabriCode Cloud.`
-            : gt`Click “Add environment” to pair another environment.`}
+            : isElectron
+              ? gt`Click “Add environment” to pair another environment.`
+              : gt`Click “Add environment” to pair another environment. To use CabriCode Cloud, sign in at your organization's CabriCode address in a browser, or in the desktop or phone app.`}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

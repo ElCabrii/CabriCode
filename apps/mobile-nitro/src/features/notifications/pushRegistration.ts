@@ -1,3 +1,4 @@
+import { CLOUD_SENDS_LIVE_ACTIVITIES } from "@t3tools/client-runtime/state/cabricodeNotifications";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { createRuntimeCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -492,6 +493,7 @@ export function armLiveActivityForLocalWork(input: {
   readonly threadTitle: string;
   readonly projectTitle: string;
 }): void {
+  if (!CLOUD_SENDS_LIVE_ACTIVITIES) return;
   if (Platform.OS !== "ios" || session === null || !isLiveActivitiesEnabled()) return;
   const environmentId = appAtomRegistry.get(liveActivityEnvironmentAtom);
   if (environmentId && environmentId !== input.environmentId) return;

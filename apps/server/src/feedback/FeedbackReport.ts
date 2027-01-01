@@ -225,6 +225,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "cabricode connect login",
   "cabricode connect logout",
   "cabricode connect publish",
+  "cabricode connect redeem",
   "cabricode connect request",
   "cabricode connect request status",
   "cabricode connect request cancel",

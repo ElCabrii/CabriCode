@@ -25,6 +25,7 @@ import { requestHeaders } from "../auth/audit.ts";
 import * as CloudDb from "../db.ts";
 import * as Handoffs from "../multiplayer/Handoffs.ts";
 import * as OrgSkills from "../skills/OrgSkills.ts";
+import * as OrgSecrets from "../sandboxes/OrgSecrets.ts";
 import * as Sandboxes from "../sandboxes/Sandboxes.ts";
 import * as SandboxTemplates from "../sandboxes/SandboxTemplates.ts";
 import { answerRateLimit } from "./cloudApi.ts";
@@ -151,6 +152,9 @@ const layerUsers = HttpApiBuilder.group(
     return handlers
       .handle("list", ({ query }) => asAdmin((caller) => admin.listUsers(caller, query)))
       .handle("create", ({ payload }) => asAdmin((caller) => admin.createUser(caller, payload)))
+      .handle("update", ({ params, payload }) =>
+        asAdmin((caller) => admin.updateUser(caller, params.userId, payload)),
+      )
       .handle("resetPassword", ({ params, payload }) =>
         asAdmin((caller) => admin.resetUserPassword(caller, params.userId, payload)),
       )
@@ -569,6 +573,7 @@ const layerSandboxes = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const templates = yield* SandboxTemplates.SandboxTemplates;
     const sandboxes = yield* Sandboxes.Sandboxes;
+    const secrets = yield* OrgSecrets.OrgSecrets;
     return handlers
       .handle("listTemplates", ({ params }) =>
         asAdmin((caller) =>
@@ -590,6 +595,17 @@ const layerSandboxes = HttpApiBuilder.group(
       )
       .handle("deleteTemplate", ({ params }) =>
         asAdmin((caller) => templates.delete(caller, params)).pipe(Effect.as(DELETED)),
+      )
+      .handle("listSecrets", ({ params }) =>
+        asAdmin((caller) =>
+          secrets.list(caller, params.orgId).pipe(Effect.map((found) => ({ secrets: found }))),
+        ),
+      )
+      .handle("saveSecret", ({ params, payload }) =>
+        asAdmin((caller) => secrets.save(caller, params.orgId, payload)),
+      )
+      .handle("deleteSecret", ({ params }) =>
+        asAdmin((caller) => secrets.delete(caller, params)).pipe(Effect.as(DELETED)),
       )
       .handle("list", ({ query }) => asAdmin((caller) => sandboxes.adminList(caller, query)))
       .handle("stop", ({ params }) =>

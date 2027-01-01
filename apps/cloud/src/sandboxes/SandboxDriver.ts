@@ -63,6 +63,14 @@ export interface CreateRequest {
    * log it, nor an answer to it, which may quote it.
    */
   readonly providerEnv?: Readonly<Record<string, string>>;
+  /** Secrets of the org and of the requester's teams. As secret as `providerEnv`. */
+  readonly organizationEnv?: Readonly<Record<string, string>>;
+  /** What the sandbox links itself with. Worthless once it has, or has ended. */
+  readonly enrollment: {
+    readonly token: string;
+    readonly cloudUrl: string;
+    readonly expiresAt: string;
+  };
 }
 
 export interface StopRequest {
@@ -138,7 +146,7 @@ const makeWebhookSandboxDriver = (
         // The last two come from whatever stands in front of the provisioner.
         return {
           // An error page may quote the request in any form, which no pattern finds for sure.
-          error: request.providerEnv ? withoutAnswer(error) : error,
+          error: request.providerEnv || request.organizationEnv ? withoutAnswer(error) : error,
           mayRun: sent && (status === null || status === 502 || status === 504),
         };
       }

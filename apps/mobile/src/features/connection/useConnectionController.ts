@@ -79,7 +79,9 @@ export function useConnectionController() {
       pairingUrl,
       ...(expectedEnvironmentId === undefined ? {} : { expectedEnvironmentId }),
     });
-  const connectRelayEnvironment = (environment: RelayClientEnvironmentRecord) =>
+  const connectRelayEnvironment = (
+    environment: Pick<RelayClientEnvironmentRecord, "environmentId" | "label">,
+  ) =>
     registerEnvironment(
       new RelayConnectionRegistration({
         target: new RelayConnectionTarget({

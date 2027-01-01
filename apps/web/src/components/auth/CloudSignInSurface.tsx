@@ -22,6 +22,7 @@ import { Button } from "../ui/button";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { AuthError, AuthField, AuthForm, useAuthSubmit } from "./CloudAuthForm";
 import { MfaCodeField } from "./MfaCodeField";
+import { RequestPasswordReset } from "./PasswordReset";
 import {
   ProviderSignInButtons,
   providerReturnHref,
@@ -86,6 +87,7 @@ export function CloudSignInSurface() {
   const [password, setPassword] = useState("");
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [forgotPassword, setForgotPassword] = useState(false);
   const submit = useAuthSubmit();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the cloud once whether it still needs its first account
@@ -257,6 +259,11 @@ export function CloudSignInSurface() {
     );
   }
 
+  // Not a page of its own: what the app that opened this one asked for stays in the address.
+  if (forgotPassword) {
+    return <RequestPasswordReset initialEmail={email} onBack={() => setForgotPassword(false)} />;
+  }
+
   return (
     <StandalonePage>
       <StandalonePageHeader
@@ -272,6 +279,11 @@ export function CloudSignInSurface() {
         submit={submit}
         submitLabel={submit.pending ? gt`Signing in…` : gt`Sign in`}
         onSubmit={enterPassword}
+        secondaryAction={
+          <Button variant="ghost" disabled={submit.pending} onClick={() => setForgotPassword(true)}>
+            <T>Forgot password?</T>
+          </Button>
+        }
       >
         <AuthField
           label={gt`Email`}

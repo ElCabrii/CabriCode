@@ -8,6 +8,7 @@ import {
   type ScheduledTaskId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { readCloudAddressLink } from "@t3tools/shared/cabricodeCloudAddress";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import type { ComponentRef } from "react";
@@ -24,7 +25,10 @@ import {
   resolvePendingThreadPromptLink,
   takeThreadPromptLink,
 } from "../features/prompt-links/threadPromptLink.ts";
-import { finishAccountSignIn } from "../features/settings/T3ConnectProfilePage.tsx";
+import {
+  finishAccountSignIn,
+  offerCloudAddress,
+} from "../features/settings/T3ConnectProfilePage.tsx";
 import { t3Platform } from "../platform/native.ts";
 import { selectForgeList } from "../features/forge/forgeList.tsx";
 import type { TabRoutes } from "../routes.ts";
@@ -619,6 +623,12 @@ export function openAppLink(link: AppLink): void {
       );
       return;
     }
+    case "cabricode-issue":
+      openTabDetail(issuesTab(), "CabriCodeIssueLink", { issueKey: link.issueKey });
+      return;
+    case "handoffs":
+      openTabDetail("Chats", "Handoffs");
+      return;
     case "settings": {
       if (link.screen.name === "ScheduledTaskNew") {
         const environmentId = resolveScheduledTaskEnvironmentId(link.screen.environmentId);
@@ -743,6 +753,11 @@ export function installAppLinks(): void {
     // The answer to a sign-in, which holds a one-time code and names no screen.
     if (/^cabricode(-dev|-preview)?:\/\/auth\/callback\b/.test(url)) {
       void finishAccountSignIn(url);
+      return;
+    }
+    const offered = readCloudAddressLink(url);
+    if (offered !== null) {
+      offerCloudAddress(offered);
       return;
     }
     const link = parseAppLink(url);

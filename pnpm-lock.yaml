@@ -309,6 +309,9 @@ catalogs:
     micromark-util-types:
       specifier: 2.0.2
       version: 2.0.2
+    nodemailer:
+      specifier: 11.2.0
+      version: 11.2.0
     pele:
       specifier: ^1.8.0
       version: 1.8.0
@@ -636,6 +639,9 @@ importers:
       jose:
         specifier: 'catalog:'
         version: 6.2.2
+      nodemailer:
+        specifier: 'catalog:'
+        version: 11.2.0
       pg:
         specifier: 'catalog:'
         version: 8.23.1
@@ -13874,6 +13880,10 @@ packages:
   node-releases@2.0.55:
     resolution: {integrity: sha512-mIrE/Cw9y+9Au6dS5vDKDhQza9YvG6w+ZrS6X+ZzA7yFW/soAeaups4Qzn1bL6g5FVy8WtP79+0j82oPIbqRjQ==}
     engines: {node: '>=18'}
+
+  nodemailer@11.2.0:
+    resolution: {integrity: sha512-JZ4P/tTPelOob20ST41L/4VxkE8PST2lAgTSPsWds0mzy0tT/k3gT7tQiAYrhT72YHIY5wgx4qGGNM/pQgT6Tg==}
+    engines: {node: '>=20.0.0'}
 
   nopt@8.1.0:
     resolution: {integrity: sha512-ieGu42u/Qsa4TFktmaKEwM6MQH0pOWnaB3htzh0JRtx84+Mebc0cbZYN5bC+6WTZ4+77xrL9Pn5m7CV6VIkV7A==}
@@ -27327,6 +27337,8 @@ snapshots:
       es6-promise: 3.3.1
 
   node-releases@2.0.55: {}
+
+  nodemailer@11.2.0: {}
 
   nopt@8.1.0:
     dependencies:

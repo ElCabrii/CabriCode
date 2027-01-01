@@ -662,6 +662,33 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     }).pipe(Effect.provide(layerRelayTest));
   });
 
+  it.effect("registers again on a cold start, as the cloud may not have kept the device", () => {
+    const fetchMock = stubRelayFetch();
+    Constants.expoConfig!.extra = { relay: { url: "https://relay.example.test/" } };
+    const launch = Effect.gen(function* () {
+      __resetAgentAwarenessRemoteRegistrationForTest();
+      setAgentAwarenessRelayTokenProvider(() => Promise.resolve("clerk-token-user-a"), "user-a");
+      yield* runBackgroundOperations();
+    });
+    const sent = () =>
+      fetchMock.mock.calls.filter(([request]) =>
+        (request instanceof Request ? request.url : String(request)).endsWith("/v1/mobile/devices"),
+      ).length;
+
+    return Effect.gen(function* () {
+      yield* launch;
+      const record = registrationRecordStore.current;
+      expect(record).not.toBeNull();
+      expect(sent()).toBe(1);
+
+      yield* launch;
+      expect(registrationRecordStore.current).toEqual(record);
+      expect(sent()).toBe(2);
+      yield* refreshAgentAwarenessRegistration();
+      expect(sent()).toBe(2);
+    }).pipe(Effect.provide(layerRelayTest));
+  });
+
   it.effect("continues queued device registration after a failed auth lookup", () => {
     Constants.expoConfig!.extra = {
       relay: {

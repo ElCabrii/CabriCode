@@ -66,7 +66,7 @@ export const ACCESS_SETTINGS: ReadonlyArray<{
   {
     id: "tunnel",
     label: msg("Managed tunnel"),
-    description: msg("Connect from any network"),
+    description: msg("Connect from any network. Your organization's admins can share the machine."),
   },
   {
     id: "preview",

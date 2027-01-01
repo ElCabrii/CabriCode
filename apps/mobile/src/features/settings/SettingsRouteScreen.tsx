@@ -22,7 +22,6 @@ import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-g
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth, useUser } from "../cloud/cabricodeAuth";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -66,10 +65,6 @@ function useSettingsListPlacement() {
       : (state.routes[list + 1]?.name ?? null);
   });
   return { sidebar, selected };
-}
-
-function SettingsListContent() {
-  return hasCloudPublicConfig() ? <ConfiguredSettingsRouteScreen /> : <LocalSettingsRouteScreen />;
 }
 
 export function SettingsListScreen(props: {
@@ -116,7 +111,7 @@ interface SettingsListSection {
   readonly rows: readonly SettingsListRow[];
 }
 
-function ConfiguredSettingsRouteScreen() {
+function SettingsListContent() {
   const gt = useGT();
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
@@ -148,19 +143,6 @@ function ConfiguredSettingsRouteScreen() {
           label: gt`Notifications`,
           target: "SettingsNotifications",
         },
-      ]}
-    />
-  );
-}
-
-function LocalSettingsRouteScreen() {
-  const gt = useGT();
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  return (
-    <SettingsList
-      connections={[
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
       ]}
     />
   );

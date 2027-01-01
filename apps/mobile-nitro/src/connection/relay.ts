@@ -1,9 +1,9 @@
-import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
+import { DpopProof, MovableRelay } from "@t3tools/client-runtime/relay";
 import { RelayMobileClientId } from "@t3tools/contracts/relay";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { RELAY_URL } from "../cloud/config.ts";
+import { relayUrl } from "../cloud/config.ts";
 import { makeLoadOrCreateProofKey } from "../cloud/dpop.ts";
 import { t3Platform } from "../platform/native.ts";
 
@@ -13,7 +13,7 @@ const layerDpopSigner = DpopProof.layerSigner({
   loadOrCreateKey: Effect.suspend(() => makeLoadOrCreateProofKey(t3Platform())),
 });
 
-export const layer = ManagedRelay.layer({
-  relayUrl: RELAY_URL,
+export const layer = MovableRelay.layer({
+  relayUrl,
   clientId: RelayMobileClientId,
 }).pipe(Layer.provideMerge(layerDpopSigner));

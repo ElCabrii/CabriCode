@@ -62,9 +62,9 @@ Make a second person superadmin under **Users** as soon as you can. They can the
 
 ## 5. Invite your team
 
-Only people you invite can create an account. In the dashboard, open **Organizations**, invite an email address, and send that person the link it shows. It works for 7 days. CabriCode sends no email itself.
+Only people you invite can create an account. In the dashboard, open **Organizations**, invite an email address, and send that person the link it shows. It works for 7 days. If you [set up a mail server](#send-email), the cloud also mails the link.
 
-For someone without an account, a superadmin has to send the invitation. Invitations from an organization's owners and admins only add people who already have one.
+For someone without an account, a superadmin has to send the invitation. Invitations from an organization's owners and admins only add people who already have one. CabriCode tells both sides when that is so: the sender, and the person who opens the link. Someone whose address [has to use single sign-on](#require-single-sign-on) is sent to your identity provider instead. If that adds new people to an organization by itself, anyone's invitation will do.
 
 You can also create an account with a temporary password in **Users**. Pass the password on privately, and ask the person to change it. Pick an organization for them, or invite them to one later.
 
@@ -89,30 +89,38 @@ For your team's side of this, such as sharing conversations and handing off thre
 
 ### Let anyone create an account
 
-`CABRICODE_ALLOW_PUBLIC_SIGNUP=true` in `.env` lets everyone who can reach the address create an account. It is off by default. CabriCode sends no email, so it can't check that an address belongs to the person who enters it. A new account belongs to no organization and can't link machines until someone invites it. Leave it off on a public address, unless you want strangers to have accounts.
+`CABRICODE_ALLOW_PUBLIC_SIGNUP=true` in `.env` lets everyone who can reach the address create an account. It is off by default. CabriCode doesn't check that an address belongs to the person who enters it. A new account belongs to no organization and can't link machines until someone invites it. Leave it off on a public address, unless you want strangers to have accounts.
 
 ## 6. Link your machines
 
-On each machine that runs agents, [install CabriCode](./install.md). Then tell it where your cloud is, and connect:
+On each machine that runs agents, [install CabriCode](./install.md). Then connect it with your cloud's address:
 
 ```bash
-mkdir -p ~/.cabricode
-echo 'T3CODE_RELAY_URL=https://cloud.example.com' >> ~/.cabricode/service.env
-export T3CODE_RELAY_URL=https://cloud.example.com
-cabricode connect
+cabricode connect --cloud cloud.example.com
 ```
 
-The command signs you in, sets up the background service, and links the machine. On a machine without a browser it prints a code to approve on your phone or laptop. The machine only makes outgoing connections, so it needs no open port.
+Without `--cloud`, the command asks for the address. It remembers it, also for `cabricode serve` and the background service. It then signs you in, sets up the background service, and links the machine. On a machine without a browser it prints a code to approve on your phone or laptop. The machine only makes outgoing connections, so it needs no open port.
 
 If the command can't download the background service, for example because there is no release with the version of [your checkout](./install.md#connect-it-to-your-cloud), it says why. On a new machine it still links the machine and prints a command to run the server yourself. The machine is reachable while that command runs. If an older background service is already installed, that service stays as it was, a new link is undone, and the command fails. Fix the cause and run it again.
 
 Then open `https://cloud.example.com` on any device and sign in. Your machines are listed there. Check one with `cabricode connect status`.
 
-### Point your apps at the cloud
+### Enter your address
+
+Every app is the same for every organization, and asks for your cloud's address the first time you sign in: `cloud.example.com`. Your cloud shows it too. Sign in there in a browser, and open your account.
 
 - **Web app**: open `https://cloud.example.com`. The web app that `cabricode` opens on `localhost` has no cloud sign-in: use it only for that one machine.
-- **`cabricode` command**: set `T3CODE_RELAY_URL` as above, and add the `export` line to your shell profile.
-- **Desktop and mobile apps**: the address is part of the build. Copy `.env.example` in the root of the repository to `.env`, set `T3CODE_RELAY_URL` and `T3CODE_HOSTED_APP_URL` to `https://cloud.example.com`, then [build the app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md).
+- **`cabricode` command**: `cabricode connect --cloud cloud.example.com`. `cabricode connect status` shows the address. To move to another cloud, run `cabricode connect logout` first. `T3CODE_RELAY_URL` still works, and wins over an address that you entered.
+- **Desktop app**: enter the address on the first page, or later under **Settings → Environments → This app → CabriCode Cloud address**.
+- **Mobile app**: choose **Sign in** and enter the address.
+
+**Change** or **Change the address** in the account view moves an app to another cloud. It signs you out of the old one, and its environments, themes, and defaults leave the app. The desktop app also unlinks its computer from the old cloud, so your other devices can't reach it there any more: turn CabriCode Cloud on again after you sign in to the new one. If you were signed out, or the old cloud didn't answer, it still lists the computer, and you remove it there. A link such as `cabricode://connect?cloud=cloud.example.com` fills the address in. The app shows it and asks before it uses it.
+
+Update your cloud before the apps. An older cloud can't confirm its address, so the apps refuse it.
+
+If you move from apps with your address built in to the published ones, they find the address by themselves and stay signed in. Two older sign-ins don't say which cloud they belong to: the one in the `mobile-nitro` app, and the one on a machine that only ran `cabricode connect login`. Use this version with your address built in once before you move, or enter the address and sign in again.
+
+To fix the address on computers that your organization manages, set [`connectAddress`](./managed-policy.md) in the policy. You can also build apps with your address in them: copy `.env.example` in the root of the repository to `.env`, set `T3CODE_RELAY_URL` and `T3CODE_HOSTED_APP_URL`, then [build the app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md). People can still change a built-in address.
 
 ## Sign in with your identity provider
 
@@ -165,7 +173,7 @@ Under **Group mappings**, choose which group of your provider gives which role i
 
 ## Ask for a second factor
 
-People who sign in with a password can protect their account with an authenticator app. In the web, desktop, or mobile app they open their account's **Security** page (**Password and sessions** on a phone) and choose to set up **Two-factor authentication**. They get ten backup codes, which are shown once. Each signs them in once without the app.
+People who sign in with a password can protect their account with an authenticator app. In the web or desktop app they open their account's **Security** page, or on a phone their account, and choose to set up **Two-factor authentication**. They get ten backup codes, which are shown once. Each signs them in once without the app.
 
 An organization can require it, and can ask for a new sign-in from time to time. Both are in the organization's settings in the dashboard:
 
@@ -186,24 +194,25 @@ Superadmins can always open the dashboard, so that they can take a setting back.
 
 ## When someone forgets their password
 
-A superadmin opens **Users** and chooses **Reset password**. Make sure it is really them who asks, and pass the new password on privately. This ends their sessions and API keys. People who only use your identity provider have no password here.
+If the cloud can [send email](#send-email), people choose **Forgot password?** on the sign-in page and get a link. It works once, for 30 minutes. The page says the same whether or not the address has an account. A new password ends their sessions, API keys, and command line sign-ins. It doesn't turn off their second factor.
 
-If you are the only superadmin and forgot your own, set a new one on the server, in the `deploy` folder. Replace the address in the second line:
+Without email, a superadmin opens **Users** and chooses **Reset password**. Make sure it is really them who asks, and pass the new password on privately. This ends the same things.
+
+People who only use your identity provider have no password here. Neither do people whose address is in a domain that [has to use single sign-on](#require-single-sign-on), except superadmins: they get no link.
+
+If you are the only superadmin and forgot your own password, print a link on the server, in the `deploy` folder:
 
 ```bash
-read -rsp 'New password: ' NEW_PASSWORD; export NEW_PASSWORD
-EMAIL=you@example.com
-HASH=$(docker compose exec -T -e NEW_PASSWORD cloud node --input-type=module -e \
-  'import { hashPassword } from "better-auth/crypto"; console.log(await hashPassword(process.env.NEW_PASSWORD))')
-docker compose exec -T postgres psql -U cabricode -d cabricode -v email="$EMAIL" -v hash="$HASH" <<'SQL'
-update account set password = :'hash'
-  where provider_id = 'credential' and user_id = (select id from "user" where email = :'email');
-delete from session where user_id = (select id from "user" where email = :'email');
-SQL
-unset NEW_PASSWORD HASH
+docker compose run --rm --no-deps cloud reset-link you@example.com
 ```
 
-Use at least 8 characters. It has to print `UPDATE 1`. On `UPDATE 0`, the address is wrong or the account has no password.
+Open it in a browser and choose a new password. Whoever has the link can do that, so don't share it. The audit log shows that someone made one. The command only works for superadmins. If you lost your second factor too, use a backup code, or ask another superadmin.
+
+## When someone's name or address changes
+
+People change their own name in their account. Only a superadmin can change an email address: open **Users** and choose **Edit**. Check the new address: invitations, password links, and single sign-on go by it. A new address signs the person out everywhere and deletes their API keys. An address that another account has is refused.
+
+If a [directory](#add-and-remove-people-automatically) manages the account, change it there. Its next sync sets the name and address back.
 
 ## Add and remove people automatically
 
@@ -289,16 +298,38 @@ A sandbox is a short-lived machine that a member starts when they need one, and 
 2. In the dashboard, open **Sandboxes** and choose **Create template**. Give it the provisioner's address, a machine, and limits.
 3. Copy the signing secret into the provisioner. It is shown only once. If you lose it, choose **Rotate secret**.
 
-Members then find **Cloud sandboxes** in the web and desktop app under **Settings → Sharing & access**. They pick a template, start a sandbox, and see how it is doing. Viewers can't start one.
+Members then find **Cloud sandboxes** in the web and desktop app under **Settings → Sharing & access**, and on a phone under **Settings → Environments**. They pick a template and start a sandbox. With CabriCode's own image it links itself to their account within seconds of starting, and **Open** connects to it. Viewers can't start one.
 
 - A sandbox stops when nobody has chosen **Extend** for as long as the idle timeout, and at the latest at the end of its longest life. Work that wasn't pushed is lost. CabriCode can't see whether someone is working in it, so set a generous idle timeout.
 - When someone is removed from the organization or banned, their sandboxes stop within a minute or so.
 - Both limits count a person's or the organization's sandboxes from every template.
 - With **Allowed repositories**, members can only start from repositories at or under those addresses.
 - **Keep each person's files from one sandbox to the next** asks the provisioner to give each person a home that outlasts their sandboxes, logins included. It is on by default.
-- **Give it the provider keys of whoever launches it** sends the AI provider keys that the person saved in their account to the provisioner. It is on by default. Turn it off for a provisioner that you don't trust with your team's keys. People save these keys [in their account](./team.md#save-ai-provider-keys-for-sandboxes).
+- **Give it the provider keys of whoever launches it** sends the AI provider keys that the person saved in their account to the provisioner. It is on by default. Turn it off for a provisioner that you don't trust with your team's keys. People save these keys [in their account](./team.md#save-ai-provider-keys-for-sandboxes). Before they start a sandbox they see which keys go along, and can leave them out. The audit log names the keys that went.
+- To let sandboxes clone private repositories, save a git token as `GIT_TOKEN` or `GITHUB_TOKEN`, either [for everyone](#give-sandboxes-your-organizations-secrets) or [in each person's account](./team.md#save-ai-provider-keys-for-sandboxes). CabriCode's own image uses it for the host of the chosen repository. If it can't clone the repository, the member sees that beside the sandbox.
 - **Active instances** lists every sandbox of the organization. **Force stop** ends one that isn't yours.
-- Starting a sandbox gives nobody access to it. To use it in CabriCode, link the machine like [any other](#6-link-your-machines), for example from its image, and share it under **Environments**.
+- A sandbox is the machine of whoever started it, and nobody else has access. They can share it under **Environments**, like any machine. It is unlinked when it stops.
+- A sandbox from another image may not link itself. Then link it like [any other machine](#6-link-your-machines), or add [these steps](#let-a-sandbox-link-itself) to the image.
+- While a [budget](#set-budgets) that pauses automation is used up, the people it covers can't start a sandbox. Those that run go on.
+
+### Give sandboxes your organization's secrets
+
+Some things should not depend on each person, such as a token for your package registry or a shared AI key. In the dashboard, open **Sandboxes → Secrets** and choose **Add secret**. Give it the name of the environment variable, and choose who it is for: everyone, or one team.
+
+- Only templates with **Give it the organization's secrets** get them. This is off by default.
+- CabriCode encrypts the values and never shows them again. The audit log records who saved or deleted one, and the names that each sandbox got.
+- If names collide, a person's own key wins, then the secret of one of their teams, then the one for everyone. If two of their teams have the same name, the team that comes first by name wins. If a person leaves their own keys out, the shared one applies.
+- Whoever works in the sandbox can read the values, and so can the provisioner. Give each token as few rights as you can.
+- Deleting or replacing a secret doesn't reach sandboxes that already run.
+
+### Limit what sandboxes reach
+
+Under **Domains it may reach** in a template, list the domains that its sandboxes need, one per line. `*.example.com` covers every subdomain, but not `example.com` itself. Without a list, a sandbox reaches everything, as before.
+
+- Include your git host, your package registry, and the AI providers that your team uses, for example `github.com`, `registry.npmjs.org`, `api.anthropic.com`, and `api.openai.com`. Your CabriCode server is always allowed.
+- **CabriCode can't enforce the list. The provisioner has to.** One that ignores it gives no protection at all. The Docker provisioner enforces it.
+- The dashboard and the apps show whether the provisioner said that it does: **Network limits enforced**, or **Limits not confirmed**. It is the provisioner's word, and CabriCode can't check it.
+- An allowed domain is also a way out for data. Someone who may reach `github.com` can push to any repository there.
 
 ### Write a provisioner
 
@@ -326,6 +357,12 @@ CabriCode sends `POST` requests with JSON to the template's address. Answer with
     "injectRequesterCredentials": true
   },
   "providerEnv": { "ANTHROPIC_API_KEY": "sk-ant-…" },
+  "organizationEnv": { "NPM_TOKEN": "npm_…" },
+  "enrollment": {
+    "token": "sbxenr_…",
+    "cloudUrl": "https://cloud.example.com",
+    "expiresAt": "2027-01-01T12:30:00.000Z"
+  },
   "callbackUrl": "https://cloud.example.com/v1/sandboxes/0f8c…/callback"
 }
 ```
@@ -333,21 +370,28 @@ CabriCode sends `POST` requests with JSON to the template's address. Answer with
 `repoUrl` and `branch` can be `null`, and `config` only has what the template sets.
 
 - `config.persistentUserVolume` says whether to keep the person's home for their next sandbox. Treat it as `true` when it is missing. Key the volume by `orgId` and `requestedByUserId`, and never give it to anyone else.
-- `providerEnv` holds the AI provider keys of the person who launches, by environment variable, for you to set in their machine alone. It is missing when they saved none, or when the template has `config.injectRequesterCredentials` set to `false`.
+- `providerEnv` holds the AI provider keys of the person who launches, by environment variable, for you to set in their machine alone. It is missing when they saved none or left them out, or when the template has `config.injectRequesterCredentials` set to `false`.
+- `organizationEnv` holds [your organization's secrets](#give-sandboxes-your-organizations-secrets) in the same way. It is missing unless the template asks for them. No name is in both.
+- `enrollment` lets the sandbox [link itself](#let-a-sandbox-link-itself). Pass it on to that machine alone.
+- `config.allowedDomains` is missing unless the template [limits the network](#limit-what-sandboxes-reach). Then the machine may reach these names and nothing else. Your CabriCode server is already in the list. If you can't enforce it, refuse the request, or start the machine and don't claim that you do.
 
-> **Warning:** `providerEnv` holds your team's API keys in plain text. Never log or store it, or the request's body, and never put it on a command line, in an answer, or in `errorMessage`. To receive no keys at all, turn off **Give it the provider keys of whoever launches it** in the template.
+A provisioner from before these fields goes on working, and can ignore the ones it doesn't know.
+
+> **Warning:** `providerEnv`, `organizationEnv`, and `enrollment.token` are secrets in plain text. Never log or store them, or the request's body, and never put them on a command line, in an answer, or in `errorMessage`. To receive no keys at all, turn off both settings in the template.
 
 Answer `200` with your own name for the machine. Leave out `status`, or send `provisioning`, if it isn't up yet:
 
 ```json
-{ "externalId": "vm-42", "status": "running", "environmentId": "optional" }
+{ "externalId": "vm-42", "status": "running", "networkEnforced": true }
 ```
 
-Any other status counts as a refusal. The member sees only that status, and your organization's owners and admins also see the start of your answer as the reason, unless the request had `providerEnv`. If no answer arrives, or CabriCode can't read it, it asks you to `stop` the machine in case it exists.
+Send `networkEnforced: true` only if the machine really can't reach anything outside `allowedDomains`. `environmentId` is optional too, and only a label: a sandbox that links itself replaces it.
+
+Any other status counts as a refusal. The member sees only that status, and your organization's owners and admins also see the start of your answer as the reason, unless the request had `providerEnv` or `organizationEnv`. If no answer arrives, or CabriCode can't read it, it asks you to `stop` the machine in case it exists.
 
 **`stop`** asks you to remove it: `{ "action": "stop", "instanceId", "externalId", "orgId", "templateSlug", "reason" }`. Answer any `2xx` once it is gone or sure to go, and `404` if you don't know it. `externalId` is `null` when CabriCode never got your answer to `create`, so find the machine by `instanceId` too. Without a confirmation, CabriCode asks again every minute for a day.
 
-**To report back**, send `POST` to `callbackUrl` with the `instanceId` from `create` and `status` set to `running`, `stopped`, or `failed`. `externalId`, `environmentId`, and `errorMessage`, which the member sees, are optional. If `create` had `providerEnv`, CabriCode shows a fixed message instead of your `errorMessage`, so look in the provisioner's log. The answer is `204`, or `400` without the right `instanceId`. On `409` the sandbox has already ended, so remove the machine.
+**To report back**, send `POST` to `callbackUrl` with the `instanceId` from `create` and `status` set to `running`, `stopped`, or `failed`. `externalId`, `environmentId`, `networkEnforced`, and `errorMessage`, which the member sees, are optional. If `create` had `providerEnv` or `organizationEnv`, CabriCode shows a fixed message instead of your `errorMessage`, so look in the provisioner's log. The answer is `204`, or `400` without the right `instanceId`. On `409` the sandbox has already ended, so remove the machine.
 
 Requests are signed in both directions, and you should check each one before you trust it. `X-CabriCode-Timestamp` is the time in seconds. `X-CabriCode-Signature-256` is `sha256=` and the hex HMAC-SHA256 of that timestamp, a dot, and the unchanged body. The key is the whole secret, `sbxsec_` included.
 
@@ -382,6 +426,23 @@ async function report(secret, callbackUrl, update) {
 }
 ```
 
+### Let a sandbox link itself
+
+[CabriCode's sandbox image](https://github.com/ElCabrii/CabriCode/blob/main/deploy/homelab/sandbox-provisioner/README.md#the-image) does this already. In another image or a VM, set two variables from `enrollment` and one from the request, and run two commands as the user that runs the agents:
+
+```bash
+export T3CODE_RELAY_URL="…"                          # enrollment.cloudUrl
+export CABRICODE_SANDBOX_INSTANCE_ID="…"             # instanceId
+export CABRICODE_SANDBOX_ENROLLMENT_TOKEN="…"        # enrollment.token
+cabricode connect redeem
+unset CABRICODE_SANDBOX_ENROLLMENT_TOKEN
+cabricode serve
+```
+
+The machine is then linked to whoever started the sandbox, in the template's organization. The token works for this sandbox and the first machine that uses it, and for 30 minutes at most. That machine can run `redeem` again until it is linked. The token stops working when the sandbox ends, and it can't take over a machine that somebody else has linked.
+
+If your start script also clones the repository, do that before `redeem`, and set `CABRICODE_SANDBOX_REPO_PROBLEM` when it went wrong, so that the member sees it: `not_cloned`, `branch_missing`, or `kept` for a clone from an earlier sandbox that you left as it was.
+
 ## Keep shared machines when people leave
 
 A machine belongs to whoever linked it, and stops working in the organization when they leave. For a build server or another shared machine, open **Environments** in the dashboard, choose **Ownership**, and set it to **Org-owned**. When its owner leaves, it then goes to another owner of the organization, or to an admin if there is none, and everyone else keeps their access.
@@ -396,7 +457,7 @@ A machine belongs to whoever linked it, and stops working in the organization wh
 
 - Linked machines then report counts per day and model, starting with the last 7 days. They never report prompts, code, file paths, or thread titles.
 - Only agents that have [**Show in Usage**](./usage.md) turned on are counted, including sessions run outside CabriCode. Tell your team before you turn this on.
-- All usage of a machine counts for its owner, also when someone else uses it through a grant.
+- All usage of a machine counts for its owner, also when someone else uses it through a grant. Someone who works only on other people's machines therefore looks dormant under **Seat adoption**.
 - A machine can take an hour to notice that you turned it on. It reports every 15 minutes while it is connected.
 - Costs are estimates at list prices, not what your provider bills you.
 
@@ -409,12 +470,14 @@ Turning it off stops new reports and keeps what is there. **Export CSV** and **E
 Under **Analytics → Budgets & Alerts**, an owner or admin sets what the organization, a team, or a person may spend in a month, in dollars, tokens, or both. Budgets need usage analytics turned on.
 
 - Prefer dollars. A token budget counts everything: input, output, and what agents read from and write to the provider's cache. Cached tokens are cheap and often most of the total, so a limit in tokens is reached long before it costs much.
-- A budget never blocks work. With **Soft wall** on, the people it covers see a banner in the app once it is nearly used up, and again when it is used up. They can dismiss it.
+- A budget never stops work that runs. With **Soft wall** on, the people it covers see a banner in the app once it is nearly used up, and again when it is used up. They can dismiss it.
+- With **Pause automation** on, [rules](#hand-issues-to-agents) start no more agents on the machines of the people it covers once it is used up. They start again when the month ends or you raise the limit. The people it covers can't start [sandboxes](#let-your-team-launch-sandboxes) either until then. Agents that already work go on, and so do threads that people start themselves. It is off at first.
+- Usage of a shared machine counts for its owner. So a budget for a person or a team misses what they do on someone else's machine.
 - Everyone in the organization sees the banner of a budget for the whole organization, with its total. Nobody sees the spending of another team or person.
 - Months start and end in UTC. A team counts what its current members used in the month.
 - Each budget sends two alerts a month at most: `analytics.budget_warning` and `analytics.budget_exceeded`. Raising a limit doesn't send them again before the next month.
 
-To get the alerts, [add a webhook](#send-audit-events-to-your-own-tools) and choose **Budget alerts** under its events. Slack and PagerDuty expect their own message format, so send the webhook to an automation that turns our JSON into theirs.
+To get the alerts, [add a webhook](#send-audit-events-to-your-own-tools) and choose **Budget alerts** under its events. For a Slack channel, choose **Slack message** as the format. PagerDuty expects its own, so send the webhook to an automation that turns our JSON into it. Owners and admins also get the alerts as [notifications](./remote-access.md#mobile-notifications), and by email if your cloud sends any.
 
 ## Hand issues to agents
 
@@ -424,17 +487,35 @@ A dispatch rule gives an issue to an agent on one of your machines. Owners and a
 2. In CabriCode on that machine, [connect the project](./issues.md#connect-a-project) the agent should work in to the scope.
 3. In the dashboard, choose **Create rule**. Pick when it runs, the machine, and the prompt. Leave the provider and model empty to use the project's defaults.
 
-The agent works in a new worktree, and its thread is linked to the issue. **Recent dispatches** shows what was handed over and why something failed. You can cancel work that no machine has taken yet; after that, stop the thread on the machine.
+A rule can run:
+
+- **By hand.** People choose [**Hand to an agent**](./issues.md#hand-an-issue-to-an-agent) on an issue.
+- **When an issue is created.**
+- **When a label is added.** Labels that an issue has from the start count too.
+- **On a schedule.** Choose the time, the days, and the time zone. Each run works on an issue with the rule's name. The next run uses that issue again while it is open, and files a new one once it is closed. If the machine is offline, the agent starts when it is back. If the cloud was down at that time, the rule runs once when it is back.
+
+The agent works in a new worktree, and its thread is linked to the issue. **Recent dispatches** shows how each run goes, its result and pull requests, and why one failed. You can cancel work that no machine has taken yet; after that, stop the thread on the machine.
 
 - For a machine that belongs to one person, only they and people with operate access can make or start a rule. To let everyone's rules use it, make it [org-owned](#keep-shared-machines-when-people-leave). **Enforce sandbox-only sharing** undoes that: then only whoever the machine belongs to can make and start a rule for it, and messages from Slack or a script start none.
 - The issue's text becomes part of the prompt. Be careful with rules that run on every new issue if people you don't trust can file them.
-- A rule starts at most 60 agents an hour, and one at a time on the same issue.
+- A rule has at most 3 agents at work at once, and a machine 4. The rest waits in order. Change the first in the rule, and the second under **Environments → Agents**. It stays when the machine is linked again. An agent that waits for a person keeps its place.
+- A rule works on an issue with one agent at a time. By itself, it starts at most 60 agents an hour.
+- The result is the last message of the agent, cut to 2,000 characters, without home folders and the secrets we recognize. Everyone who can read the issue sees it, so tell agents in the prompt what not to write.
+
+If no agent comes:
+
+- **Recent dispatches** lists each time a rule was skipped and why, for 30 days.
+- **Machine has not opted in** on a rule means that step 1 is missing on its machine.
+- **Machine went silent** means that nobody has heard from the machine for a day, or that it was unlinked. The rule can then run on the issue again. If the same machine comes back or is linked again, so does the run.
+- A machine with an older CabriCode only reports that it started. Update it to see how its runs end.
 
 ### File issues from Slack or a script
 
 Under **ChatOps webhooks**, choose **Add webhook**. It can also run a dispatch rule on each issue it files.
 
 **Slack:** create a Slack app, copy its **Signing Secret** from **Basic Information**, and enter it when you add the webhook. Then paste the webhook's address into the app as the Request URL of a slash command, or of **Event Subscriptions** with the `app_mention` event. The first line of a message becomes the title, and the rest the description.
+
+If an agent starts, whoever sent the slash command gets its result in Slack. Slack allows that for only 30 minutes: when the agent still works after 25, they are told so, and the result is on the issue alone. Mentions of the app get no answer.
 
 **Generic HMAC:** copy the signing secret, which is shown only once. Sign the time, a dot, and the body:
 
@@ -454,7 +535,7 @@ Entries of the audit log are deleted after 365 days. To change that, set `CABRIC
 
 To keep entries for longer, [send them to your own tools](#send-audit-events-to-your-own-tools), or export them from time to time.
 
-An organization's owners and admins see only what happened in their organization. Sign-ins, password and two-factor changes, and changes to someone's account or AI provider keys belong to no organization. Only superadmins see those, in the audit log of the whole instance. To watch sign-ins in your own tools, a superadmin has to add the webhook or token for the whole instance.
+An organization's owners and admins see only what happened in their organization. Sign-ins, password and two-factor changes, and changes to someone's account or AI provider keys belong to no organization. Only superadmins see those, in the audit log of the whole instance. One person can be in several organizations, so an entry about their account would tell one organization's admins what they do in another. To watch sign-ins in your own tools, a superadmin has to add the webhook or token for the whole instance.
 
 ## Send audit events to your own tools
 
@@ -471,7 +552,11 @@ Your receiver should check each request before it trusts it:
 - `X-CabriCode-Signature-256` is `sha256=` and the hex HMAC-SHA256 of the `X-CabriCode-Timestamp` header, a dot, and the unchanged body. The key is the whole secret, `whsec_` included. Refuse a timestamp that is more than a few minutes old.
 - `X-CabriCode-Delivery` stays the same when a delivery is repeated. Ignore one you already have.
 
+Issues have events of their own, which are not in the audit log: `issue.created`, `issue.state_changed`, `issue.commented`, and `issue.dispatch_waiting`. A webhook for all events doesn't get them. Choose **Issues and agents**, or name them or `issue.*`. They hold the key of the issue, never its text. `issue.dispatch_finished` and `issue.dispatch_failed` are in the audit log as well.
+
 A delivery that fails is tried five times in about 13 minutes. After that, choose **Replay** within 30 days.
+
+**For a Slack channel**, create an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/) in Slack, and choose **Slack message** as the format when you add its address. The channel gets one short line for each handoff, budget alert, invitation, issue that goes to an agent, and change of a member. Other events are not sent there. The format can't be changed later: add another webhook instead. Slack checks no signature, so there is no signing secret: whoever has the address can post to the channel, and the owners and admins of the organization can see it.
 
 **A compliance token** lets a tool read the audit log, environments, members, policies and skills, or usage, and change nothing:
 
@@ -481,6 +566,34 @@ curl -H "Authorization: Bearer $TOKEN" \
 ```
 
 One export holds the newest 10,000 events. A token keeps working when the person who created it leaves, so revoke the ones you no longer need.
+
+## Send notifications
+
+[Notifications in the browser](./remote-access.md#mobile-notifications) work without any setup. The cloud makes its own key for them the first time someone needs it. It has to reach the internet, because browsers receive push through a service of their maker.
+
+After a change in `.env`, run `docker compose up -d`. If only some of the settings of a group are there, the cloud does not start, and its log names the one that is missing.
+
+### Send email
+
+Use any mail server that takes SMTP:
+
+```bash
+CABRICODE_SMTP_URL=smtps://user:password@smtp.example.com:465
+CABRICODE_SMTP_FROM="CabriCode <cabricode@example.com>"
+```
+
+For port 587 write `smtp://`. Write special characters in the name or password as in a web address, such as `%40` for `@`.
+
+The cloud then mails invitations and links for [forgotten passwords](#when-someone-forgets-their-password), and tells people about handoffs, assigned issues, budgets, and access to their machines. Everyone can change what they get. An address gets at most 5 invitations a day, and a person at most 30 mails an hour. Mails contain titles and names, no remote images, and nothing that tells you whether someone read them.
+
+### Push to the mobile app
+
+Apple and Google deliver push only for an app that is signed with your own account, so this needs an app that you [build yourself](./install.md#mobile-app). Without it the app hides its push switches and says why. Your team can use the web app on the phone's Home Screen instead.
+
+- **iPhone and iPad**: in your Apple Developer account, create a key for the Apple Push Notifications service. Set `CABRICODE_APNS_TEAM_ID`, `CABRICODE_APNS_KEY_ID`, `CABRICODE_APNS_PRIVATE_KEY` (the content of the `.p8` file on one line, with `\n` for each line break), and `CABRICODE_APNS_BUNDLE_IDS`, the bundle ID of your app.
+- **Android**: in your Firebase project, register the package name of your app and build the app with its `google-services.json`. Create a key for a service account that may send messages. Set `CABRICODE_FCM_SERVICE_ACCOUNT` to the content of that key's JSON file on one line, and `CABRICODE_FCM_PACKAGE_NAMES` to the package name.
+
+Separate several bundle IDs or package names with commas. Put single quotes around the private key and the JSON in `.env`.
 
 ## Use your own reverse proxy
 
@@ -575,7 +688,7 @@ docker compose exec -T postgres pg_restore -U cabricode -d cabricode --clean --i
 docker compose up -d
 ```
 
-**Don't replace `BETTER_AUTH_SECRET` in place.** Follow [Change the secrets](#change-the-secrets) instead. It encrypts the key that your linked machines trust, the client secrets of single sign-on, the secrets of authenticator apps, the keys that sign policies, the signing secrets of webhooks, ChatOps webhooks, and sandbox templates, the AI provider keys that people saved, and webhooks that wait for a machine. With another value, the cloud doesn't start until you put the old one back. If the old one is lost, you can't recover any of them: every machine has to be linked again, every client secret entered again in the dashboard, two-factor authentication reset for everyone who uses it, every policy's signing key rotated, with its new bootstrap file installed, every webhook added again, the secret of every ChatOps webhook and sandbox template replaced, and every AI provider key saved again.
+**Don't replace `BETTER_AUTH_SECRET` in place.** Follow [Change the secrets](#change-the-secrets) instead. It encrypts the key that your linked machines trust, the client secrets of single sign-on, the secrets of authenticator apps, the keys that sign policies, the signing secrets of webhooks, ChatOps webhooks, and sandbox templates, the AI provider keys that people saved, the secrets that an organization or a team shares with its sandboxes, the key for browser notifications, and webhooks that wait for a machine. With another value, the cloud doesn't start until you put the old one back. If the old one is lost, you can't recover any of them: every machine has to be linked again, every client secret entered again in the dashboard, two-factor authentication reset for everyone who uses it, every policy's signing key rotated, with its new bootstrap file installed, every webhook added again, the secret of every ChatOps webhook and sandbox template replaced, every AI provider key and shared sandbox secret saved again, and the key for browser notifications [deleted](#if-the-old-value-leaked).
 
 ## Change the secrets
 
@@ -623,7 +736,14 @@ Don't wait in step 5. Whoever has the value and a copy of the database, or of a 
   Everyone has to sign in again, and the cloud then makes a new key. Linked machines stay linked. Afterwards, look through the audit log. If someone else used an account, choose **Revoke sessions** for it in **Users**: that also ends its API keys and what it has open on machines.
 
 - **The mint key**: [rotate it](#rotate-the-mint-key) and revoke the old one.
+- **Browser notifications**: delete their key in the `deploy` folder. The cloud makes a new one by itself. Each browser gets notifications again once CabriCode was opened there.
+
+  ```bash
+  docker compose exec -T postgres psql -U cabricode -d cabricode -c 'delete from cabricode_vapid_keys;'
+  ```
+
 - **Sandbox templates**: choose **Rotate secret** on each, and give the new one to its provisioner.
+- **Sandbox secrets**: replace each token under **Sandboxes → Secrets** where it was issued, and save the new one.
 - **Single sign-on**: create new client secrets at your identity provider, and enter them in the dashboard.
 - **Two-factor authentication**: have everyone set it up again.
 - **Policies**: rotate the signing keys, and install the new bootstrap files.
@@ -650,6 +770,7 @@ docker compose up -d
 ```
 
 - `git pull` updates the Compose file and the Caddyfile, and the other two commands the images. If you build from source, run `docker compose up -d --build` instead of the last two.
+- If you run sandboxes with the Docker provisioner, run `git pull`, `docker compose up -d --build` in its folder, and `docker pull ghcr.io/elcabrii/cabricode-sandbox:latest` on its host too. Otherwise new sandboxes keep the old version of CabriCode and of the agents.
 - The database is updated before the new version starts. Machines and apps reconnect by themselves.
 - To go back to an older version, set it in `CABRICODE_VERSION` and [restore the backup](#backups) you made with it. An older version can't read a database that a newer one updated.
 

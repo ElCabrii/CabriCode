@@ -1,7 +1,11 @@
-import { ServerIcon, ShieldIcon, SmartphoneIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { ExternalLinkIcon, ServerIcon, ShieldIcon, SmartphoneIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
+import { cabricodeAccount } from "../../cloud/cabricodeAccount";
 import { useCabriCodeAuth } from "../../cloud/cabricodeAuth";
 import { Button } from "../ui/button";
 import {
@@ -16,6 +20,7 @@ import {
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { AccountSecurityPage } from "./AccountSecurityPage";
+import { CloudAddressLine } from "./CabriCodeCloudAddress";
 import { MobileClientsUserProfilePage } from "./MobileClientsUserProfilePage";
 import { T3ConnectUserProfilePage } from "./T3ConnectUserProfilePage";
 
@@ -67,6 +72,9 @@ function AccountDialog({
   const gt = useGT();
   const m = useMessages();
   const [signingOut, setSigningOut] = useState(false);
+  const dashboardUrl = Option.getOrNull(
+    AsyncResult.value(useAtomValue(cabricodeAccount.activeOrgAtom)),
+  )?.dashboardUrl;
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -107,7 +115,17 @@ function AccountDialog({
         <DialogPanel>
           {T3_CONNECT_ACCOUNT_PAGES.find(({ url }) => url === page)?.content}
         </DialogPanel>
-        <DialogFooter>
+        <DialogFooter className="items-center">
+          <CloudAddressLine />
+          {dashboardUrl === undefined ? null : (
+            <Button
+              variant="outline"
+              render={<a href={dashboardUrl} target="_blank" rel="noopener noreferrer" />}
+            >
+              <ExternalLinkIcon />
+              <T>Open dashboard</T>
+            </Button>
+          )}
           <Button variant="outline" disabled={signingOut} onClick={() => void handleSignOut()}>
             <T>Sign out</T>
           </Button>

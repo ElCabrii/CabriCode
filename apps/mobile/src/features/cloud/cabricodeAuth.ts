@@ -1,11 +1,10 @@
 import { expoClient } from "@better-auth/expo/client";
 import { MarkedText, translatableMessage } from "@t3tools/client-runtime/errors";
-import { type CabriCodeSessionPort, INVITATION_HEADER } from "@t3tools/client-runtime/relay";
+import type { CabriCodeSessionPort } from "@t3tools/client-runtime/relay";
 import {
   buildNativeSignInUrl,
   createNativeSignIn,
   parseNativeSignInCallbackUrl,
-  readMfaChallenge,
   SIGN_IN_REFUSALS,
 } from "@t3tools/client-runtime/state/cabricodeAccount";
 import {
@@ -13,7 +12,6 @@ import {
   type CabriCodeAdminInvitationCreateInput,
 } from "@t3tools/contracts/cabricodeAdmin";
 import { CabriCodeInvitationPreview } from "@t3tools/contracts/cabricodeCloud";
-import { CABRICODE_MFA_COMPLETE_PATH } from "@t3tools/contracts/cabricodeSignIn";
 import { createAuthClient } from "better-auth/client";
 import { jwtClient, organizationClient } from "better-auth/client/plugins";
 import * as Schema from "effect/Schema";
@@ -51,7 +49,7 @@ function makeAuthClient(relayUrl: string) {
   });
 }
 
-// Build-time constant: null when this build has no cloud config.
+// Fixed for this run: another address restarts the app. Null until one is known.
 const relayUrl = resolveCloudPublicConfig().relay.url;
 const authClient = relayUrl === null ? null : makeAuthClient(relayUrl);
 
@@ -103,7 +101,7 @@ export async function getJwt(): Promise<string | null> {
   }
 }
 
-/** Null when this build has no cloud config. */
+/** Null while the app knows no cloud address. */
 export const cabriCodeSessionPort: CabriCodeSessionPort | null =
   authClient === null
     ? null
@@ -147,41 +145,6 @@ export function useUser() {
   return { user: useSyncExternalStore(subscribeToSession, readAuthState).user };
 }
 
-/** Resolves with a challenge for `completeMfa` when the account also wants a code, or null. */
-async function signInWithPassword(input: { readonly email: string; readonly password: string }) {
-  return readMfaChallenge(await answered(configuredClient().signIn.email(input)));
-}
-const signIn = { email: signInWithPassword };
-
-/** The answer sets the session cookie, which the Expo client stores. */
-export const completeMfa = (challengeToken: string, code: string) =>
-  answered(
-    configuredClient().$fetch<unknown>(`${relayUrl}${CABRICODE_MFA_COMPLETE_PATH}`, {
-      method: "POST",
-      body: { challengeToken, code },
-    }),
-  );
-
-/** Whether another code may be tried. Any other refusal needs the password once more. */
-export const isWrongMfaCode = (error: unknown) =>
-  isCloudAuthError(error) && error.code === "INVALID_MFA_CODE";
-
-const signUp = {
-  email: (input: {
-    readonly name: string;
-    readonly email: string;
-    readonly password: string;
-    readonly invitationId: string;
-  }) => {
-    const { invitationId, ...account } = input;
-    return answered(
-      configuredClient().signUp.email(account, {
-        headers: { [INVITATION_HEADER]: invitationId },
-      }),
-    );
-  },
-};
-
 /** Signs this device out even when the server cannot be told: the client drops its session first. */
 export const signOut = () =>
   answered(configuredClient().signOut()).then(
@@ -189,8 +152,8 @@ export const signOut = () =>
     () => undefined,
   );
 
-/** Signs in on the web app in the system browser. Resolves without a session when it is closed. */
-export async function signInInBrowser(providerId?: string): Promise<void> {
+/** Signs in on the web app in the system browser. Resolves with false when that is closed first. */
+export async function signInInBrowser(providerId?: string): Promise<boolean> {
   const appUrl = configuredHostedAppUrl();
   const scheme = [Constants.expoConfig?.scheme].flat()[0];
   if (appUrl === null || scheme === undefined) throw cloudAuthError({});
@@ -204,7 +167,7 @@ export async function signInInBrowser(providerId?: string): Promise<void> {
     }),
     `${scheme}://auth/callback`,
   );
-  if (result.type !== "success") return;
+  if (result.type !== "success") return false;
   const token = parseNativeSignInCallbackUrl(result.url, { scheme, state });
   if (token === null) throw cloudAuthError({ status: 400 });
   // The answer sets the session cookie, which the Expo client stores.
@@ -214,6 +177,7 @@ export async function signInInBrowser(providerId?: string): Promise<void> {
       body: { token, state, code_verifier: codeVerifier },
     }),
   );
+  return true;
 }
 
 const decodeCreatedInvitation = Schema.decodeUnknownPromise(CabriCodeAdminInvitationCreated);
@@ -248,36 +212,4 @@ export async function previewInvitation(id: string) {
       : error;
   });
   return decodeInvitationPreview(preview);
-}
-
-/**
- * Creates the invited account, or signs in to it when that email already has one. Resolves with a
- * challenge for `completeMfa` when that account also wants a code, or null.
- */
-export async function authenticateInvitee(input: {
-  readonly invitation: CabriCodeInvitationPreview;
-  readonly name: string;
-  readonly password: string;
-}) {
-  const { invitation, name, password } = input;
-  try {
-    await signUp.email({ name, email: invitation.email, password, invitationId: invitation.id });
-    return null;
-  } catch (error) {
-    if (!(isCloudAuthError(error) && error.code?.startsWith("USER_ALREADY_EXISTS"))) {
-      throw error;
-    }
-    return signIn.email({ email: invitation.email, password });
-  }
-}
-
-export async function acceptInvitation(invitation: CabriCodeInvitationPreview) {
-  const { organization } = configuredClient();
-  try {
-    await answered(organization.acceptInvitation({ invitationId: invitation.id }));
-  } catch (error) {
-    // Signing up with an invitation can already have accepted it.
-    const joined = await answered(organization.list()).catch(() => null);
-    if (!joined?.some(({ name }) => name === invitation.organizationName)) throw error;
-  }
 }

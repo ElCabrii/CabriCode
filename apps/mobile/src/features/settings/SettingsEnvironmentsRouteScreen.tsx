@@ -22,6 +22,7 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { useConnectionController } from "../connection/useConnectionController";
+import { SandboxesSection } from "../cloud/SandboxesSection";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import {
   SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
@@ -128,6 +129,8 @@ export function SettingsEnvironmentsRouteScreen() {
         <ScrollView
           alwaysBounceVertical
           contentInsetAdjustmentBehavior="automatic"
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           className="flex-1"
           contentContainerClassName="gap-6 px-5 pt-4"
@@ -180,6 +183,13 @@ export function SettingsEnvironmentsRouteScreen() {
                 />
               )}
             </SettingsSection>
+          )}
+          {SHOWCASE_ENABLED ? null : (
+            <SandboxesSection
+              onOpenEnvironment={(environmentId) =>
+                navigation.navigate("SettingsEnvironmentDetail", { environmentId })
+              }
+            />
           )}
           {catalog.entries.size < 2 ? null : (
             <SettingsSection

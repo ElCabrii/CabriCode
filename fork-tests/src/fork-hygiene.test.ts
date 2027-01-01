@@ -7,7 +7,6 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CABRICODE_TRIAGE_PLAYBOOK } from "../../apps/server/src/triage/triagePrompt.ts";
-import { parseInvitationId } from "../../packages/client-runtime/src/relay/cabricodeInvitation.ts";
 
 const ROOT = NodePath.resolve(import.meta.dirname, "../..");
 
@@ -181,25 +180,19 @@ it("sends nobody in the user guides to T3 Code's command, folder or addresses", 
     ).toBe(true);
 });
 
-it("invites with links that every client can read", () => {
+it("invites with links that the web app reads", () => {
   // The cloud makes the link's path, which nothing on the way to the person may rebuild.
-  const path = /invitePath: `(\/accept-invitation\?id=)\$\{id\}`/.exec(
-    read("apps/cloud/src/admin/AdminService.ts"),
+  const path = /invitePathOf = \(id: string\) => `(\/accept-invitation\?id=)\$\{id\}`/.exec(
+    read("apps/cloud/src/notifications/invitations.ts"),
   );
   expect(path, "the path that the cloud answers an invitation with").not.toBeNull();
-  // Ids are case-sensitive.
-  expect(parseInvitationId(`https://cloud.example.com${path![1]}AbC123xyz`)).toBe("AbC123xyz");
   expect(read("apps/web/src/components/clerk/InviteMember.tsx")).toContain(
     "new URL(created.invitePath, configuredHostedAppUrl() ?? window.location.origin)",
   );
-  for (const client of [
-    "apps/mobile/src/features/cloud/AccountView.tsx",
-    "apps/mobile-nitro/src/features/settings/AccountSignInForm.tsx",
-  ]) {
-    expect(read(client), client).toMatch(
-      /import \{[^}]*\bparseInvitationId\b[^}]*\} from "@t3tools\/client-runtime\/relay"/,
-    );
-  }
+  // Phones open the link in the browser too, so this page is the only reader.
+  expect(read("apps/web/src/components/auth/AcceptInvitationSurface.tsx")).toContain(
+    'new URLSearchParams(window.location.search).get("id")',
+  );
 });
 
 describe("the Red Zone", () => {

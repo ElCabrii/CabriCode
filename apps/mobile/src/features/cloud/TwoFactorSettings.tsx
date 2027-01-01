@@ -18,7 +18,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { cabricodeAccount, runAccountCommand, useRequest } from "./cabricodeAccount";
 
-export function MfaCodeField(props: {
+function MfaCodeField(props: {
   readonly value: string;
   readonly onChange: (code: string) => void;
   readonly editable: boolean;

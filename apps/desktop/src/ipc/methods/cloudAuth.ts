@@ -1,3 +1,4 @@
+import { DesktopCloudAddressResult, DesktopConnectConfig } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -38,5 +39,22 @@ export const signOut = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.cloudAuth.signOut")(function* () {
     yield* (yield* DesktopCabriCodeAuth.DesktopCabriCodeAuth).signOut;
+  }),
+});
+
+export const getConnectConfig = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.CLOUD_AUTH_GET_CONNECT_CONFIG_CHANNEL,
+  result: Schema.NullOr(DesktopConnectConfig),
+  handler: Effect.fn("desktop.ipc.cloudAuth.getConnectConfig")(function* () {
+    return yield* (yield* DesktopCabriCodeAuth.DesktopCabriCodeAuth).connectConfig;
+  }),
+});
+
+export const setAddress = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CLOUD_AUTH_SET_ADDRESS_CHANNEL,
+  payload: Schema.String,
+  result: DesktopCloudAddressResult,
+  handler: Effect.fn("desktop.ipc.cloudAuth.setAddress")(function* (address) {
+    return yield* (yield* DesktopCabriCodeAuth.DesktopCabriCodeAuth).setAddress(address);
   }),
 });

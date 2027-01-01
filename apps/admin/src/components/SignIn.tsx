@@ -2,15 +2,17 @@ import {
   CABRICODE_MFA_COMPLETE_PATH,
   CabriCodeMfaChallenge,
 } from "@t3tools/contracts/cabricodeSignIn";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { type ComponentProps, type SubmitEvent, useState } from "react";
 
 import { authClient, authProblem, recheckSession } from "../lib/auth";
+import { requestPasswordReset } from "../lib/adminApi";
 import { text } from "../lib/formFields";
-import { signInProvidersQuery } from "../lib/queries";
+import { passwordResetQuery, signInProvidersQuery } from "../lib/queries";
 import { forgetSsoProblem, ssoProblem, startSso } from "../lib/sso";
 import { CenteredPage } from "./CenteredPage";
+import { ErrorNotice } from "./QueryState";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Field, Input } from "./ui/field";
@@ -115,10 +117,62 @@ export function TwoFactorStep({
   );
 }
 
+/** Asks for the mail with the link, or says who can help on a server that sends none. */
+export function ForgotPassword({ onBack }: { readonly onBack: () => void }) {
+  // When this answer fails, sending the form says what is wrong.
+  const { data: sendsEmail = true } = useQuery(passwordResetQuery);
+  const request = useMutation({ mutationFn: requestPasswordReset });
+  const back = (
+    <Button variant="ghost" onClick={onBack}>
+      Back to sign in
+    </Button>
+  );
+  return (
+    <CenteredPage>
+      <title>Forgot password | CabriCode Admin</title>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-xl leading-tight font-semibold">
+          {request.isSuccess ? "Check your email" : "Forgot your password?"}
+        </h1>
+        <p className="text-muted-foreground">
+          {request.isSuccess
+            ? "If that address has an account with a password, a link to choose a new one is on its way. It works for 30 minutes."
+            : sendsEmail
+              ? "Enter your email and we send you a link to choose a new one."
+              : "This server cannot send email. Ask a superadmin to set a new password for you. If you are the only superadmin, whoever runs the server can print a reset link with the reset-link command."}
+        </p>
+      </div>
+      {request.isError && <ErrorNotice error={request.error} />}
+      {request.isSuccess || !sendsEmail ? (
+        <div>{back}</div>
+      ) : (
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            request.mutate(text(new FormData(event.currentTarget), "email"));
+          }}
+        >
+          <Field label="Email">
+            <Input name="email" type="email" autoComplete="username" required autoFocus />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" disabled={request.isPending}>
+              {request.isPending ? "Sending…" : "Send link"}
+            </Button>
+            {back}
+          </div>
+        </form>
+      )}
+    </CenteredPage>
+  );
+}
+
 export function SignIn() {
   // The password works without this answer, so there is nothing to report when it fails.
   const { data: sso } = useQuery(signInProvidersQuery);
   const [challengeToken, setChallengeToken] = useState<string>();
+  const [forgotten, setForgotten] = useState(false);
   const { pending, problem, attempt } = useAttempt(ssoProblem());
   const signIn = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -154,6 +208,7 @@ export function SignIn() {
       />
     );
   }
+  if (forgotten) return <ForgotPassword onBack={() => setForgotten(false)} />;
   const providers = sso?.providers ?? [];
   return (
     <CenteredPage>
@@ -200,9 +255,12 @@ export function SignIn() {
             to get back in when a provider is down.
           </p>
         )}
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={pending}>
             {pending ? "Signing in…" : "Sign in"}
+          </Button>
+          <Button variant="ghost" onClick={() => setForgotten(true)}>
+            Forgot password?
           </Button>
         </div>
       </form>

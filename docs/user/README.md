@@ -33,6 +33,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 
 - [Work with your team: sharing, handoffs and sandbox keys](./team.md)
 - [CabriCode issues](./issues.md)
+- [Use the cloud's API with a key](./api.md)
 
 ### Workspace tools & media
 

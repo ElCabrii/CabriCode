@@ -15,6 +15,7 @@ import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from ".
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
+import { offersWebPush, webPush } from "./cloud/cabricodeNotifications";
 import { startOrgThemeAdoption } from "./cloud/cabricodeOrgTheme";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
 import { startClientErrorReporting } from "./lib/clientErrorReporting";
@@ -341,6 +342,7 @@ export function startAppServices(): AppRouter {
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts(router);
   startThreadNotifications(appAtomRegistry, router);
+  if (offersWebPush()) webPush.start((path) => router.history.push(path));
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

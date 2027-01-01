@@ -224,7 +224,7 @@ function ConfiguredConnectOnboardingDialog() {
       title: gt`CabriCode Cloud enabled`,
       description: exposeEnvironment
         ? gt`This environment is available to your other devices through CabriCode Cloud.`
-        : gt`This environment publishes agent activity to your mobile clients.`,
+        : gt`CabriCode Cloud can now notify your phones and browsers about the agents of this environment.`,
     });
     setStep("devices");
   };
@@ -375,7 +375,7 @@ function PublishStep({
         />
         <OnboardingToggleRow
           title={gt`Publish agent activity`}
-          description={gt`Send activity from this environment to your mobile clients for push notifications and Live Activities.`}
+          description={gt`Tells CabriCode Cloud when an agent needs you, finishes or fails, so that it can notify your phones and browsers.`}
           checked={publishAgentActivity}
           disabled={disabled}
           onCheckedChange={onPublishAgentActivityChange}

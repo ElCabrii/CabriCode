@@ -3,6 +3,7 @@ import { defaultRoles, memberAc } from "better-auth/plugins/organization/access"
 import { createAuthClient } from "better-auth/react";
 
 import { type CabriCodeAuthBackend, CabriCodeAuthRequestError } from "./cabricodeAuth";
+import { webPush } from "./cabricodeNotifications";
 
 export function makeCabriCodeAuthClient(relayUrl: string) {
   return createAuthClient({
@@ -51,6 +52,8 @@ export function makeBrowserAuthBackend(client: CabriCodeAuthClient): CabriCodeAu
     signOut: async () => {
       const { error } = await client.signOut();
       if (error) throw CabriCodeAuthRequestError.from(error);
+      // The cloud forgot this browser with its session. The browser must not stay subscribed.
+      await webPush.forget().catch(() => {});
     },
   };
 }

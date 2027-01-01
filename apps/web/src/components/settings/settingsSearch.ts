@@ -81,6 +81,7 @@ export interface SettingsSearchItem {
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly deleteOldToolCallsOnly?: boolean;
   readonly phoneAlertHoldOnly?: boolean;
+  readonly webPushOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -100,6 +101,7 @@ export interface SettingsSearchAvailability {
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasDeleteOldToolCallsEnvironment?: boolean;
   readonly hasPhoneAlertHoldEnvironment?: boolean;
+  readonly offersWebPush?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -941,6 +943,21 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "cloud-push",
+    title: msg("Push in this browser"),
+    to: "/settings/general",
+    searchTerms: [msg("notification alert closed tab background home screen phone")],
+    cloudOnly: true,
+    webPushOnly: true,
+  },
+  {
+    id: "cloud-notification-events",
+    title: msg("What to tell you about"),
+    to: "/settings/general",
+    searchTerms: [msg("notification push email mail handoff issue assigned comment budget")],
+    cloudOnly: true,
+  },
+  {
     id: "telemetry",
     title: msg("Telemetry"),
     to: "/settings/general",
@@ -1776,7 +1793,7 @@ const SETTINGS_ROWS = [
     title: msg("Publish agent activity"),
     to: "/settings/access",
     targetId: "access-settings",
-    searchTerms: [msg("mobile push notifications live activities cloud tunnel")],
+    searchTerms: [msg("mobile push notifications cloud")],
     cloudOnly: true,
   },
   {
@@ -1876,6 +1893,10 @@ const SETTINGS_SUBSECTIONS = {
       "in-app-notifications",
       "host-request-notifications",
     ],
+  },
+  "cloud-notifications": {
+    title: msg("Notifications from CabriCode Cloud"),
+    rows: ["cloud-push", "cloud-notification-events"],
   },
   sidebar: {
     title: msg("Sidebar"),
@@ -2262,6 +2283,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.deleteOldToolCallsOnly || availability.hasDeleteOldToolCallsEnvironment === true) &&
+      (!item.webPushOnly || availability.offersWebPush === true) &&
       (!item.phoneAlertHoldOnly || availability.hasPhoneAlertHoldEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&

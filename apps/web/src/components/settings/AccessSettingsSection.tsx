@@ -116,7 +116,7 @@ export function AccessSettingsSection() {
     approval: gt`Devices that sign in to your CabriCode Cloud account wait until someone already connected approves them.`,
     tunnel: gt`Makes environments available to your other devices through CabriCode Cloud.`,
     preview: gt`Lets other devices open an environment's local servers. Off: browser tabs stream from it instead.`,
-    activity: gt`Sends activity to mobile notifications and Live Activities. Works without CabriCode Cloud.`,
+    activity: gt`Tells CabriCode Cloud when an agent needs you, finishes or fails, so that it can notify your phones and browsers.`,
     webhooks: gt`Keeps webhook requests for up to 24 hours while an environment is offline, then delivers them.`,
     orgSkills: gt`Skills that your organization's admins publish load into the agents on linked environments. A skill of your own with the same name stays.`,
   };

@@ -64,10 +64,6 @@ function MobileClientRow({ device }: { readonly device: RelayClientDeviceRecord 
           enabled={device.notifications.enabled}
           label={gt`Push notifications`}
         />
-        <MobileClientStatusBadge
-          enabled={device.liveActivities.enabled}
-          label={gt`Live Activities`}
-        />
       </div>
       <p className="mt-1.5 text-xs leading-4.5 text-muted-foreground/80">
         {mobileClientNotificationDetail(device, m)}
@@ -111,8 +107,8 @@ function EmptyMobileClients() {
         </EmptyTitle>
         <EmptyDescription>
           <T>
-            Install CabriCode on your phone and sign in to CabriCode Cloud to get push notifications
-            and Live Activities.
+            Install CabriCode on your phone and sign in to CabriCode Cloud. Push notifications need
+            a push key in the cloud for that app.
           </T>
         </EmptyDescription>
       </EmptyHeader>

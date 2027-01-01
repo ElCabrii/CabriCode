@@ -15,8 +15,7 @@ with isolated agent boxes and local CI, without tying up a Windows workstation.
      `act` for pre-push local CI.
 3. **Disposable Sandboxes & Ephemeral CI (e.g., desktop with Proxmox VE)**
    - Runs `pingdotgg/t3os` inside snapshotted Proxmox VMs (instant rollback if an agent breaks the OS).
-   - Isolated via Proxmox firewall (`proxmox-sandbox-firewall.fw`) so passwordless-root agents
-     cannot reach your home LAN or Control Plane Postgres.
+   - Kept away from your home network by the Proxmox firewall, which you have to turn on (step 3).
 
 ---
 
@@ -67,32 +66,46 @@ docker compose up -d --build
 
 1. Open `https://cloud.example.com/setup` and create your superadmin + organization.
 2. Enable **2FA** immediately under account **Security** (required hygiene for a public hostname).
-3. Add a daily Postgres backup cron (`crontab -e`):
+3. Back up the database every night. Add this line with `crontab -e`:
 
 ```cron
-0 4 * * * cd ~/CabriCode/deploy && docker compose exec -T postgres pg_dump -U cabricode -Fc cabricode > ~/backups/cabricode-$(date +\%F).dump
+0 4 * * * $HOME/CabriCode/deploy/backup.sh >> $HOME/cabricode-backup.log 2>&1
 ```
 
-Back up `deploy/.env` securely alongside the dumps (never commit it).
+Run `./backup.sh` and then `./backup.sh test` once now, to see that both work. Backups land in
+`~/cabricode-backups` and are deleted after 14 days. Copy them to another machine, and keep
+`deploy/.env` in a password manager: a backup is of no use without it. More in
+[Keep it running](../../docs/user/self-hosting.md#keep-it-running).
 
 ---
 
 ## Step 2 — Primary Agent Box (ROG Ally / Dedicated Linux)
 
-Run the idempotent host setup script (requires `sudo` for sysctl/logind/zram):
+Get the repository, and run the host setup script. It needs `sudo` for sysctl, logind, and zram, and
+you can run it again. It doesn't install CabriCode.
 
 ```bash
+git clone https://github.com/ElCabrii/CabriCode.git ~/CabriCode
+cd ~/CabriCode
 sudo T3CODE_RELAY_URL=https://cloud.example.com \
   CABRICODE_ACCEPT_ISSUE_DISPATCH=true \
   bash deploy/homelab/ally-agent-setup.sh
 ```
 
-Then, as your regular user:
+Then, as your regular user, install `cabricode`. This script installs Vite+ and the dependencies, and
+makes a `cabricode` command in `~/.local/bin` that runs from `~/CabriCode`. It works on any Linux, not
+only on T3OS. Once there is a [release](../../docs/user/install.md#command-line), you can install that
+instead.
+
+```bash
+T3CODE_RELAY_URL=https://cloud.example.com bash deploy/homelab/t3os-postinstall-cabricode.sh
+```
+
+Open a new terminal, so that it finds the command, and link the machine:
 
 ```bash
 export T3CODE_RELAY_URL=https://cloud.example.com
 cabricode connect
-cabricode harness init
 # Edit ~/.cabricode/harness/AGENTS.md and ~/.cabricode/harness/mcp.json
 cabricode harness sync
 ```
@@ -109,10 +122,8 @@ and `.mcp.json` while keeping `git status` clean via `.git/info/exclude`.
 1. Install **Proxmox VE** on the desktop.
 2. Build a custom `t3os` ISO on your Linux machine (see `pingdotgg/t3os`), upload it to Proxmox ISO
    storage, and create a VM (4 vCPU, 8–12 GB RAM, 64–128 GB disk, virtio NIC).
-3. Enable the Proxmox firewall on the VM's NIC and copy `deploy/homelab/proxmox-sandbox-firewall.fw`
-   to `/etc/pve/firewall/<VMID>.fw` (edit your admin IP first). This blocks passwordless-root agents
-   from reaching your home LAN or Control Plane Postgres.
-4. Boot T3OS, SSH in, and run:
+3. [Close off your home network](#close-off-your-home-network-on-proxmox), and check that it worked.
+4. Boot T3OS, SSH in, copy `deploy/homelab/t3os-postinstall-cabricode.sh` there, and run:
 
 ```bash
 T3CODE_RELAY_URL=https://cloud.example.com \
@@ -121,6 +132,35 @@ T3CODE_RELAY_URL=https://cloud.example.com \
 
 5. Take a clean Proxmox snapshot (`qm snapshot <VMID> clean-base`). Anytime an agent trashes the
    box, roll back in seconds (`qm rollback <VMID> clean-base`).
+
+### Close off your home network on Proxmox
+
+Agents in these VMs have root without a password, so the firewall outside the VM has to hold them back.
+Proxmox ignores a VM's rules until **three** switches are on: the datacenter's, the VM's, and the one
+of its network card.
+
+1. Edit the two addresses in `deploy/homelab/proxmox-sandbox-firewall.fw`: your laptop, and your
+   router. Copy the file to `/etc/pve/firewall/<VMID>.fw` on the Proxmox host. It turns on the VM's
+   switch.
+2. On the VM, open **Hardware → Network Device** and tick **Firewall**.
+3. Keep an SSH session to the Proxmox host open. In the web interface, open **Datacenter → Firewall →
+   Options** and set **Firewall** to **Yes**. It is off by default, and once it is on, the host itself
+   only takes connections to its web interface and SSH from your local network. If you lock yourself
+   out, run `pve-firewall stop` in the open session.
+4. Run `pve-firewall status` on the host. It has to say `enabled/running` and show no error.
+5. Prove it. In the VM, try something at home that you know is up, such as the SSH port of the Control
+   Plane, and then the internet:
+
+   ```bash
+   timeout 5 bash -c '</dev/tcp/192.168.1.10/22' && echo "REACHABLE: the firewall is not working" || echo "blocked"
+   curl -sSI https://github.com | head -n 1
+   ```
+
+   The first has to print `blocked`, the second an HTTP status. Run the first on your laptop too: there
+   it has to print `REACHABLE`, or the test proves nothing.
+
+The file also blocks IPv6, because the devices at home can have public IPv6 addresses. Don't add these
+VMs to your Tailscale network: what goes through Tailscale is encrypted, so Proxmox can't filter it.
 
 ### Docker sandboxes for your team
 

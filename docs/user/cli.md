@@ -27,20 +27,21 @@ See [Install CabriCode](./install.md#command-line) for installation.
 
 ## Threads, projects, and workflows
 
-| Command              | Description                                                                                                                                                                                                                                                 |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cabricode thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `cabricode project`  | Manage projects on the host (e.g. `cabricode project add <path> --track <folder>`).                                                                                                                                                                         |
-| `cabricode workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                      |
+| Command              | Description                                                                                                                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cabricode thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `settle`, `unsettle`, `list`; supports `--wait`, `--json`, `--worktree`, `--local`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-cabricode-thread). |
+| `cabricode project`  | Manage projects on the host (e.g. `cabricode project add <path> --track <folder>`).                                                                                                                                                                                |
+| `cabricode workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                                                             |
 
 ## Environments, auth, themes, and policy
 
-| Command                 | Description                                                                                                                                                                                  |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cabricode environment` | Name this environment on every device (`cabricode environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). |
-| `cabricode auth`        | Manage pairing codes, sessions, and CabriCode Cloud device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                                  |
-| `cabricode theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                          |
-| `cabricode policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                                      |
+| Command                 | Description                                                                                                                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cabricode harness`     | Keep one set of instructions, skills, and MCP servers for all your agents (`init`, `sync`, `status`, `link-project`). See [One setup for all your agents](./tools.md#one-setup-for-all-your-agents). |
+| `cabricode environment` | Name this environment on every device (`cabricode environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`).         |
+| `cabricode auth`        | Manage pairing codes, sessions, and CabriCode Cloud device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                                          |
+| `cabricode theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                                  |
+| `cabricode policy`      | Validate, inspect, sign, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`, `sign`).                                              |
 
 ## Diagnostics and maintenance
 

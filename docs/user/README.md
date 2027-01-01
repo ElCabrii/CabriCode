@@ -18,6 +18,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 
 - [Install, sign in and import conversations](./install.md)
 - [FAQ and licenses](./faq.md)
+- [What is different from T3 Code](./differences.md)
 
 ### Everyday workflow
 
@@ -27,6 +28,11 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Git, diffs, pull requests and issues](./source-control.md)
 - [Subagents and delegation](./subagents.md)
 - [Terminal](./terminal.md)
+
+### Teams
+
+- [Work with your team: sharing, handoffs and sandbox keys](./team.md)
+- [CabriCode issues](./issues.md)
 
 ### Workspace tools & media
 
@@ -44,7 +50,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Projects with several repositories](./multi-repo-projects.md)
 - [Workflows](./workflows.md)
 - [Text generation models](./text-generation.md)
-- [MCP servers and skills](./tools.md)
+- [MCP servers, skills and one setup for all agents](./tools.md)
 - [Appearance and themes](./appearance.md)
 - [Custom frontends on desktop](./custom-frontends.md)
 - [Shortcuts and keyboard focus](./keybindings.md)

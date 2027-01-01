@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/ElCabrii/CabriCode/releases"><strong>Releases</strong></a> ·
   <a href="./docs/user/README.md">Docs</a> ·
-  <a href="./FORK.md">Fork notes</a>
+  <a href="./docs/user/differences.md">What is different from T3 Code</a>
 </p>
 
 > CabriCode is an unofficial fork based on the MIT-licensed T3 Code source code, not affiliated with or endorsed by T3 Tools, Inc.
@@ -56,6 +56,8 @@ docker compose up -d --build
 
 This starts the database, the cloud, the web app, the administration dashboard, and Caddy for TLS. The [self-hosting guide](./docs/user/self-hosting.md) covers the DNS records, first administrator, single sign-on, your own reverse proxy, backups, and upgrades.
 
+Running it at home? The [homelab guide](./deploy/homelab/README.md) covers a server behind home NAT, machines for agents, and sandboxes.
+
 To build desktop and mobile apps that use your cloud, copy the root [`.env.example`](./.env.example) to `.env` and set its address before you build. On a machine without a browser, `cabricode connect` prints a code to approve on the cloud's `/device` page.
 
 If you also publish mobile apps, links to threads open in them only after you replace the placeholders in [`apps/web/public/.well-known/`](./apps/web/public/.well-known) and rebuild the web app:
@@ -88,11 +90,12 @@ On the machine with your code, choose **Set up** on the Welcome page or open [Se
 ## Documentation
 
 - [User guides](./docs/user/README.md#documentation-index)
-- [Self-hosting guide](./docs/user/self-hosting.md)
+- [What is different from T3 Code](./docs/user/differences.md) and the [changelog](./CHANGELOG.md)
+- [Self-hosting guide](./docs/user/self-hosting.md) and [working with your team](./docs/user/team.md)
 - [Architecture and API contracts](./TRD.md)
-- [Fork maintenance and upstream syncs](./FORK.md)
+- [About this fork, and upstream syncs](./FORK.md)
 - [Development runbook](./docs/operations/00_development.md)
-- [All docs](./docs/README.md). Pages inherited from upstream may still describe T3 Code.
+- [All docs](./docs/README.md). The pages for developers in `docs/internals` come from upstream and use its names.
 
 ## License and trademarks
 

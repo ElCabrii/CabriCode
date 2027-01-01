@@ -1,12 +1,18 @@
-# T3 Code docs
+# CabriCode docs
 
 [Install and sign in](user/install.md) · [Connect a phone or another computer](user/remote-access.md) · [Host your own CabriCode Cloud](user/self-hosting.md) · [All user guides](user/README.md#documentation-index) · [FAQ](user/faq.md)
 
-## Working on T3 Code
+[What is different from T3 Code](user/differences.md) · [Changelog](../CHANGELOG.md)
+
+## Working on CabriCode
+
+[About this fork](../FORK.md) · [Requirements and design](../TRD.md) · [Security](../SECURITY.md)
 
 [Development](operations/00_development.md) · [Dev container](operations/01_devcontainer.md) · [Contributing](../CONTRIBUTING.md) · [Documentation policy](../AGENTS.md#documentation)
 
 ### Internals
+
+These pages come from T3 Code and use its names. A page about a service that CabriCode doesn't run says so at the top.
 
 - [Architecture](internals/01_architecture.md) · [Effect](internals/02_effect-services.md) · [Providers](internals/03_providers.md) · [Scripts](internals/17_scripts.md)
 - [Auth](internals/04_environment-auth.md) · [Remote](internals/05_remote.md) · [Connect](internals/06_t3-connect.md) · [Updates](internals/07_server-updates.md) · [Analytics](internals/08_product-analytics.md)

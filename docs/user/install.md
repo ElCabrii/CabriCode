@@ -6,7 +6,7 @@ CabriCode runs coding agents on your computer (or server) and lets you control t
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch CabriCode first: on the Welcome page choose **Set up** for one [provider](#providers), install it if needed and sign in. Choose **Start**, open a folder and select [New thread](./thread-sidebar.md#start-a-thread). For local use, choose **Skip for now** at the CabriCode Cloud sign-in.
 
-CabriCode has no published release yet. Until the first [GitHub release](https://github.com/ElCabrii/CabriCode/releases), [run it from source](#run-from-source): the install scripts below have nothing to download. CabriCode isn't on npm, Homebrew, winget, or any other package manager, and packages named `t3`, `t3-code`, or `t3code` install T3 Code instead.
+CabriCode has no published release yet. Until the first [GitHub release](https://github.com/ElCabrii/CabriCode/releases), [run it from source](#run-from-source): the install scripts below have nothing to download. CabriCode isn't on npm, Homebrew, winget, or any other package manager, and packages named `t3`, `t3-code`, or `t3code` install T3 Code instead. See [what is different](./differences.md).
 
 To use a cloud that you host, the app must know its address. See [Self-hosting](./self-hosting.md#point-your-apps-at-the-cloud).
 
@@ -73,7 +73,16 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 ## Mobile app
 
-CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Open your cloud's web app in the phone's browser, or [build the mobile app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) with [the address of your cloud](./self-hosting.md#point-your-apps-at-the-cloud).
+CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Open your cloud's web app in the phone's browser, or build the app with [the address of your cloud](./self-hosting.md#point-your-apps-at-the-cloud):
+
+- **Android, on your computer**: in the repository, run the command below. It needs Docker, and writes an APK to the `release` folder.
+
+  ```bash
+  T3CODE_RELAY_URL=https://cloud.example.com bash deploy/homelab/build-android-apk.sh
+  ```
+
+- **Android, on GitHub**: fork the repository, open **Actions → CabriCode Android APK → Run workflow**, and enter your cloud's address. The APK is attached to the finished run for 14 days.
+- **iPhone and iPad**: [build it with Xcode](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) on a Mac.
 
 The mobile app connects to a server on another machine via [remote access](./remote-access.md). If it crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 

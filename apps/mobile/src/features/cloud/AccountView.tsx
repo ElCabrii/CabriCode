@@ -1,20 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseInvitationId } from "@t3tools/client-runtime/relay";
-import type { CabriCodeInvitationPreview } from "@t3tools/contracts/cabricodeCloud";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { type TextInputInstance, View } from "react-native";
+import { View } from "react-native";
 
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
-import { FormField } from "../../components/ui/FormSection";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SheetFormScrollView } from "../../components/ui/SheetFormScrollView";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { AccountSecurityView, InviteMemberView } from "./AccountSettings";
 import {
   cabricodeAccount,
@@ -22,18 +20,11 @@ import {
   useFailureMessage,
   useRequest,
 } from "./cabricodeAccount";
-import {
-  acceptInvitation,
-  authenticateInvitee,
-  completeMfa,
-  isWrongMfaCode,
-  previewInvitation,
-  signInInBrowser,
-  useAuth,
-  useUser,
-} from "./cabricodeAuth";
+import { signInInBrowser, useAuth, useUser } from "./cabricodeAuth";
+import { offeredCloudAddressAtom } from "./cabricodeCloudAddressLink";
 import { changeOrganization, signOutOfCloud } from "./cloudAccountService";
-import { MfaCodeField } from "./TwoFactorSettings";
+import { CloudAddressForm, currentCloudHost } from "./CloudAddressForm";
+import { resolveCloudPublicConfig } from "./publicConfig";
 import { ProfileButtonRow, ProfileRow, ProfileSectionHeader } from "./ProfileRows";
 import { T3ConnectProfilePage } from "./T3ConnectProfilePage";
 
@@ -51,7 +42,19 @@ export function AccountView(props: { readonly onClose: () => void }) {
     if (shownSignedIn !== null && isLoaded && (isSignedIn === true) !== shownSignedIn) onClose();
   }, [isLoaded, isSignedIn, onClose, shownSignedIn]);
 
+  const offered = useAtomValue(offeredCloudAddressAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the account view declines the address a link offered
+  useEffect(() => () => appAtomRegistry.set(offeredCloudAddressAtom, null), []);
   if (shownSignedIn === null) return null;
+  if (offered !== null && offered !== resolveCloudPublicConfig().relay.url) {
+    return (
+      <CloudAddressForm
+        key={offered}
+        offered={offered}
+        onBack={() => appAtomRegistry.set(offeredCloudAddressAtom, null)}
+      />
+    );
+  }
   return shownSignedIn ? <SignedInView /> : <SignedOutView />;
 }
 
@@ -64,9 +67,10 @@ function useActiveOrganizations() {
 }
 
 function SignedInView() {
-  const [mode, setMode] = useState<"profile" | "invite" | "security">("profile");
+  const [mode, setMode] = useState<"profile" | "invite" | "security" | "address">("profile");
   const { active } = useActiveOrganizations();
   const showProfile = () => setMode("profile");
+  if (mode === "address") return <CloudAddressForm onBack={showProfile} />;
   if (mode === "security") return <AccountSecurityView onBack={showProfile} />;
   if (mode === "invite" && active) {
     return <InviteMemberView key={active.id} organization={active} onBack={showProfile} />;
@@ -74,13 +78,21 @@ function SignedInView() {
   return (
     <T3ConnectProfilePage
       header={
-        <ProfileHeader onInvite={() => setMode("invite")} onSecurity={() => setMode("security")} />
+        <ProfileHeader
+          onInvite={() => setMode("invite")}
+          onSecurity={() => setMode("security")}
+          onChangeAddress={() => setMode("address")}
+        />
       }
     />
   );
 }
 
-function ProfileHeader(props: { readonly onInvite: () => void; readonly onSecurity: () => void }) {
+function ProfileHeader(props: {
+  readonly onInvite: () => void;
+  readonly onSecurity: () => void;
+  readonly onChangeAddress: () => void;
+}) {
   const gt = useGT();
   const failureMessage = useFailureMessage();
   const { user } = useUser();
@@ -102,6 +114,15 @@ function ProfileHeader(props: { readonly onInvite: () => void; readonly onSecuri
         label={gt`Password and sessions`}
         disabled={pending}
         onPress={props.onSecurity}
+      />
+      <ProfileRow
+        title={currentCloudHost() ?? ""}
+        subtitle={gt`Your organization's CabriCode address`}
+      />
+      <ProfileButtonRow
+        label={gt`Change the address`}
+        disabled={pending}
+        onPress={props.onChangeAddress}
       />
       <ProfileButtonRow
         label={gt`Sign out`}
@@ -177,19 +198,18 @@ function ProfileHeader(props: { readonly onInvite: () => void; readonly onSecuri
 }
 
 function SignedOutView() {
-  const [mode, setMode] = useState<"sign-in" | "invitation">("sign-in");
+  const host = currentCloudHost();
+  const [changing, setChanging] = useState(false);
+  if (host === null) return <CloudAddressForm />;
+  if (changing) return <CloudAddressForm onBack={() => setChanging(false)} />;
   return (
     <SheetFormScrollView>
-      {mode === "sign-in" ? (
-        <SignInForm onInvitation={() => setMode("invitation")} />
-      ) : (
-        <InvitationForm onSignIn={() => setMode("sign-in")} />
-      )}
+      <SignInForm host={host} onChangeAddress={() => setChanging(true)} />
     </SheetFormScrollView>
   );
 }
 
-function SignInForm(props: { readonly onInvitation: () => void }) {
+function SignInForm(props: { readonly host: string; readonly onChangeAddress: () => void }) {
   const gt = useGT();
   const { pending, problem, run } = useRequest();
   const opened = useRef(false);
@@ -216,65 +236,12 @@ function SignInForm(props: { readonly onInvitation: () => void }) {
       />
       <ProviderSignInButtons request={{ pending, run }} />
       <Button
-        label={gt`I have an invitation`}
+        label={gt`Change the address (${{ host: props.host }})`}
         tone="text"
         fullWidth
         disabled={pending}
-        onPress={props.onInvitation}
+        onPress={props.onChangeAddress}
       />
-    </View>
-  );
-}
-
-/** The password was right; the account also wants a code. */
-function MfaForm(props: {
-  readonly challenge: string;
-  readonly onVerified?: () => Promise<void>;
-  readonly onBack: () => void;
-}) {
-  const gt = useGT();
-  const { pending, problem, run } = useRequest();
-  const [code, setCode] = useState("");
-  const [ended, setEnded] = useState(false);
-  const ready = code.trim().length >= 6 && !ended;
-  const submit = () => {
-    if (!ready) return;
-    void run(async () => {
-      try {
-        await completeMfa(props.challenge, code);
-      } catch (error) {
-        setCode("");
-        setEnded(!isWrongMfaCode(error));
-        throw error;
-      }
-      await props.onVerified?.();
-    });
-  };
-
-  return (
-    <View className="gap-3">
-      <Text accessibilityRole="header" className="text-lg font-t3-bold">
-        {gt`Two-factor verification`}
-      </Text>
-      <Text className="text-sm text-foreground-muted">
-        {gt`Enter the code from your authenticator app, or one of your backup codes.`}
-      </Text>
-      <MfaCodeField
-        value={code}
-        onChange={setCode}
-        editable={!pending && !ended}
-        onSubmit={submit}
-      />
-      {problem ? <ErrorBanner message={problem} /> : null}
-      <Button
-        label={gt`Verify`}
-        tone="primary"
-        fullWidth
-        disabled={!ready}
-        loading={pending}
-        onPress={submit}
-      />
-      <Button label={gt`Back`} tone="text" fullWidth disabled={pending} onPress={props.onBack} />
     </View>
   );
 }
@@ -298,140 +265,4 @@ function ProviderSignInButtons(props: {
       onPress={() => void run(() => signInInBrowser(providerId))}
     />
   ));
-}
-
-function InvitationForm(props: { readonly onSignIn: () => void }) {
-  const [invitation, setInvitation] = useState<CabriCodeInvitationPreview | null>(null);
-  return invitation === null ? (
-    <InvitationLinkForm onFound={setInvitation} onSignIn={props.onSignIn} />
-  ) : (
-    <JoinForm invitation={invitation} onBack={() => setInvitation(null)} />
-  );
-}
-
-function InvitationLinkForm(props: {
-  readonly onFound: (invitation: CabriCodeInvitationPreview) => void;
-  readonly onSignIn: () => void;
-}) {
-  const gt = useGT();
-  const { pending, problem, run } = useRequest();
-  const [link, setLink] = useState("");
-  const id = parseInvitationId(link);
-  const submit = () => {
-    if (id !== null) void run(async () => props.onFound(await previewInvitation(id)));
-  };
-
-  return (
-    <View className="gap-3">
-      <FormField
-        label={gt`Invitation link`}
-        accessibilityLabel={gt`Invitation link`}
-        placeholder={gt`Invitation link`}
-        value={link}
-        onChangeText={setLink}
-        editable={!pending}
-        keyboardType="url"
-        autoCapitalize="none"
-        autoComplete="off"
-        autoCorrect={false}
-        returnKeyType="next"
-        onSubmitEditing={submit}
-      />
-      {problem ? <ErrorBanner message={problem} /> : null}
-      <Button
-        label={gt`Continue`}
-        tone="primary"
-        fullWidth
-        disabled={id === null}
-        loading={pending}
-        onPress={submit}
-      />
-      <Button label={gt`Back`} tone="text" fullWidth disabled={pending} onPress={props.onSignIn} />
-    </View>
-  );
-}
-
-function JoinForm(props: {
-  readonly invitation: CabriCodeInvitationPreview;
-  readonly onBack: () => void;
-}) {
-  const gt = useGT();
-  const failureMessage = useFailureMessage();
-  const { invitation } = props;
-  const { pending, problem, run } = useRequest();
-  const [name, setName] = useState("");
-  const [password, setPassword] = useState("");
-  const passwordInput = useRef<TextInputInstance>(null);
-  const [challenge, setChallenge] = useState<string | null>(null);
-  const ready = name.trim() !== "" && password !== "";
-  const join = async () => {
-    // Signing in closes this form, so a failure from here on needs a dialog of its own.
-    try {
-      await changeOrganization(() => acceptInvitation(invitation));
-    } catch (error) {
-      Dialog.alert(gt`Could not join the organization`, failureMessage(error));
-    }
-  };
-  const submit = () => {
-    if (!ready) return;
-    void run(async () => {
-      const wanted = await authenticateInvitee({ invitation, name: name.trim(), password });
-      if (wanted === null) await join();
-      else setChallenge(wanted);
-    });
-  };
-
-  if (challenge !== null) {
-    return <MfaForm challenge={challenge} onVerified={join} onBack={() => setChallenge(null)} />;
-  }
-
-  return (
-    <View className="gap-3">
-      <Text accessibilityRole="header" className="text-lg font-t3-bold">
-        {gt`Join ${{ organization: invitation.organizationName }}`}
-      </Text>
-      <Text className="text-sm text-foreground-muted">
-        {gt`You are invited as ${{ email: invitation.email }}. If you already have an account, enter its password.`}
-      </Text>
-      <FormField
-        label={gt`Name`}
-        accessibilityLabel={gt`Name`}
-        placeholder={gt`Name`}
-        value={name}
-        onChangeText={setName}
-        editable={!pending}
-        autoComplete="name"
-        textContentType="name"
-        returnKeyType="next"
-        submitBehavior="submit"
-        onSubmitEditing={() => passwordInput.current?.focus()}
-      />
-      <FormField
-        ref={passwordInput}
-        label={gt`Password`}
-        accessibilityLabel={gt`Password`}
-        placeholder={gt`Password`}
-        value={password}
-        onChangeText={setPassword}
-        editable={!pending}
-        secureTextEntry
-        autoCapitalize="none"
-        autoComplete="password"
-        autoCorrect={false}
-        textContentType="password"
-        returnKeyType="go"
-        onSubmitEditing={submit}
-      />
-      {problem ? <ErrorBanner message={problem} /> : null}
-      <Button
-        label={gt`Join`}
-        tone="primary"
-        fullWidth
-        disabled={!ready}
-        loading={pending}
-        onPress={submit}
-      />
-      <Button label={gt`Back`} tone="text" fullWidth disabled={pending} onPress={props.onBack} />
-    </View>
-  );
 }

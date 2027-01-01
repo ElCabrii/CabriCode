@@ -8,8 +8,8 @@ if (cabriCodeSessionPort) {
   // Observes the session for the app's lifetime without a React subscription.
   cloudAccountService.attach(makeCabriCodeAccountSource(cabriCodeSessionPort));
 } else {
-  // Without cloud config no account can ever activate, so drop anything a
-  // previous build with cloud enabled left registered.
+  // Without a cloud address no account can activate, so drop anything a
+  // previous build with a cloud left registered.
   deactivateCloudRelayAccount();
 }
 

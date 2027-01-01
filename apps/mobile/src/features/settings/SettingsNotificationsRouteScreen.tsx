@@ -34,7 +34,6 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText as Text } from "../../components/ui/AppText";
 import {
   createEnvironmentCommand,
   isAtomCommandInterrupted,
@@ -68,7 +67,6 @@ import {
 } from "../cloud/linkEnvironment";
 import { refreshManagedRelayEnvironments } from "../cloud/managedRelayState";
 import { getJwt, useAuth } from "../cloud/cabricodeAuth";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -233,26 +231,6 @@ function PhoneAlertHoldRow() {
 }
 
 export function SettingsNotificationsRouteScreen() {
-  const gt = useGT();
-  if (!hasCloudPublicConfig()) {
-    return (
-      <SettingsScreen title={gt`Notifications`}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerClassName="px-5 pt-4"
-        >
-          <Text className="text-base text-foreground-muted">
-            {gt`Notifications require ${{ product: "CabriCode Cloud" }} in this app build.`}
-          </Text>
-        </ScrollView>
-      </SettingsScreen>
-    );
-  }
-
-  return <ConfiguredSettingsNotificationsRouteScreen />;
-}
-
-function ConfiguredSettingsNotificationsRouteScreen() {
   const gt = useGT();
   const m = useMessages();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);

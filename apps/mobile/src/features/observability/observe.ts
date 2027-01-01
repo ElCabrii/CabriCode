@@ -1,17 +1,19 @@
 import Constants from "expo-constants";
 import { Observe } from "expo-observe";
 
+import { builtInRelayUrl, resolveCloudPublicConfig } from "../cloud/publicConfig";
+
 const OBSERVE_DISABLED_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 
 // `index.ts` imports expo-observe, which installs its global JS error handler; reports leave only
-// through the relay.
-const relayUrl: unknown = Constants.expoConfig?.extra?.relay?.url;
+// through the relay this build names, never to it for an app that uses another cloud.
+const relayUrl = builtInRelayUrl();
 const easProjectId: unknown = Constants.expoConfig?.extra?.eas?.projectId;
 const appVariant: unknown = Constants.expoConfig?.extra?.appVariant;
 
 export const crashReportingAvailable =
-  typeof relayUrl === "string" &&
-  relayUrl.trim() !== "" &&
+  relayUrl !== null &&
+  relayUrl === resolveCloudPublicConfig().relay.url &&
   typeof easProjectId === "string" &&
   easProjectId.trim() !== "" &&
   easProjectId.trim() !== OBSERVE_DISABLED_PROJECT_ID;

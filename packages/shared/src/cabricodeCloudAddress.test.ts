@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildCloudAddressLink,
   checkCloudAddress,
+  createCloudAddressStore,
   parseCloudAddress,
   readCloudAddressLink,
 } from "./cabricodeCloudAddress.ts";
@@ -99,4 +100,56 @@ describe("cloud address links", () => {
   ])("ignores %s", (link) => {
     expect(readCloudAddressLink(link)).toBeNull();
   });
+});
+
+describe("createCloudAddressStore", () => {
+  const entered = {
+    relayUrl: "https://relay.acme.example",
+    hostedAppUrl: "https://code.acme.example",
+  };
+  /** Each call is the app after a restart, on the same phone. */
+  const phone = (initial: string | null = null, olderTokens: string | null = null) => {
+    let stored = initial;
+    return (locked = false) => {
+      const read = (value: string | null) => {
+        if (locked) throw new Error("User interaction is not allowed.");
+        return value;
+      };
+      return createCloudAddressStore({
+        read: () => read(stored),
+        write: (json) => void (stored = json),
+        readOlderTokens: () => read(olderTokens),
+      });
+    };
+  };
+
+  it("keeps an entered address, and opens sign-in once after the restart", () => {
+    const launch = phone();
+    const first = launch();
+    expect(first.current()).toBeNull();
+    first.save({ ...entered, signInNext: true });
+
+    const second = launch();
+    expect(second.current()).toMatchObject(entered);
+    expect([second.takeSignInNext(), second.takeSignInNext()]).toEqual([true, false]);
+    expect(launch().takeSignInNext()).toBe(false);
+    expect(launch().current()).toMatchObject(entered);
+  });
+
+  it("keeps the cloud an older build had built in", () => {
+    const launch = phone(null, JSON.stringify({ entries: [{ relayUrl: "https://old.example" }] }));
+    expect(launch(true).recover()).toBeNull();
+    expect(launch().current()).toBeNull();
+    expect(launch().recover()?.relayUrl).toBe("https://old.example");
+    expect(launch().current()?.relayUrl).toBe("https://old.example");
+  });
+
+  it.each(["http://relay.acme.example", "https://user:pass@relay.acme.example", "nonsense", 1])(
+    "ignores a stored %s",
+    (relayUrl) => {
+      expect(phone(JSON.stringify({ ...entered, relayUrl }))().current()).toBeNull();
+      const tokens = JSON.stringify({ entries: [{ relayUrl }] });
+      expect(phone("{", tokens)().recover()).toBeNull();
+    },
+  );
 });

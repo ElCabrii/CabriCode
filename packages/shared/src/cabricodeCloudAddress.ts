@@ -91,3 +91,71 @@ export const readCloudAddressLink = (value: string): string | null => {
   if (url.pathname !== "" && url.pathname !== "/") return null;
   return parseCloudAddress(url.searchParams.get(CLOUD_LINK_PARAM) ?? "");
 };
+
+interface SavedCloudAddress extends CloudAddress {
+  /** Chosen to sign in, so sign-in opens after the restart that applies it. */
+  readonly signInNext?: boolean;
+}
+
+const secureOrigin = (value: unknown) =>
+  typeof value === "string" ? normalizeSecureRelayUrl(value) : null;
+
+function parseObject(json: string | null | undefined): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(json ?? "null");
+    return typeof value === "object" ? (value as Record<string, unknown> | null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The address a phone app keeps. Storage that is still locked reads as no address. */
+export function createCloudAddressStore(storage: {
+  readonly read: () => string | null | undefined;
+  readonly write: (json: string) => void;
+  /**
+   * The relay tokens of a build that had its address built in, as it stored them. They name their
+   * cloud, which keeps the person signed in on a build without an address.
+   */
+  readonly readOlderTokens?: () => string | null | undefined;
+}) {
+  const load = (): SavedCloudAddress | null => {
+    try {
+      const stored = parseObject(storage.read());
+      const relayUrl = secureOrigin(stored?.relayUrl);
+      if (relayUrl === null) return null;
+      const hostedAppUrl = secureOrigin(stored?.hostedAppUrl) ?? relayUrl;
+      return { relayUrl, hostedAppUrl, signInNext: stored?.signInNext === true };
+    } catch {
+      return null;
+    }
+  };
+  let saved = load();
+  const save = (address: SavedCloudAddress) => {
+    storage.write(JSON.stringify(address));
+    saved = address;
+  };
+  return {
+    current: (): CloudAddress | null => saved,
+    save: ({ relayUrl, hostedAppUrl, signInNext = false }: SavedCloudAddress) =>
+      save({ relayUrl, hostedAppUrl, signInNext }),
+    /** For a build without an address: the one an older build used, which is kept from then on. */
+    recover: (): CloudAddress | null => {
+      if (saved !== null) return saved;
+      try {
+        const entries = parseObject(storage.readOlderTokens?.())?.entries;
+        const relayUrl = Array.isArray(entries) ? secureOrigin(entries.at(-1)?.relayUrl) : null;
+        if (relayUrl !== null) save({ relayUrl, hostedAppUrl: relayUrl });
+      } catch {
+        // Locked, so the app asks for the address.
+      }
+      return saved;
+    },
+    /** True once after the restart that follows `signInNext`. */
+    takeSignInNext: (): boolean => {
+      if (saved?.signInNext !== true) return false;
+      save({ relayUrl: saved.relayUrl, hostedAppUrl: saved.hostedAppUrl });
+      return true;
+    },
+  };
+}

@@ -1,4 +1,3 @@
-import { parseInvitationId } from "@t3tools/client-runtime/relay";
 import { stripSecureCookiePrefix } from "better-auth/cookies";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -28,15 +27,4 @@ it.each([
   // How `expoClient` compares them.
   const name = stripSecureCookiePrefix(cookie);
   expect(sessionCookiePrefixes(relayUrl).some((prefix) => name.startsWith(prefix))).toBe(true);
-});
-
-it("reads the invitation ID from what was pasted", () => {
-  expect(parseInvitationId("https://cloud.example.com/accept-invitation?id=AbC123xyz")).toBe(
-    "AbC123xyz",
-  );
-  expect(parseInvitationId(" inv_1 ")).toBe("inv_1");
-  expect(parseInvitationId("https://cloud.example.com/invite/inv_1/")).toBe("inv_1");
-  expect(parseInvitationId("https://cloud.example.com/join?invitationId=inv_1")).toBe("inv_1");
-  expect(parseInvitationId("https://cloud.example.com/")).toBeNull();
-  expect(parseInvitationId("../bootstrap")).toBeNull();
 });

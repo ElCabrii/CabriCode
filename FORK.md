@@ -156,6 +156,8 @@ Run upstream syncs on a dedicated branch—never directly on `main`:
 2. **Resolve conflicts with Zone rules:**
    - Red Zone conflicts: accept `upstream/main` verbatim.
    - Yellow Zone conflicts: keep upstream's surrounding logic intact and re-attach CabriCode's thin delegation hook cleanly.
+   - `i18n/translations/` catalogs: merge them by key, never by taking one side and running `i18n:generate`, which fills what is missing with English. `fork-tests/src/fork-hygiene.test.ts` names each translation that got lost.
+   - Run `node scripts/generate-mobile-wrapped.ts` when anything under `apps/web/src/components/wrapped/` or its strings changed.
    - Re-verify `packages/contracts/src/relay.ts` and `packages/client-runtime/src/environment/endpoint.ts` for any breaking changes to `RelayApi` or origin handling.
 3. **Verify before merging the sync branch:**
    - Check that the Red Zone differs from upstream only in the documented exception, `infra/relay/testkit/story/Runner.ts`. This must print that path and nothing else:

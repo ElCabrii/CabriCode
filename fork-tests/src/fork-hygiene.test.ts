@@ -49,6 +49,11 @@ const grep = (pattern: string, ...exclude: ReadonlyArray<string>) =>
 
 const read = (path: string) => NodeFS.readFileSync(NodePath.join(ROOT, path), "utf8");
 
+/** The last synced commit of upstream's: its newer work is not our change. */
+const BASELINE = /\*\*Current synced upstream baseline:\*\* `([0-9a-f]{7,40})`/.exec(
+  read("FORK.md"),
+)?.[1];
+
 describe("upstream services", () => {
   it("are searched for where the code is", () => {
     // Guards the two tests below: a renamed directory would make them pass on nothing.
@@ -87,6 +92,8 @@ describe("upstream's names", () => {
   // Shared by every client, sent to other servers, or built into what we release.
   const PUBLISHED = [
     "packages/client-runtime/src",
+    // Built by hand with scripts/generate-mobile-wrapped.ts, so it goes stale on its own.
+    "apps/mobile/src/features/wrapped/wrappedWebBundle.generated.json",
     "apps/server/src/mcp/McpClientOAuth.ts",
     ".github/workflows/release*.yml",
     ".github/scripts/release-version.cjs",
@@ -120,6 +127,32 @@ describe("upstream's names", () => {
   });
 });
 
+it("keeps upstream's translations of the messages that it still has", () => {
+  // A catalog that conflicts in a merge comes back with English for what was new upstream.
+  const catalog = (json: string) => JSON.parse(json) as Record<string, unknown>;
+  const lost: Array<string> = [];
+  for (const app of ["web", "mobile"]) {
+    const folder = `apps/${app}/src/i18n/translations`;
+    const upstream = (locale: string) =>
+      catalog(git(["show", `${BASELINE}:${folder}/${locale}.json`]).lines.join("\n"));
+    const english = upstream("en");
+    const locales = git(["ls-files", "--", folder]).lines.map((path) =>
+      NodePath.basename(path, ".json"),
+    );
+    expect(locales.length, folder).toBeGreaterThan(5);
+    for (const locale of locales.filter((name) => name !== "en")) {
+      const theirs = upstream(locale);
+      const ours = catalog(read(`${folder}/${locale}.json`));
+      for (const [key, message] of Object.entries(ours)) {
+        const source = JSON.stringify(english[key]);
+        if (source === undefined || JSON.stringify(theirs[key]) === source) continue;
+        if (JSON.stringify(message) === source) lost.push(`${folder}/${locale}.json: ${key}`);
+      }
+    }
+  }
+  expect(lost).toEqual([]);
+});
+
 it("invites with links that every client can read", () => {
   // The cloud makes the link's path, which nothing on the way to the person may rebuild.
   const path = /invitePath: `(\/accept-invitation\?id=)\$\{id\}`/.exec(
@@ -142,21 +175,16 @@ it("invites with links that every client can read", () => {
 });
 
 describe("the Red Zone", () => {
-  /** The last synced commit of upstream's: its newer work is not our change. */
-  const baseline = /\*\*Current synced upstream baseline:\*\* `([0-9a-f]{7,40})`/.exec(
-    read("FORK.md"),
-  )?.[1];
-
   it("is compared with the baseline that FORK.md and CI name", () => {
-    expect(baseline, "FORK.md names no baseline commit").toBeDefined();
+    expect(BASELINE, "FORK.md names no baseline commit").toBeDefined();
     // Never skipped: without the commit nothing below would be checked.
-    const { status } = git(["merge-base", "--is-ancestor", baseline!, "HEAD"], [0, 1, 128]);
+    const { status } = git(["merge-base", "--is-ancestor", BASELINE!, "HEAD"], [0, 1, 128]);
     expect(
       status,
-      `HEAD does not contain the baseline ${baseline}. A shallow clone lacks it: git fetch --unshallow`,
+      `HEAD does not contain the baseline ${BASELINE}. A shallow clone lacks it: git fetch --unshallow`,
     ).toBe(0);
     const inCi = /UPSTREAM_BASELINE: ([0-9a-f]{40})\n/.exec(read(".github/workflows/ci.yml"))?.[1];
-    expect(git(["rev-parse", `${baseline}^{commit}`]).lines).toEqual([inCi]);
+    expect(git(["rev-parse", `${BASELINE}^{commit}`]).lines).toEqual([inCi]);
   });
 
   it("holds nothing of ours but the one documented exception", () => {
@@ -168,7 +196,7 @@ describe("the Red Zone", () => {
       ":(glob)packages/source-control-*/**",
     ];
     for (const path of zone) expect(git(["ls-files", "--", path]).lines, path).not.toEqual([]);
-    const changed = git(["diff", "--name-only", "--no-renames", baseline!, "--", ...zone]).lines;
+    const changed = git(["diff", "--name-only", "--no-renames", BASELINE!, "--", ...zone]).lines;
     const added = git(["ls-files", "--others", "--exclude-standard", "--", ...zone]).lines;
     expect([...changed, ...added]).toEqual(["infra/relay/testkit/story/Runner.ts"]);
   });

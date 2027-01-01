@@ -249,7 +249,7 @@ export function createAccountAtoms<R, E>(
   const scheduler = createAtomCommandScheduler();
   const command = <W, A, E2>(
     name: string,
-    changed: Atom.Atom<unknown>,
+    changed: Atom.Atom<unknown> | ReadonlyArray<Atom.Atom<unknown>>,
     execute: (target: AccountTarget, input: W) => Effect.Effect<A, E2, HttpClient.HttpClient>,
   ) =>
     createRuntimeCommand(runtime, {
@@ -260,7 +260,7 @@ export function createAccountAtoms<R, E>(
       execute: (input: W, registry: AtomRegistry.AtomRegistry) =>
         signedInTarget(relayUrl(), registry.get(managedRelaySessionAtom)).pipe(
           Effect.flatMap((target) => execute(target, input)),
-          Effect.tap(() => Effect.sync(() => registry.refresh(changed))),
+          Effect.tap(() => Effect.sync(() => [changed].flat().forEach(registry.refresh))),
         ),
     });
 
@@ -279,7 +279,7 @@ export function createAccountAtoms<R, E>(
     revokeMachineAccess: command("revoke-machine-access", machineAccessAtom, revokeMachineAccess),
     setActiveOrg: command("set-active-org", activeOrgAtom, setActiveOrg),
     leaveOrg: command("leave-org", activeOrgAtom, leaveOrg),
-    changePassword: command("change-password", sessionsAtom, changePassword),
+    changePassword: command("change-password", [sessionsAtom, apiKeysAtom], changePassword),
     revokeSession: command("revoke-session", sessionsAtom, revokeAccountSession),
     setupMfa: command("setup-mfa", mfaStatusAtom, setupMfa),
     verifyMfa: command("verify-mfa", mfaStatusAtom, verifyMfa),

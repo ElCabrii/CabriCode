@@ -143,6 +143,39 @@ describe("createAccountAtoms", () => {
       expect(yield* read).toMatchObject({ activeOrganizationId: orgId });
     }),
   );
+
+  it.effect("reads the API keys again once a new password revoked them", () =>
+    Effect.gen(function* () {
+      const { client, requests } = fakeCloud({
+        "GET /v1/account/api-keys": () => [200, { apiKeys: [] }],
+        "POST /v1/account/password": () => [
+          200,
+          { ok: true, revokedSessions: 0, revokedApiKeys: 1 },
+        ],
+      });
+      const { apiKeysAtom, changePassword: change } = createAccountAtoms(
+        Atom.runtime(Layer.succeed(HttpClient.HttpClient, client)),
+        { label: "test", relayUrl: () => relayUrl },
+      );
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      registry.set(managedRelaySessionAtom, {
+        accountId: "user-1",
+        readClerkToken: () => Effect.succeed("jwt-1"),
+        signIn: Effect.succeedNone,
+      });
+      const read = AtomRegistry.getResult(registry, apiKeysAtom, { suspendOnWaiting: true });
+      registry.mount(apiKeysAtom);
+      yield* read;
+      yield* change.run(registry, { currentPassword: "old", newPassword: "new secret" });
+      yield* read;
+      expect(requests.map(({ route }) => route)).toEqual([
+        "GET /v1/account/api-keys",
+        "POST /v1/account/password",
+        "GET /v1/account/api-keys",
+      ]);
+    }),
+  );
 });
 
 describe("two-factor authentication", () => {

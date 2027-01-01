@@ -101,6 +101,8 @@ cabricode connect
 
 The command signs you in, sets up the background service, and links the machine. On a machine without a browser it prints a code to approve on your phone or laptop. The machine only makes outgoing connections, so it needs no open port.
 
+If you run CabriCode from source, `cabricode connect` fails, because the background service needs a release. [Link the machine and keep the server running](./install.md#connect-it-to-your-cloud) instead.
+
 Then open `https://cloud.example.com` on any device and sign in. Your machines are listed there. Check one with `cabricode connect status`.
 
 ### Point your apps at the cloud
@@ -572,7 +574,7 @@ docker compose up -d --build
 
 ## Change the secrets
 
-Do this on a schedule, when someone with access to the server leaves, or when a secret may have leaked. Nobody is signed out and no machine has to be linked again.
+Do this on a schedule, when someone with access to the server leaves, or when a secret may have leaked. No machine has to be linked again, and nobody is signed out unless [the old value leaked](#if-the-old-value-leaked).
 
 ### Change `BETTER_AUTH_SECRET`
 
@@ -607,6 +609,14 @@ Keep the old value with the backups you made before step 4: they can't be read w
 Don't wait in step 5. Whoever has the value and a copy of the database, or of a backup, can read everything it encrypted. A new value doesn't change that, so replace each of these too:
 
 - **AI provider keys**: ask everyone who [saved one](./team.md#save-ai-provider-keys-for-sandboxes) to revoke it at the provider, and then to save a new one. Do this first: they cost money.
+- **Sign-ins**: a copy of the database holds the session of everyone who is signed in, and the key that signs their access. Once the cloud runs with the new value, delete both in the `deploy` folder:
+
+  ```bash
+  docker compose exec -T postgres psql -U cabricode -d cabricode -c 'delete from session; delete from jwks;'
+  ```
+
+  Everyone has to sign in again, and the cloud then makes a new key. Linked machines stay linked. Afterwards, look through the audit log. If someone else used an account, choose **Revoke sessions** for it in **Users**: that also ends its API keys and what it has open on machines.
+
 - **The mint key**: [rotate it](#rotate-the-mint-key) and revoke the old one.
 - **Sandbox templates**: choose **Rotate secret** on each, and give the new one to its provisioner.
 - **Single sign-on**: create new client secrets at your identity provider, and enter them in the dashboard.

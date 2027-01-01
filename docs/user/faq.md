@@ -65,7 +65,7 @@ CabriCode focuses on frontier coding agents. See [Claude routers](./providers-cl
 
 No. Code and prompts go directly from your machine to your chosen provider, and there are no CabriCode servers besides the ones people host themselves.
 
-With CabriCode Cloud, what you see and type on another device passes through that cloud, where its encryption ends. Whoever runs the server could read it, so use one you or your organization controls. The cloud stores your account, issues, and audit log, and what your team puts there, such as handoffs, skills, and usage counts. If you save AI provider keys for sandboxes, it stores them encrypted, but whoever runs the server could still read them. It stores no conversations unless you share one. See [the full list](./telemetry.md#what-your-cabricode-cloud-stores). To keep traffic off it, connect over LAN or Tailscale.
+With CabriCode Cloud, what you see and type on another device passes through that cloud, where its encryption ends. Whoever runs the server could read it, so use one you or your organization controls. The cloud stores your account, issues, and audit log, and what your team puts there, such as handoffs, skills, and usage counts. If you save AI provider keys for sandboxes, it stores them encrypted, but whoever runs the server could still read them. It stores no conversations unless you share one. See [what it stores](./telemetry.md#what-your-cabricode-cloud-stores). To keep traffic off it, connect over LAN or Tailscale.
 
 CabriCode sends usage events only where `T3CODE_TELEMETRY_HOST` is set, and by default it isn't. The model list and the optional local voices come from T3 Code's public GitHub, without any information about you. Check [telemetry and mobile diagnostics](./telemetry.md) separately.
 

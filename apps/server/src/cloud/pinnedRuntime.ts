@@ -576,10 +576,23 @@ export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInst
       HttpClientError.isHttpClientError(error.cause) &&
       error.cause.response?.status === 404));
 
-/** Whether an install failed before it had an archive: no release, none for this machine, or no connection. */
-export const isRuntimeDownloadFailure = (error: unknown): boolean =>
-  isPinnedRuntimeInstallError(error) &&
-  /^(?:finding |listing |selecting |downloading the t3 release)/.test(error.step);
+/**
+ * What an install was doing when it failed before it had an archive: no release, none for this
+ * machine, or no connection. Undefined for every other failure.
+ */
+export const runtimeDownloadFailure = (error: unknown): string | undefined => {
+  if (
+    !isPinnedRuntimeInstallError(error) ||
+    !/^(?:finding |listing |selecting |downloading the t3 release)/.test(error.step)
+  ) {
+    return undefined;
+  }
+  const answer = [
+    error.httpStatus === undefined ? [] : [`HTTP ${error.httpStatus}`],
+    error.downloadHost === undefined ? [] : [`from ${error.downloadHost}`],
+  ].flat();
+  return answer.length === 0 ? error.step : `${error.step} (${answer.join(" ")})`;
+};
 
 const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(function* (
   input: PinnedRuntimeInstallInput,

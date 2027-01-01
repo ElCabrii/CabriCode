@@ -58,8 +58,14 @@ it.each([
   expect(planRoutes(setup, flags)).toEqual(expected);
 });
 
-const downloadFailure = (step: string) =>
-  new BootService.BootServiceCommandError({ step, cause: new PinnedRuntimeInstallError({ step }) });
+const downloadFailure = (
+  step: string,
+  answer?: { readonly httpStatus: number; readonly downloadHost: string },
+) =>
+  new BootService.BootServiceCommandError({
+    step,
+    cause: new PinnedRuntimeInstallError({ step, ...answer }),
+  });
 
 const SERVICE = {
   supported: true,
@@ -218,16 +224,35 @@ it.layer(
     {
       label: "a failed download offers to run the server in this terminal",
       prints: [
-        `Could not download CabriCode ${packageJson.version} for it. Keep this command running:`,
+        `Could not download CabriCode ${packageJson.version} while downloading the t3 release checksums (HTTP 403 from proxy.example). Keep this command running:`,
         "serve --base-dir <baseDir> --lan",
       ],
       installed: false,
-      installFails: downloadFailure("downloading the t3 release checksums"),
+      installFails: downloadFailure("downloading the t3 release checksums", {
+        httpStatus: 403,
+        downloadHost: "proxy.example",
+      }),
       env: "",
       args: ["--lan"],
       installs: 0,
       restarts: 0,
       envAfter: "T3CODE_LAN=true\n",
+    },
+    {
+      label: "a failed download for an installed service is an error and keeps its settings",
+      prints: [
+        "while selecting a t3 release archive for darwin-x64. Fix that, then run `cabricode up --base-dir <baseDir>` again.",
+      ],
+      omits: "Keep this command running",
+      installed: true,
+      status: { current: false },
+      installFails: downloadFailure("selecting a t3 release archive for darwin-x64"),
+      fails: true,
+      env: "T3CODE_LAN=false\n",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=false\n",
     },
     {
       label: "a download that fails its checksum is an error",

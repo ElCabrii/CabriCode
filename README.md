@@ -29,7 +29,7 @@ It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, M
 
 ## Install
 
-CabriCode has no published release yet, so run it from source for now.
+Download the desktop app from the [releases page](https://github.com/ElCabrii/CabriCode/releases), or install the `cabricode` command as shown [below](#install-a-release). If there is no release yet, run it from source. The macOS and Windows apps are not signed yet: see [how to open them](./docs/user/install.md#open-an-unsigned-app).
 
 ### Run from source
 
@@ -65,9 +65,7 @@ If you also publish mobile apps, links to threads open in them only after you re
 
 ### Install a release
 
-These need the first [GitHub release](https://github.com/ElCabrii/CabriCode/releases). Until then the scripts fail, because there is nothing to download.
-
-Desktop installers for macOS, Windows, and Linux will be on the releases page. The scripts below install the `cabricode` command. Run `cabricode` to start the server and open the web app.
+Desktop installers for macOS, Windows, and Linux are on the [releases page](https://github.com/ElCabrii/CabriCode/releases). The scripts below install the `cabricode` command. Run `cabricode` to start the server and open the web app.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ElCabrii/CabriCode/main/scripts/install.sh | sh

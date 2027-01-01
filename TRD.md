@@ -581,7 +581,7 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 
 ### Releases
 
-`docs/operations/03_release.md` is the runbook. `.github/workflows/release.yml` publishes a stable release when a `vX.Y.Z` tag is pushed to a commit of `main` whose manifests already have that version. It needs GitHub-hosted runners and the run's own token, and no secret.
+`docs/operations/03_release.md` is the runbook. `.github/workflows/release.yml` publishes a stable release when a `vX.Y.Z` tag is pushed to a commit of `main` whose manifests already have that version. It needs GitHub-hosted runners and the run's own token, and no secret. CabriCode counts its own versions from `1.0.0`.
 
 - **Signing:** macOS and Windows files are signed when their certificates are configured. Without any, they ship unsigned and the release notes say so. A half-set configuration fails the release.
 - **Container images:** a stable release pushes `ghcr.io/elcabrii/cabricode-{cloud,web,admin}` for amd64 and arm64, by version before the release is public, and as `latest` after it. Previews and nightlies push none. One image serves every hostname and organization.
@@ -746,6 +746,7 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 - `2027-01-01` — The cloud tells the dashboard where the web app is — a published image then fits every server — rejected baking the address in, which meant building the image on each one.
 - `2027-01-01` — The Compose file names the published images and keeps `build` — one file serves both, and Compose builds when it can't pull — rejected a second Compose file.
 - `2027-01-01` — Leave the Android app out of a release until there is a signing key — Android updates an app only under the same signature, and anyone can sign with the debug key — rejected shipping a debug-signed APK, which could never be updated.
+- `2027-01-01` — Start at `1.0.0` — upstream's `0.1.x` numbers belong to its own releases, and a fork's `0.1.18` would say nothing about what is in it — rejected following upstream's numbers with a suffix, which semver sorts below the plain version.
 
 ## Open questions
 

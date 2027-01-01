@@ -77,6 +77,8 @@ const make = Effect.gen(function* () {
           hostname: clip(NodeOS.hostname(), 253),
           policyFingerprint: policy?.fingerprint ?? null,
           policyOrganization: policy && clip(policy.organization, 200),
+          acceptsDispatches:
+            (yield* HostProcess.Environment)["CABRICODE_ACCEPT_ISSUE_DISPATCH"] === "true",
           activeProviders: [...new Set(providers)].sort().slice(0, MAX_PROVIDERS),
         }),
       );

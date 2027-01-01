@@ -54,7 +54,24 @@ The manifests, the tag, the images, and the Android version are always the same 
 
 ## Fix a bad release
 
-Publish a higher version. A public release is never changed: a new run for the same tag leaves its files and images alone. To withdraw one, delete the release and its tag on GitHub, so that nobody is offered it. Whoever has it already keeps it.
+Publish a higher version. A public release is never changed: a new run for the same tag leaves its files and images alone. Whoever installed the bad one gets the fix as an update.
+
+To withdraw one until then:
+
+1. Delete the release and its tag on GitHub, so that no app or server is offered it.
+2. Point the `latest` images back at the release before it, here `1.0.0`. Otherwise `docker compose pull` still installs the bad ones.
+
+   ```sh
+   gh auth refresh -s write:packages
+   gh auth token | docker login ghcr.io -u ElCabrii --password-stdin
+   for image in cloud web admin; do
+     docker buildx imagetools create --tag "ghcr.io/elcabrii/cabricode-$image:latest" "ghcr.io/elcabrii/cabricode-$image:1.0.0"
+   done
+   ```
+
+3. On GitHub, open each of the three packages and delete the bad version. If it was the first release, delete it and skip step 2: Compose then builds from source.
+
+This doesn't reach machines that already run it. A cloud that updated its database can't go back without its [backup](../user/self-hosting.md#upgrade): it waits for the higher version.
 
 ## Sign the files
 

@@ -3,7 +3,7 @@ const test = require("node:test");
 const { releaseNotice } = require("./release-notice.cjs");
 
 test("the release notice names only the files that lack a signature", () => {
-  const all = { macSigned: true, windowsSigned: true, androidApk: true };
+  const all = { channel: "stable", macSigned: true, windowsSigned: true, androidApk: true };
   assert.equal(releaseNotice(all), "");
 
   const mac = releaseNotice({ ...all, macSigned: false });
@@ -16,5 +16,10 @@ test("the release notice names only the files that lack a signature", () => {
   assert.match(windows, /Run anyway/);
   assert.doesNotMatch(windows, /macOS|Android/);
 
-  assert.match(releaseNotice({ ...all, androidApk: false }), /Android: this release has no app/);
+  const android = releaseNotice({ ...all, androidApk: false });
+  assert.match(android, /Android: this release has no app.*no signing key/);
+
+  const nightly = releaseNotice({ ...all, channel: "nightly", androidApk: false });
+  assert.match(nightly, /Android: this release has no app/);
+  assert.doesNotMatch(nightly, /key/);
 });

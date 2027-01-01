@@ -1,6 +1,6 @@
 // What people must know before they install a release. It goes above the change list, because the
 // system's own warning on a first open explains none of it.
-function releaseNotice({ macSigned, windowsSigned, androidApk }) {
+function releaseNotice({ channel, macSigned, windowsSigned, androidApk }) {
   const notes = [];
   if (!macSigned) {
     notes.push(
@@ -21,7 +21,9 @@ function releaseNotice({ macSigned, windowsSigned, androidApk }) {
     );
   }
   if (!androidApk) {
-    notes.push("**Android: this release has no app.** There is no signing key for it yet.");
+    // A stable release leaves it out only without a key. A nightly can leave it out with one.
+    const reason = channel === "stable" ? " There is no signing key for it yet." : "";
+    notes.push(`**Android: this release has no app.**${reason}`);
   }
   if (notes.length === 0) return "";
   return `## Before you install\n\n${notes.join("\n\n")}\n\n\`SHA256SUMS\` holds the checksums of the command-line archives (\`t3-*\`).\n\n`;

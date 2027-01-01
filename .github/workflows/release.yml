@@ -1188,6 +1188,7 @@ jobs:
                 target: process.env.RELEASE_REF,
                 name: process.env.RELEASE_NAME,
                 notice: process.env.RELEASE_CHANNEL === 'preview' ? '' : releaseNotice({
+                  channel: process.env.RELEASE_CHANNEL,
                   macSigned: process.env.MAC_SIGNED === 'true',
                   windowsSigned: process.env.WINDOWS_SIGNED === 'true',
                   androidApk: files.some((file) => file.endsWith('.apk')),

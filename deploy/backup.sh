@@ -31,9 +31,10 @@ case "${1:-backup}" in
   test)
     file="${2:-$(find "${BACKUP_DIR}" -maxdepth 1 -type f -name 'cabricode-*.dump' | sort | tail -n 1)}"
     [[ -n "${file}" ]] || { echo "There is no backup in ${BACKUP_DIR}." >&2; exit 1; }
-    drop() { postgres dropdb -U cabricode --if-exists "${SCRATCH_DB}" 2>/dev/null; }
-    trap drop EXIT
+    # Without the notice that there is nothing to drop.
+    drop() { postgres env PGOPTIONS=--client-min-messages=warning dropdb -U cabricode --if-exists "${SCRATCH_DB}"; }
     drop
+    trap drop EXIT
     postgres createdb -U cabricode "${SCRATCH_DB}"
     postgres pg_restore -U cabricode -d "${SCRATCH_DB}" --exit-on-error <"${file}"
     users="$(postgres psql -U cabricode -d "${SCRATCH_DB}" -Atc 'select count(*) from "user"')"

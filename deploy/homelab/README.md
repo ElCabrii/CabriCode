@@ -191,7 +191,7 @@ VMs to your Tailscale network: what goes through Tailscale is encrypted, so Prox
 
 To share a machine's hardware without its files and logins, run the
 [Docker sandbox provisioner](sandbox-provisioner/README.md) on it. Members launch their own container
-from CabriCode, each with a private home that keeps their logins.
+from CabriCode, each with a private home that keeps their logins. It links itself to their account.
 
 ### Local GitHub CI
 

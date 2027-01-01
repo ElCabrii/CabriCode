@@ -12,7 +12,7 @@ See [Install CabriCode](./install.md#command-line) for installation.
 | `cabricode serve`                      | Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`).                          |
 | `cabricode app [path]`                 | Open a directory as a project/thread in the running desktop app.                                                                      |
 | `cabricode up`                         | Interactive setup for remote access (CabriCode Cloud and/or LAN) plus background service (`--connect`, `--lan`, `--no-lan`, `--yes`). |
-| `cabricode connect`                    | Manage CabriCode Cloud (`cabricode connect`, `--for <email>`, `request`, `status`, `login`, `logout`, `link`, `unlink`).              |
+| `cabricode connect`                    | Manage CabriCode Cloud (`cabricode connect`, `--for <email>`, `request`, `status`, `login`, `logout`, `link`, `unlink`, `redeem`).    |
 | `cabricode status`                     | Show how other devices can reach this host (`--json`).                                                                                |
 | `cabricode pair`                       | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                         |
 

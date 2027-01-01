@@ -16,7 +16,7 @@ The main difference is the cloud. T3 Code connects your devices through a servic
 | Shared conversations      | Publish a read-only copy of a thread, for your organization or for anyone with the link.                              | [Share a copy](./team.md#share-a-copy-of-a-conversation)                |
 | Names and presence        | See who sent each message, and who else has a thread open.                                                            | [Who else is in a thread](./team.md#see-who-else-is-in-a-thread)        |
 | Handoffs                  | Ask a teammate to take over a thread. It waits in their inbox.                                                        | [Hand off a thread](./team.md#hand-off-a-thread)                        |
-| Sandboxes                 | Start a short-lived machine when you need one. In the web and desktop apps only.                                      | [Sandboxes](./self-hosting.md#let-your-team-launch-sandboxes)           |
+| Sandboxes                 | Start a short-lived machine when you need one. It links itself to your account, and stops when you leave it idle.     | [Sandboxes](./self-hosting.md#let-your-team-launch-sandboxes)           |
 | AI provider keys          | Save keys in your account, so that agents in your sandboxes can work.                                                 | [Save keys](./team.md#save-ai-provider-keys-for-sandboxes)              |
 | Two-factor authentication | Protect your password with an authenticator app and backup codes.                                                     | [Second factor](./self-hosting.md#ask-for-a-second-factor)              |
 

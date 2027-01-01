@@ -289,16 +289,37 @@ A sandbox is a short-lived machine that a member starts when they need one, and 
 2. In the dashboard, open **Sandboxes** and choose **Create template**. Give it the provisioner's address, a machine, and limits.
 3. Copy the signing secret into the provisioner. It is shown only once. If you lose it, choose **Rotate secret**.
 
-Members then find **Cloud sandboxes** in the web and desktop app under **Settings → Sharing & access**. They pick a template, start a sandbox, and see how it is doing. Viewers can't start one.
+Members then find **Cloud sandboxes** in the web and desktop app under **Settings → Sharing & access**, and on a phone under **Settings → Environments**. They pick a template and start a sandbox. With CabriCode's own image it links itself to their account within seconds of starting, and **Open** connects to it. Viewers can't start one.
 
 - A sandbox stops when nobody has chosen **Extend** for as long as the idle timeout, and at the latest at the end of its longest life. Work that wasn't pushed is lost. CabriCode can't see whether someone is working in it, so set a generous idle timeout.
 - When someone is removed from the organization or banned, their sandboxes stop within a minute or so.
 - Both limits count a person's or the organization's sandboxes from every template.
 - With **Allowed repositories**, members can only start from repositories at or under those addresses.
 - **Keep each person's files from one sandbox to the next** asks the provisioner to give each person a home that outlasts their sandboxes, logins included. It is on by default.
-- **Give it the provider keys of whoever launches it** sends the AI provider keys that the person saved in their account to the provisioner. It is on by default. Turn it off for a provisioner that you don't trust with your team's keys. People save these keys [in their account](./team.md#save-ai-provider-keys-for-sandboxes).
+- **Give it the provider keys of whoever launches it** sends the AI provider keys that the person saved in their account to the provisioner. It is on by default. Turn it off for a provisioner that you don't trust with your team's keys. People save these keys [in their account](./team.md#save-ai-provider-keys-for-sandboxes). Before they start a sandbox they see which keys go along, and can leave them out. The audit log names the keys that went.
 - **Active instances** lists every sandbox of the organization. **Force stop** ends one that isn't yours.
-- Starting a sandbox gives nobody access to it. To use it in CabriCode, link the machine like [any other](#6-link-your-machines), for example from its image, and share it under **Environments**.
+- A sandbox is the machine of whoever started it, and nobody else has access. They can share it under **Environments**, like any machine. It is unlinked when it stops.
+- A sandbox from another image may not link itself. Then link it like [any other machine](#6-link-your-machines), or add [these steps](#let-a-sandbox-link-itself) to the image.
+- While a [budget](#set-budgets) that pauses automation is used up, the people it covers can't start a sandbox. Those that run go on.
+
+### Give sandboxes your organization's secrets
+
+Some things should not depend on each person, such as a token for your package registry or a shared AI key. In the dashboard, open **Sandboxes → Secrets** and choose **Add secret**. Give it the name of the environment variable, and choose who it is for: everyone, or one team.
+
+- Only templates with **Give it the organization's secrets** get them. This is off by default.
+- CabriCode encrypts the values and never shows them again. The audit log records who saved or deleted one, and the names that each sandbox got.
+- If names collide, a person's own key wins, then the secret of one of their teams, then the one for everyone. If two of their teams have the same name, the team that comes first by name wins. If a person leaves their own keys out, the shared one applies.
+- Whoever works in the sandbox can read the values, and so can the provisioner. Give each token as few rights as you can.
+- Deleting or replacing a secret doesn't reach sandboxes that already run.
+
+### Limit what sandboxes reach
+
+Under **Domains it may reach** in a template, list the domains that its sandboxes need, one per line. `*.example.com` covers every subdomain, but not `example.com` itself. Without a list, a sandbox reaches everything, as before.
+
+- Include your git host, your package registry, and the AI providers that your team uses, for example `github.com`, `registry.npmjs.org`, `api.anthropic.com`, and `api.openai.com`. Your CabriCode server is always allowed.
+- **CabriCode can't enforce the list. The provisioner has to.** One that ignores it gives no protection at all. The Docker provisioner enforces it.
+- The dashboard and the apps show whether the provisioner said that it does: **Network limits enforced**, or **Limits not confirmed**. It is the provisioner's word, and CabriCode can't check it.
+- An allowed domain is also a way out for data. Someone who may reach `github.com` can push to any repository there.
 
 ### Write a provisioner
 
@@ -326,6 +347,12 @@ CabriCode sends `POST` requests with JSON to the template's address. Answer with
     "injectRequesterCredentials": true
   },
   "providerEnv": { "ANTHROPIC_API_KEY": "sk-ant-…" },
+  "organizationEnv": { "NPM_TOKEN": "npm_…" },
+  "enrollment": {
+    "token": "sbxenr_…",
+    "cloudUrl": "https://cloud.example.com",
+    "expiresAt": "2027-01-01T12:30:00.000Z"
+  },
   "callbackUrl": "https://cloud.example.com/v1/sandboxes/0f8c…/callback"
 }
 ```
@@ -333,21 +360,28 @@ CabriCode sends `POST` requests with JSON to the template's address. Answer with
 `repoUrl` and `branch` can be `null`, and `config` only has what the template sets.
 
 - `config.persistentUserVolume` says whether to keep the person's home for their next sandbox. Treat it as `true` when it is missing. Key the volume by `orgId` and `requestedByUserId`, and never give it to anyone else.
-- `providerEnv` holds the AI provider keys of the person who launches, by environment variable, for you to set in their machine alone. It is missing when they saved none, or when the template has `config.injectRequesterCredentials` set to `false`.
+- `providerEnv` holds the AI provider keys of the person who launches, by environment variable, for you to set in their machine alone. It is missing when they saved none or left them out, or when the template has `config.injectRequesterCredentials` set to `false`.
+- `organizationEnv` holds [your organization's secrets](#give-sandboxes-your-organizations-secrets) in the same way. It is missing unless the template asks for them. No name is in both.
+- `enrollment` lets the sandbox [link itself](#let-a-sandbox-link-itself). Pass it on to that machine alone.
+- `config.allowedDomains` is missing unless the template [limits the network](#limit-what-sandboxes-reach). Then the machine may reach these names and nothing else. Your CabriCode server is already in the list. If you can't enforce it, refuse the request, or start the machine and don't claim that you do.
 
-> **Warning:** `providerEnv` holds your team's API keys in plain text. Never log or store it, or the request's body, and never put it on a command line, in an answer, or in `errorMessage`. To receive no keys at all, turn off **Give it the provider keys of whoever launches it** in the template.
+A provisioner from before these fields goes on working, and can ignore the ones it doesn't know.
+
+> **Warning:** `providerEnv`, `organizationEnv`, and `enrollment.token` are secrets in plain text. Never log or store them, or the request's body, and never put them on a command line, in an answer, or in `errorMessage`. To receive no keys at all, turn off both settings in the template.
 
 Answer `200` with your own name for the machine. Leave out `status`, or send `provisioning`, if it isn't up yet:
 
 ```json
-{ "externalId": "vm-42", "status": "running", "environmentId": "optional" }
+{ "externalId": "vm-42", "status": "running", "networkEnforced": true }
 ```
 
-Any other status counts as a refusal. The member sees only that status, and your organization's owners and admins also see the start of your answer as the reason, unless the request had `providerEnv`. If no answer arrives, or CabriCode can't read it, it asks you to `stop` the machine in case it exists.
+Send `networkEnforced: true` only if the machine really can't reach anything outside `allowedDomains`. `environmentId` is optional too, and only a label: a sandbox that links itself replaces it.
+
+Any other status counts as a refusal. The member sees only that status, and your organization's owners and admins also see the start of your answer as the reason, unless the request had `providerEnv` or `organizationEnv`. If no answer arrives, or CabriCode can't read it, it asks you to `stop` the machine in case it exists.
 
 **`stop`** asks you to remove it: `{ "action": "stop", "instanceId", "externalId", "orgId", "templateSlug", "reason" }`. Answer any `2xx` once it is gone or sure to go, and `404` if you don't know it. `externalId` is `null` when CabriCode never got your answer to `create`, so find the machine by `instanceId` too. Without a confirmation, CabriCode asks again every minute for a day.
 
-**To report back**, send `POST` to `callbackUrl` with the `instanceId` from `create` and `status` set to `running`, `stopped`, or `failed`. `externalId`, `environmentId`, and `errorMessage`, which the member sees, are optional. If `create` had `providerEnv`, CabriCode shows a fixed message instead of your `errorMessage`, so look in the provisioner's log. The answer is `204`, or `400` without the right `instanceId`. On `409` the sandbox has already ended, so remove the machine.
+**To report back**, send `POST` to `callbackUrl` with the `instanceId` from `create` and `status` set to `running`, `stopped`, or `failed`. `externalId`, `environmentId`, `networkEnforced`, and `errorMessage`, which the member sees, are optional. If `create` had `providerEnv` or `organizationEnv`, CabriCode shows a fixed message instead of your `errorMessage`, so look in the provisioner's log. The answer is `204`, or `400` without the right `instanceId`. On `409` the sandbox has already ended, so remove the machine.
 
 Requests are signed in both directions, and you should check each one before you trust it. `X-CabriCode-Timestamp` is the time in seconds. `X-CabriCode-Signature-256` is `sha256=` and the hex HMAC-SHA256 of that timestamp, a dot, and the unchanged body. The key is the whole secret, `sbxsec_` included.
 
@@ -382,6 +416,21 @@ async function report(secret, callbackUrl, update) {
 }
 ```
 
+### Let a sandbox link itself
+
+[CabriCode's sandbox image](https://github.com/ElCabrii/CabriCode/blob/main/deploy/homelab/sandbox-provisioner/README.md#the-image) does this already. In another image or a VM, set two variables from `enrollment` and one from the request, and run two commands as the user that runs the agents:
+
+```bash
+export T3CODE_RELAY_URL="…"                          # enrollment.cloudUrl
+export CABRICODE_SANDBOX_INSTANCE_ID="…"             # instanceId
+export CABRICODE_SANDBOX_ENROLLMENT_TOKEN="…"        # enrollment.token
+cabricode connect redeem
+unset CABRICODE_SANDBOX_ENROLLMENT_TOKEN
+cabricode serve
+```
+
+The machine is then linked to whoever started the sandbox, in the template's organization. The token works once, for this sandbox alone, and for 30 minutes at most. It stops working when the sandbox ends.
+
 ## Keep shared machines when people leave
 
 A machine belongs to whoever linked it, and stops working in the organization when they leave. For a build server or another shared machine, open **Environments** in the dashboard, choose **Ownership**, and set it to **Org-owned**. When its owner leaves, it then goes to another owner of the organization, or to an admin if there is none, and everyone else keeps their access.
@@ -409,8 +458,8 @@ Turning it off stops new reports and keeps what is there. **Export CSV** and **E
 Under **Analytics → Budgets & Alerts**, an owner or admin sets what the organization, a team, or a person may spend in a month, in dollars, tokens, or both. Budgets need usage analytics turned on.
 
 - Prefer dollars. A token budget counts everything: input, output, and what agents read from and write to the provider's cache. Cached tokens are cheap and often most of the total, so a limit in tokens is reached long before it costs much.
-- A budget never blocks what people do. With **Soft wall** on, the people it covers see a banner in the app once it is nearly used up, and again when it is used up. They can dismiss it.
-- With **Pause automation** on, [rules](#hand-issues-to-agents) start no more agents on the machines of the people it covers once it is used up. They start again when the month ends or you raise the limit. Agents that already work go on, and so does everything people start themselves. It is off at first.
+- A budget never stops work that runs. With **Soft wall** on, the people it covers see a banner in the app once it is nearly used up, and again when it is used up. They can dismiss it.
+- With **Pause automation** on, [rules](#hand-issues-to-agents) start no more agents on the machines of the people it covers once it is used up. They start again when the month ends or you raise the limit. The people it covers can't start [sandboxes](#let-your-team-launch-sandboxes) either until then. Agents that already work go on, and so do threads that people start themselves. It is off at first.
 - Usage of a shared machine counts for its owner. So a budget for a person or a team misses what they do on someone else's machine.
 - Everyone in the organization sees the banner of a budget for the whole organization, with its total. Nobody sees the spending of another team or person.
 - Months start and end in UTC. A team counts what its current members used in the month.
@@ -646,6 +695,7 @@ Don't wait in step 5. Whoever has the value and a copy of the database, or of a 
 
 - **The mint key**: [rotate it](#rotate-the-mint-key) and revoke the old one.
 - **Sandbox templates**: choose **Rotate secret** on each, and give the new one to its provisioner.
+- **Sandbox secrets**: replace each token under **Sandboxes → Secrets** where it was issued, and save the new one.
 - **Single sign-on**: create new client secrets at your identity provider, and enter them in the dashboard.
 - **Two-factor authentication**: have everyone set it up again.
 - **Policies**: rotate the signing keys, and install the new bootstrap files.

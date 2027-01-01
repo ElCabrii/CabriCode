@@ -22,6 +22,8 @@ A reason excuses only the omission it explains, and only the platform-bound piec
 
 One decision stands beside these reasons. Both mobile apps create, preview, list and revoke shared conversation snapshots natively, but open a snapshot's link in the system browser, on the web app's `/shared/<id>` page. One reader is one place to keep safe for untrusted content, and people who receive a link often have no app. Do not add a native reader to reach parity.
 
+Cloud sandboxes are on every client: launch with the choice to keep your keys back, open, extend, and stop. What a screen says about a sandbox comes from `packages/client-runtime/src/state/cabricodeSandboxes.ts`. Web and desktop list them under Sharing & access with a picker for the organization. Both mobile apps list those of the active organization in Environments, and only when it offers any. **Open** starts a thread in the repository on web, and shows the machine's page on mobile.
+
 Keyboard shortcuts are not on this list. A shortcut for a core command (send, new thread, switch threads, stop, model or effort) belongs on both mobile clients too, because iPad with a hardware keyboard is supported. Only shortcuts for desktop-only features stay on web.
 
 ## Shared logic

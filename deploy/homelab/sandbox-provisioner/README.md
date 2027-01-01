@@ -6,7 +6,7 @@ It needs Docker with Compose, and a public `https://` address that leads to it. 
 
 ## Set it up
 
-1. In `admin.<domain>`, open **Sandboxes** → **Create template**. Enter the address the provisioner will have, for example `https://sandboxes.example.com`, an image, CPU cores, and memory. Copy the signing secret, which is shown once.
+1. In `admin.<domain>`, open **Sandboxes** → **Create template**. Enter the address the provisioner will have, for example `https://sandboxes.example.com`, CPU cores, and memory. Leave the image empty for CabriCode's own. Copy the signing secret, which is shown once.
 2. On the sandbox host:
 
    ```bash
@@ -17,7 +17,7 @@ It needs Docker with Compose, and a public `https://` address that leads to it. 
    ```
 
 3. Lead the address to `http://127.0.0.1:8787`, for example with a `cloudflared` tunnel that runs on this host. CabriCode refuses addresses in a private network. Don't put a login in front: every request is signed, and the provisioner checks it.
-4. [Close off your home network](#close-off-your-home-network), and then launch a sandbox from **Settings → Sharing & access → Cloud sandboxes**.
+4. [Close off your home network](#close-off-your-home-network), and then launch a sandbox from **Settings → Sharing & access → Cloud sandboxes**. Choose **Open** once it is there.
 
 To tie the provisioner to one organization, set `SANDBOX_ORG_ID` in `.env` to the organization's id. It then answers `403` to every request for another one. If sandboxes run already, `docker inspect -f '{{index .Config.Labels "cabricode.sandbox.org_id"}}' cabricode-sbx-<id>` prints the id. Left empty, the signature alone decides.
 
@@ -25,42 +25,78 @@ Every template has its own secret, and a provisioner knows one. For a second tem
 
 ## The image
 
-CabriCode has no ready-made sandbox image, so build one and name it in the template or in `SANDBOX_DEFAULT_IMAGE`. A local image is used as it is. One that is missing is pulled, and CabriCode shows the sandbox as provisioning meanwhile. The image has to:
+Without an image in the template or in `SANDBOX_DEFAULT_IMAGE`, sandboxes run `ghcr.io/elcabrii/cabricode-sandbox:latest`, which comes with each release. It has `cabricode`, git, Node, and the command line tools of Claude, Codex, Copilot, and OpenCode. When it starts, it:
+
+1. links itself to the account of whoever launched it, with a token that works once,
+2. clones the repository, if the member chose one, to `~/projects/github.com/<owner>/<name>` and adds it as a project,
+3. serves. The member then chooses **Open** in CabriCode.
+
+It is for x86-64. To build it yourself, for example for another processor, run this in the root of the CabriCode repository, and set `SANDBOX_DEFAULT_IMAGE=cabricode-sandbox:latest` in `.env`:
+
+```bash
+docker build -f deploy/homelab/sandbox-provisioner/sandbox/Dockerfile -t cabricode-sandbox .
+```
+
+To add your own tools, start from it:
+
+```dockerfile
+FROM ghcr.io/elcabrii/cabricode-sandbox:latest
+USER root
+RUN apt-get update && apt-get install -y python3 && rm -rf /var/lib/apt/lists/*
+USER sandbox
+```
+
+A local image is used as it is. One that is missing is pulled, and CabriCode shows the sandbox as starting meanwhile. Any other image has to:
 
 - have a user that isn't root, and a `/home/sandbox` that belongs to it. A new volume takes over that owner. Without the folder, the home belongs to root and the user can't write to it.
-- hold `cabricode`, `git`, and the agents' command line tools outside `/home/sandbox`, because the volume covers what the image has there after the first launch.
-- keep running, for example with `cabricode serve` as its command. Without capabilities, `sudo` and `apt` don't work in it.
+- hold its tools outside `/home/sandbox`, because the volume covers what the image has there after the first launch.
+- keep running, and [link itself](../../../docs/user/self-hosting.md#let-a-sandbox-link-itself) if members should open it in CabriCode. Without capabilities, `sudo` and `apt` don't work in it.
 
 It finds these variables:
 
-| Variable                                                   | What it holds                                                   |
-| :--------------------------------------------------------- | :-------------------------------------------------------------- |
-| `CABRICODE_SANDBOX_REPO_URL`, `CABRICODE_SANDBOX_BRANCH`   | What to clone, if the member chose it. The provisioner doesn't. |
-| `CABRICODE_SANDBOX_INSTANCE_ID`, `CABRICODE_SANDBOX_LABEL` | Which sandbox it is                                             |
-| The template's environment defaults                        | As you set them                                                 |
-| The member's account API keys, such as `ANTHROPIC_API_KEY` | Only the keys of whoever launched it                            |
+| Variable                                                   | What it holds                                                             |
+| :--------------------------------------------------------- | :------------------------------------------------------------------------ |
+| `CABRICODE_SANDBOX_ENROLLMENT_TOKEN`                       | What it links itself with, once                                           |
+| `CABRICODE_SANDBOX_CLOUD_URL`                              | Your CabriCode server                                                     |
+| `CABRICODE_SANDBOX_INSTANCE_ID`, `CABRICODE_SANDBOX_LABEL` | Which sandbox it is                                                       |
+| `CABRICODE_SANDBOX_REPO_URL`, `CABRICODE_SANDBOX_BRANCH`   | What to clone, if the member chose it. The provisioner doesn't.           |
+| The template's environment defaults                        | As you set them                                                           |
+| Your organization's secrets, such as `NPM_TOKEN`           | Only if the template gets them                                            |
+| The member's account API keys, such as `ANTHROPIC_API_KEY` | Only the keys of whoever launched it, unless they chose to leave them out |
 
-A sandbox appears under **Environments** once it is linked, like any other machine. The first time, run `docker exec -it cabricode-sbx-<id> cabricode connect --for <the member's email>`. The link stays in the member's home.
+To clone a private repository, sign in to git in a sandbox once, for example with a token in `~/.git-credentials`. The home keeps it. Until then the sandbox starts with an empty folder.
+
+If a sandbox stays **Not linked to your account yet**, `docker logs cabricode-sbx-<id>` says why.
+
+## Limit the network
+
+If a template lists the **Domains it may reach**, its sandboxes get a network of their own without a way out, and a small proxy beside them that lets only those names through. The provisioner then reports that it enforces the limit.
+
+- It needs Docker 28 or later, and `SANDBOX_PROXY_IMAGE`, which `docker-compose.yml` sets to the provisioner's own image. Without it, such a sandbox is refused and never started open.
+- Tools have to use `HTTPS_PROXY`, which git, curl, npm, pnpm, Node, and the common agents do. Git over SSH does not work, and neither does anything that isn't HTTP or HTTPS.
+- List what the agents need, such as `api.anthropic.com` or `api.openai.com`, with the sign-in pages of a provider if people log in there. `docker logs cabricode-sbxproxy-<id>` names every domain that was refused.
+- The proxy checks names and never looks inside encrypted traffic. Data can still leave through a domain that you allow.
+- The sandbox can't reach your home network, the internet, or a DNS server by itself. The proxy is under [the rules below](#close-off-your-home-network) like any sandbox, so set them as well.
 
 ## What each person keeps
 
 - **Logins.** `/home/sandbox` is a Docker volume, `cabricode-sbx-user-<hash>`, whose name follows from the organization and the person. Claude, Codex, Antigravity, and git logins made in one sandbox are there in the next, and no other person's sandbox gets that volume. Stopping a sandbox never deletes it.
-- **API keys.** CabriCode sends the keys from a member's account with the signed launch request. They reach Docker in a file that only the provisioner can read and that is deleted as soon as the container starts, never on a command line or in a log.
-- **To keep neither,** turn off **Keep each person's files from one sandbox to the next** (`persistentUserVolume`) or **Give it the provider keys of whoever launches it** (`injectRequesterCredentials`) in the template. Both are on by default.
+- **API keys and secrets.** CabriCode sends the keys from a member's account, and your organization's secrets if the template gets them, with the signed launch request. They reach Docker in a file that only the provisioner can read and that is deleted as soon as the container starts, never on a command line or in a log.
+- **To keep neither,** turn off **Keep each person's files from one sandbox to the next** (`persistentUserVolume`) or **Give it the provider keys of whoever launches it** (`injectRequesterCredentials`) in the template. Both are on by default. Members can also leave out their keys for one sandbox.
 - **To erase someone's home,** find it with `docker volume ls --filter name=cabricode-sbx-user-` and, while none of their sandboxes runs, `docker volume rm` it. `docker inspect -f '{{json .Mounts}}' cabricode-sbx-<id>` shows whose is whose while one does.
 
-Sandboxes of one person share a home, `cabricode`'s own data included, so set the template's limit per person to 1.
+Threads and clones are in the home as well, so they are back in the person's next sandbox. CabriCode's image lets one sandbox at a time use them. A second one at the same moment starts with its own, which go away with it. With an image of your own that doesn't do this, set the template's limit per person to 1.
 
 ## Share the hardware and nothing else
 
 Someone with **Operate** or **Admin** access to the host itself works as your user there, with your files and logins. To share only the hardware:
 
 1. In `admin.<domain>`, turn on **Enforce sandbox-only sharing** under **Organizations → Settings**. CabriCode then refuses Operate and Admin grants on **every** machine, sandboxes included, and those that exist stop working. Dispatch rules reach an org-owned machine only for whoever it belongs to. **Connect**, which is read-only, can still be granted.
-2. Have people launch from your template instead. Each one works in their own container, on their own logins and keys, and links it to their own account. Nobody can be given Operate or Admin access to someone else's sandbox either.
+2. Have people launch from your template instead. Each one works in their own container, on their own logins and keys, linked to their own account. Nobody can be given Operate or Admin access to someone else's sandbox either.
 
 ## Close off your home network
 
-Sandboxes can't reach each other, but Docker lets them reach your network. Block that on the host. The first address is your router, for DNS:
+Sandboxes can't reach each other, but without a [list of domains](#limit-the-network) Docker lets them reach your network. Block that on the host. The first address is your router, for DNS:
 
 ```bash
 for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do
@@ -82,6 +118,7 @@ Save them with `iptables-persistent` or the like, or they are gone after a resta
 - Whoever may use Docker on the host can read a running sandbox's keys and every home.
 - Each container has all capabilities dropped, no way to gain privileges, at most 256 processes, and the template's CPU cores and memory, or else 2 cores and 4 GB. **Disk size and region are ignored.**
 - An API key with a line break can't be passed on, and neither can one under a name such as `PATH`, `LD_PRELOAD`, or `NODE_OPTIONS`. The launch then fails, and `docker compose logs provisioner` names the variable.
+- Browser tabs inside CabriCode don't work in a sandbox: the image has no browser.
 - If a container ends by itself, CabriCode shows it as running until it is stopped or times out.
 - A sandbox that was stopped or failed can't be started again by a copy of its request: the provisioner answers `409`. It keeps that in memory for 10 minutes, and forgets it when it restarts.
 - After **Rotate secret**, change `.env` and run `docker compose up -d`.

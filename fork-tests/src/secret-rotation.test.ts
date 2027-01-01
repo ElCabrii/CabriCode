@@ -33,6 +33,7 @@ import {
 import { totpCode, totpStepAt } from "../../apps/cloud/src/auth/totp.ts";
 import * as CloudConfig from "../../apps/cloud/src/config.ts";
 import * as CloudDb from "../../apps/cloud/src/db.ts";
+import { slackReplyUse } from "../../apps/cloud/src/issues/slackReplies.ts";
 import { reencryptSecrets } from "../../apps/cloud/src/reencryptSecrets.ts";
 import { TEST_CONFIG } from "../../apps/cloud/src/testkit/cloudDb.ts";
 import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
@@ -191,6 +192,7 @@ describe("BETTER_AUTH_SECRET", () => {
       union all select 'mint', key_id, private_key_encrypted from cabricode_mint_keys
       union all select 'mfa', user_id, secret_encrypted from cabricode_user_mfa
       union all select 'policy', id::text, private_key_encrypted from cabricode_org_policy_keys
+      union all select 'reply', id::text, reply_url_encrypted from cabricode_issue_dispatches where reply_url_encrypted is not null
       union all select 'sandbox', id, secret_encrypted from cabricode_sandbox_templates
       union all select 'webhook', id::text, secret_encrypted from cabricode_webhooks
       order by 1, 2`);
@@ -280,6 +282,17 @@ describe("BETTER_AUTH_SECRET", () => {
     // A webhook that waits for a machine which is offline.
     const machine = makeMachine(undefined, publicOrigin);
     const linked = await cloud.link(owner, machine);
+    // Where Slack waits for the answer to a command.
+    const waiting = NodeCrypto.randomUUID();
+    const asked = { title: "Asked in Slack", body: "", labels: [], assignees: [] };
+    await done(owner.api("POST", "/v1/issue-scopes/OPS/issues", asked));
+    await instance.rows(`
+      insert into cabricode_issue_dispatches
+        (id, org_id, scope_id, issue_id, environment_id, trigger_source, prompt_rendered, reply_url_encrypted)
+      select '${waiting}', org_id, scope_id, id,
+        (select environment_id from cabricode_environment_links limit 1), 'chatops', '',
+        '${encryptSecret(A, slackReplyUse(waiting), Redacted.make("http://127.0.0.1:9/never"))}'
+      from cabricode_issues where title = '${asked.title}'`);
     const asMachine = cloud.client({ authorization: `Bearer ${linked.environmentCredential}` });
     await done(
       asMachine("POST", `/v1/environments/${machine.environmentId}/link-preferences`, {
@@ -410,6 +423,7 @@ describe("BETTER_AUTH_SECRET", () => {
           "mint",
           "policy",
           "provider",
+          "reply",
           "sandbox",
           "webhook",
         ]),
@@ -435,6 +449,7 @@ describe("BETTER_AUTH_SECRET", () => {
         cabricode_org_policy_keys: { total: 1, reencrypted: 1 },
         cabricode_sandbox_templates: { total: 1, reencrypted: 1 },
         cabricode_chatops_endpoints: { total: 1, reencrypted: 1 },
+        cabricode_issue_dispatches: { total: 1, reencrypted: 1 },
         cabricode_webhooks: { total: 1, reencrypted: 1 },
         cabricode_held_webhooks: { total: 1, reencrypted: 1 },
       });

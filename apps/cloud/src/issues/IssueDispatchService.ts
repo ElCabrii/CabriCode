@@ -358,6 +358,15 @@ export const layer = Layer.effect(
       listQueued: Effect.fn("IssueDispatchService.listQueued")(
         function* (principal, environmentId) {
           const machine = yield* requireMachine(principal, environmentId);
+          // Only one whose operator turned it on asks, and older ones show it in no other way.
+          if (machine.acceptsDispatches !== true) {
+            yield* db.run("note-dispatch-opt-in", (tx) =>
+              tx
+                .update(environmentLinks)
+                .set({ acceptsDispatches: true })
+                .where(eq(environmentLinks.id, machine.id)),
+            );
+          }
           const rows = yield* db.run("list-queued-dispatches", async (tx) => {
             const { total, byRule, fullRuleIds } = await occupancyOf(tx, isFor(machine));
             const pause = await automationPause(tx, {

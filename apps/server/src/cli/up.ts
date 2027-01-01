@@ -17,6 +17,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BootService from "../cloud/bootService.ts";
 import * as CliState from "../cloud/CliState.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG, CLOUD_LINK_REVOKED } from "../cloud/config.ts";
+import { isRuntimeDownloadFailure } from "../cloud/pinnedRuntime.ts";
 import { hasCloudPublicConfig } from "../cloud/publicConfig.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
@@ -429,6 +430,13 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
           Effect.catchTags({
             BootServicePrerequisiteError: (error) => Effect.succeed({ failed: error.message }),
             BootServiceUnsupportedError: (error) => Effect.succeed({ failed: error.message }),
+            // Nothing was changed yet, and the server runs without the download.
+            BootServiceCommandError: (error) =>
+              isRuntimeDownloadFailure(error.cause)
+                ? Effect.succeed({
+                    failed: `Could not download CabriCode ${packageJson.version} for it.`,
+                  })
+                : Effect.fail(error),
           }),
           Effect.tapError(() => rollBack),
         );

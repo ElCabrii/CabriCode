@@ -17,6 +17,7 @@ import * as Command from "effect/cli/Command";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
+import { PinnedRuntimeInstallError } from "../cloud/pinnedRuntime.ts";
 import { upsertServiceEnv } from "./service.ts";
 import { connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
 
@@ -56,6 +57,9 @@ it.each([
 ])("$label", ({ setup, flags, expected }) => {
   expect(planRoutes(setup, flags)).toEqual(expected);
 });
+
+const downloadFailure = (step: string) =>
+  new BootService.BootServiceCommandError({ step, cause: new PinnedRuntimeInstallError({ step }) });
 
 const SERVICE = {
   supported: true,
@@ -144,7 +148,7 @@ it.layer(
     readonly label: string;
     readonly installed: boolean;
     readonly status?: Partial<BootService.BootServiceStatus>;
-    readonly installFails?: boolean;
+    readonly installFails?: BootService.BootServiceError;
     readonly restartFails?: boolean;
     readonly fails?: boolean;
     readonly reportStatus?: boolean;
@@ -204,12 +208,38 @@ it.layer(
       prints: ["Fix that, then run `cabricode up --base-dir <baseDir>` again."],
       installed: true,
       status: { current: false },
-      installFails: true,
+      installFails: new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" }),
       env: "",
       args: ["--no-lan"],
       installs: 0,
       restarts: 0,
       envAfter: "",
+    },
+    {
+      label: "a failed download offers to run the server in this terminal",
+      prints: [
+        `Could not download CabriCode ${packageJson.version} for it. Keep this command running:`,
+        "serve --base-dir <baseDir> --lan",
+      ],
+      installed: false,
+      installFails: downloadFailure("downloading the t3 release checksums"),
+      env: "",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=true\n",
+    },
+    {
+      label: "a download that fails its checksum is an error",
+      omits: "Keep this command running",
+      installed: false,
+      installFails: downloadFailure("verifying the t3 release archive checksum"),
+      fails: true,
+      env: "",
+      args: ["--lan"],
+      installs: 0,
+      restarts: 0,
+      envAfter: "T3CODE_LAN=true\n",
     },
     {
       label: "a failed restart puts service.env back and restarts on it",
@@ -282,10 +312,8 @@ it.layer(
                   baseDir,
                 }),
               )
-            : input.installFails === true
-              ? Effect.fail(
-                  new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" }),
-                )
+            : input.installFails !== undefined
+              ? Effect.fail(input.installFails)
               : Effect.sync(() => {
                   installs++;
                   return {

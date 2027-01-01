@@ -97,6 +97,8 @@ cabricode connect
 
 The command signs you in, sets up the background service, and links the machine. On a machine without a browser it prints a code to approve on your phone or laptop. The machine only makes outgoing connections, so it needs no open port.
 
+If the command can't download the background service, for example because you [run CabriCode from source](./install.md#run-from-source), it still links the machine and prints a command to run the server yourself. The machine is reachable while that command runs.
+
 Then open `https://cloud.example.com` on any device and sign in. Your machines are listed there. Check one with `cabricode connect status`.
 
 ### Point your apps at the cloud

@@ -1134,7 +1134,33 @@ export interface DesktopCloudAuth {
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   onSessionChanged: (listener: () => void) => () => void;
+  /**
+   * Checks an address a person entered, then signs out of the current cloud, saves the new one,
+   * reloads the window and opens the sign-in page. Anything but `ok` changed nothing.
+   */
+  setAddress?: (address: string) => Promise<DesktopCloudAddressResult>;
 }
+
+/** What the desktop app knows about its cloud. */
+export const DesktopConnectConfig = Schema.Struct({
+  relayUrl: Schema.String,
+  /** The web app that serves sign-in and thread links. */
+  hostedAppUrl: Schema.optionalKey(Schema.String),
+  /** The organization whose managed policy fixes the address. */
+  managedBy: Schema.optionalKey(Schema.String),
+});
+export type DesktopConnectConfig = typeof DesktopConnectConfig.Type;
+
+export const DesktopCloudAddressResult = Schema.Literals([
+  "ok",
+  "invalid",
+  "unreachable",
+  "not-cloud",
+  /** A managed policy names another address. */
+  "managed",
+]);
+export type DesktopCloudAddressResult = typeof DesktopCloudAddressResult.Type;
+
 export const DesktopThreadNotificationTarget = Schema.Struct({
   id: Schema.String.check(Schema.isUUID(4)),
   environmentId: EnvironmentId.check(Schema.isMaxLength(512)),
@@ -1167,7 +1193,8 @@ export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;
-  readonly connectConfig?: { readonly relayUrl: string } | null;
+  /** Null until someone enters their cloud's address. */
+  readonly connectConfig?: DesktopConnectConfig | null;
   readonly cloudAuth?: DesktopCloudAuth;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;

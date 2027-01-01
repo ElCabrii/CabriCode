@@ -122,6 +122,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(CloudAuthIpc.getJwt);
   yield* ipc.handle(CloudAuthIpc.signIn);
   yield* ipc.handle(CloudAuthIpc.signOut);
+  yield* ipc.handle(CloudAuthIpc.setAddress);
+  yield* ipc.handleSync(CloudAuthIpc.getConnectConfig);
 
   yield* ipc.handleSync(takeLegacyLocalStorage);
   yield* ipc.handle(completeLegacyLocalStorage);

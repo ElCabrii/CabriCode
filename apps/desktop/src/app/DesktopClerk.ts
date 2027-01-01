@@ -16,6 +16,7 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import { m } from "../i18n/messages.ts";
 import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
+import { readCloudAddressLink } from "@t3tools/shared/cabricodeCloudAddress";
 import { readPairingAppLink } from "@t3tools/shared/remote";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isExecutableFileWithNode } from "@t3tools/shared/shell";
@@ -213,6 +214,16 @@ export const make = Effect.gen(function* () {
         void runPromise(cloudAuth.receiveCallback(callback));
         return true;
       };
+      const offerCloudAddress = (value: string | undefined) => {
+        const relayUrl = readCloudAddressLink(value ?? "");
+        if (relayUrl === null) return false;
+        void runPromise(
+          (options?.awaitLanguageReady ?? Effect.void).pipe(
+            Effect.andThen(cloudAuth.offerAddress(relayUrl)),
+          ),
+        );
+        return true;
+      };
       const startProviderAuthHandoff = (value: string | undefined) => {
         if (!value) return false;
         const request = readCodexAuthHandoff(value, environment.isDevelopment);
@@ -269,7 +280,10 @@ export const make = Effect.gen(function* () {
       const args = yield* HostProcess.Arguments;
       args.some(
         (value) =>
-          completeCloudSignIn(value) || startProviderAuthHandoff(value) || openAppLink(value),
+          completeCloudSignIn(value) ||
+          offerCloudAddress(value) ||
+          startProviderAuthHandoff(value) ||
+          openAppLink(value),
       );
       const openWebLink = (url: string) => {
         if (!DesktopWebLinks.isWebLink(url)) return false;
@@ -278,6 +292,7 @@ export const make = Effect.gen(function* () {
       };
       handleOpenUrl = (url) =>
         completeCloudSignIn(url) ||
+        offerCloudAddress(url) ||
         startProviderAuthHandoff(url) ||
         resumeProviderAuth(url) ||
         openWebLink(url) ||
@@ -314,6 +329,7 @@ export const make = Effect.gen(function* () {
           argv?.some(
             (value) =>
               completeCloudSignIn(value) ||
+              offerCloudAddress(value) ||
               startProviderAuthHandoff(value) ||
               resumeProviderAuth(value) ||
               openAppLink(value),

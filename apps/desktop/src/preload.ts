@@ -13,8 +13,6 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
-declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
-
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
   "started",
@@ -106,12 +104,14 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
 contextBridge.exposeInMainWorld("desktopBridge", {
-  connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
+  connectConfig: ipcRenderer.sendSync(IpcChannels.CLOUD_AUTH_GET_CONNECT_CONFIG_CHANNEL),
   cloudAuth: {
     getSession: () => ipcRenderer.invoke(IpcChannels.CLOUD_AUTH_GET_SESSION_CHANNEL),
     getJwt: () => ipcRenderer.invoke(IpcChannels.CLOUD_AUTH_GET_JWT_CHANNEL),
     signIn: () => ipcRenderer.invoke(IpcChannels.CLOUD_AUTH_SIGN_IN_CHANNEL),
     signOut: () => ipcRenderer.invoke(IpcChannels.CLOUD_AUTH_SIGN_OUT_CHANNEL),
+    setAddress: (address) =>
+      ipcRenderer.invoke(IpcChannels.CLOUD_AUTH_SET_ADDRESS_CHANNEL, address),
     onSessionChanged: (listener) => {
       const wrappedListener = () => listener();
       ipcRenderer.on(IpcChannels.CLOUD_AUTH_SESSION_CHANGED_CHANNEL, wrappedListener);

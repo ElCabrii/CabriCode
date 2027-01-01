@@ -31,6 +31,7 @@ export const NOTIFICATION_TITLES: Readonly<Record<CabriCodeNotificationType, str
   issue_assigned: msg("An issue is assigned to you"),
   issue_comment: msg("Someone comments on your issue"),
   budget: msg("A budget is nearly or fully used"),
+  machine_access: msg("Someone gets access to your machine"),
   invitation: msg("An organization invites you"),
 };
 

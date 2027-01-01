@@ -37,7 +37,7 @@ import { AuditLogsPage, exportAuditLogs } from "./AuditLogs";
 import { EnvironmentsPage } from "./Environments";
 import { Members, OrganizationsPage, suspendOrg, unsuspendOrg } from "./Organizations";
 import { revokeSharedThread, SharedThreadsPage } from "./SharedThreads";
-import { createUser, deleteUser, resetMfa, resetPassword, UsersPage } from "./Users";
+import { createUser, deleteUser, resetMfa, resetPassword, updateUser, UsersPage } from "./Users";
 
 const orgId = CabriCodeOrgId.make("org_acme");
 const settings = {
@@ -638,6 +638,34 @@ describe("managing accounts", () => {
     await page.mutate(() => deleteUser("user_bob"));
     expect(await page.html()).not.toContain("bob@example.test");
   });
+});
+
+it("sends only what was changed of a person", async () => {
+  const ada = {
+    id: "user_ada",
+    email: "ada@example.test",
+    name: "Ada",
+    instanceRole: "user" as const,
+    banned: false,
+    banReason: null,
+    createdAt: AT,
+    activeSessionCount: 0,
+    orgCount: 0,
+  };
+  const UPDATE = "PATCH /v1/admin/users/user_ada";
+  const cloud = fakeCloud({
+    ...asSuperadmin,
+    "GET /v1/admin/users": () => Response.json({ items: [ada], nextCursor: null }),
+    [UPDATE]: () => Response.json(ada),
+  });
+  const page = await openPage("/users", UsersPage);
+  expect(buttonTag(await page.html(), "Edit ada@example.test")).toBeDefined();
+  await page.mutate(() => updateUser(ada, formOf({ name: " Ada L. ", email: ada.email })));
+  await page.mutate(() => updateUser(ada, formOf({ name: "Ada", email: "new@example.test" })));
+  expect(cloud.to(UPDATE).map(({ body }) => body)).toEqual([
+    { name: "Ada L." },
+    { email: "new@example.test" },
+  ]);
 });
 
 it("resets the second factor of whoever has one", async () => {

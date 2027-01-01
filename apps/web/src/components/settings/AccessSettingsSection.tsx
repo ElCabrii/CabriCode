@@ -114,7 +114,7 @@ export function AccessSettingsSection() {
   const summary = permissionsSummary(environments);
   const descriptions: Record<AccessSettingId, string> = {
     approval: gt`Devices that sign in to your CabriCode Cloud account wait until someone already connected approves them.`,
-    tunnel: gt`Makes environments available to your other devices through CabriCode Cloud.`,
+    tunnel: gt`Makes environments available to your other devices through CabriCode Cloud. Owners and admins of your organization can also share them with its members.`,
     preview: gt`Lets other devices open an environment's local servers. Off: browser tabs stream from it instead.`,
     activity: gt`Tells CabriCode Cloud when an agent needs you, finishes or fails, so that it can notify your phones and browsers.`,
     webhooks: gt`Keeps webhook requests for up to 24 hours while an environment is offline, then delivers them.`,

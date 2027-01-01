@@ -31,6 +31,7 @@ const SHELL_LESS_PATHS = new Set([
   "/approve-agent",
   "/sign-in",
   "/accept-invitation",
+  "/reset-password",
   "/setup",
   "/oauth/consent",
   "/device",

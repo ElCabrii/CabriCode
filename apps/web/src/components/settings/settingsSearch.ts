@@ -1752,6 +1752,13 @@ const SETTINGS_ROWS = [
     cloudOnly: true,
   },
   {
+    id: "machine-access",
+    title: msg("People with access to your machines"),
+    to: "/settings/access",
+    searchTerms: [msg("organization admins share machine grant teammates revoke remove")],
+    cloudOnly: true,
+  },
+  {
     id: "shared-snapshots",
     title: msg("Shared snapshots"),
     to: "/settings/access",

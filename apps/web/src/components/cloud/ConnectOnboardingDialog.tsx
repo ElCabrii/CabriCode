@@ -368,7 +368,7 @@ function PublishStep({
       <div className="rounded-lg border">
         <OnboardingToggleRow
           title={gt`Publish this environment`}
-          description={gt`Make this environment available to your other devices through CabriCode Cloud.`}
+          description={gt`Make this environment available to your other devices through CabriCode Cloud. Owners and admins of your organization can also share it with its members.`}
           checked={exposeEnvironment}
           disabled={disabled}
           onCheckedChange={onExposeEnvironmentChange}

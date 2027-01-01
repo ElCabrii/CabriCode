@@ -42,6 +42,7 @@ it("requires a credential on every cloud endpoint except setup, invitation previ
     "GET /v1/account/provider-credentials",
     "PUT /v1/account/provider-credentials",
     "DELETE /v1/account/provider-credentials/:credentialId",
+    "GET /v1/account/profile",
     "PUT /v1/account/profile",
     "GET /v1/account/api-keys",
     "POST /v1/account/api-keys",

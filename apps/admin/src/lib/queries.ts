@@ -15,7 +15,12 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 
-import { callAdmin, callSignInAdmin, listSignInProviders } from "./adminApi";
+import {
+  callAdmin,
+  callSignInAdmin,
+  listSignInProviders,
+  passwordResetSendsEmail,
+} from "./adminApi";
 
 const PAGE_SIZE = 50;
 /** Tunnels come and go without anyone touching the dashboard. */
@@ -123,6 +128,11 @@ export const invitationsQuery = (orgId: CabriCodeOrgId) =>
 export const signInProvidersQuery = queryOptions({
   queryKey: ["sign-in-providers"],
   queryFn: ({ signal }) => listSignInProviders(signal),
+});
+
+export const passwordResetQuery = queryOptions({
+  queryKey: ["password-reset"],
+  queryFn: ({ signal }) => passwordResetSendsEmail(signal),
 });
 
 export const ssoProvidersQuery = queryOptions({

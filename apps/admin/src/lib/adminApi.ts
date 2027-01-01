@@ -95,6 +95,23 @@ export const listSignInProviders = (signal: AbortSignal) =>
     (effect) => Effect.runPromise(effect, { signal }),
   );
 
+/** Needs no session either. Both reject with the API's typed error. */
+const callPasswordReset = <A, E>(
+  call: (client: SignInClient["passwordReset"]) => Effect.Effect<A, E>,
+  signal?: AbortSignal,
+) =>
+  HttpApiClient.make(CabriCodeSignInApi, { baseUrl: window.location.origin }).pipe(
+    Effect.flatMap((client) => call(client.passwordReset)),
+    Effect.provide(FetchHttpClient.layer),
+    (effect) => Effect.runPromise(effect, signal && { signal }),
+  );
+
+export const passwordResetSendsEmail = (signal: AbortSignal) =>
+  callPasswordReset((resets) => resets.availability(), signal).then(({ email }) => email);
+
+export const requestPasswordReset = (email: string) =>
+  callPasswordReset((resets) => resets.request({ payload: { email } }));
+
 const run = <A, E>(
   call: (token: string) => Effect.Effect<A, E, HttpClient.HttpClient>,
   signal: AbortSignal | undefined,

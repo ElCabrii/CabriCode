@@ -19,7 +19,7 @@ const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
   scopeNoun: "scope",
   credential: {
     label: "API key",
-    helpUrl: null,
+    helpUrl: "https://github.com/ElCabrii/CabriCode/blob/main/docs/user/api.md",
     fields: [{ key: "server", label: "Server", placeholder: "https://cloud.example.com" }],
   },
 };

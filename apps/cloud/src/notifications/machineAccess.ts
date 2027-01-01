@@ -1,3 +1,4 @@
+import { MACHINE_ACCESS_PATH } from "@t3tools/shared/cabricodeNotificationPaths";
 import { and, eq, isNull } from "drizzle-orm";
 
 import type { CloudDatabase } from "../db.ts";
@@ -6,8 +7,6 @@ import { displayNameOf } from "../multiplayer/displayName.ts";
 import { user } from "../persistence/auth-schema.ts";
 import { environmentGrants, environmentLinks } from "../persistence/schema.ts";
 import { enqueueNotification } from "./enqueue.ts";
-
-export const MACHINE_ACCESS_PATH = "/cabricode/access";
 
 /** Tells a machine's owner that somebody else let people use it. Call it last. */
 export const enqueueMachineAccess = async (

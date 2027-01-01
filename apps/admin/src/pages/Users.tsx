@@ -57,6 +57,21 @@ export const resetPassword = (userId: string, fields: FormData) =>
     }),
   );
 
+/** Sends only what was changed: a new address ends everything they are signed in with. */
+export const updateUser = (user: CabriCodeAdminUser, fields: FormData) => {
+  const name = text(fields, "name");
+  const email = text(fields, "email");
+  return callAdmin((client) =>
+    client.users.update({
+      params: { userId: user.id },
+      payload: {
+        ...(name !== user.name && { name }),
+        ...(email !== user.email && { email }),
+      },
+    }),
+  );
+};
+
 export const resetMfa = (userId: string) =>
   callSignInAdmin((client) => client.mfaAdmin.reset({ params: { userId } }));
 
@@ -159,6 +174,26 @@ function Actions({ user }: { readonly user: CabriCodeAdminUser }) {
             )
           }
         />
+        <ConfirmButton
+          label="Edit"
+          accessibleLabel={`Edit ${user.email}`}
+          title={`Edit ${user.email}`}
+          description={`A new email address is the one they sign in with from then on. It signs them out everywhere, deletes their API keys and disconnects their single sign-on. If a directory (SCIM) manages this account, change it there: its next sync sets these back. ${OPEN_CONNECTIONS}`}
+          successMessage="User updated"
+          onConfirm={(fields) => updateUser(user, fields)}
+        >
+          <NameField defaultValue={user.name} maxLength={120} />
+          <Field label="Email">
+            <Input
+              name="email"
+              type="email"
+              defaultValue={user.email}
+              required
+              maxLength={320}
+              autoComplete="off"
+            />
+          </Field>
+        </ConfirmButton>
         <ConfirmButton
           label="Revoke sessions"
           accessibleLabel={`Revoke sessions of ${user.email}`}

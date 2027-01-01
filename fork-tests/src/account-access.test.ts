@@ -193,8 +193,10 @@ describe("names and addresses", () => {
   it("lets people change their own name, and nobody else's", async () => {
     const pia = await cloud.signUp("Pia");
     await done(pia.api("PUT", "/v1/account/profile", { name: " Pia Park " }));
-    const [row] = await instance.rows(`select name from "user" where id = '${pia.id}'`);
-    expect(row).toEqual({ name: "Pia Park" });
+    expect((await done(pia.api("GET", "/v1/account/profile"))).json).toEqual({
+      name: "Pia Park",
+      email: pia.email,
+    });
     expect((await pia.api("PUT", "/v1/account/profile", { name: " " })).status).toBe(400);
     const { key } = (await done(pia.api("POST", "/v1/account/api-keys", { name: "ci" }))).json;
     const byKey = await bearer(key)("PUT", "/v1/account/profile", { name: "Bot" });

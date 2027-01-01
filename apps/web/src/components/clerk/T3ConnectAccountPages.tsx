@@ -1,7 +1,11 @@
-import { ServerIcon, ShieldIcon, SmartphoneIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { ExternalLinkIcon, ServerIcon, ShieldIcon, SmartphoneIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
+import { cabricodeAccount } from "../../cloud/cabricodeAccount";
 import { useCabriCodeAuth } from "../../cloud/cabricodeAuth";
 import { Button } from "../ui/button";
 import {
@@ -67,6 +71,10 @@ function AccountDialog({
   const gt = useGT();
   const m = useMessages();
   const [signingOut, setSigningOut] = useState(false);
+  const profile = Option.getOrNull(AsyncResult.value(useAtomValue(cabricodeAccount.profileAtom)));
+  const dashboardUrl = Option.getOrNull(
+    AsyncResult.value(useAtomValue(cabricodeAccount.activeOrgAtom)),
+  )?.dashboardUrl;
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -87,7 +95,7 @@ function AccountDialog({
     <Dialog open={page !== null} onOpenChange={(open) => (open ? undefined : onPageChange(null))}>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{user?.name || gt`Account`}</DialogTitle>
+          <DialogTitle>{profile?.name || user?.name || gt`Account`}</DialogTitle>
           <DialogDescription>{user?.email}</DialogDescription>
           <ToggleGroup
             aria-label={gt`Account pages`}
@@ -108,6 +116,15 @@ function AccountDialog({
           {T3_CONNECT_ACCOUNT_PAGES.find(({ url }) => url === page)?.content}
         </DialogPanel>
         <DialogFooter>
+          {dashboardUrl === undefined ? null : (
+            <Button
+              variant="outline"
+              render={<a href={dashboardUrl} target="_blank" rel="noopener noreferrer" />}
+            >
+              <ExternalLinkIcon />
+              <T>Open dashboard</T>
+            </Button>
+          )}
           <Button variant="outline" disabled={signingOut} onClick={() => void handleSignOut()}>
             <T>Sign out</T>
           </Button>

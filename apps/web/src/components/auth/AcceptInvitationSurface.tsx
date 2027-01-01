@@ -115,6 +115,31 @@ function Invitation({
   const refusal = useProviderRefusal();
   const title = gt`Join ${{ organization: invitation.organizationName }}`;
 
+  if (userEmail === null && invitation.canCreateAccount === false) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          title={title}
+          description={
+            <T>
+              This invitation is for <Var>{invitation.email}</Var>. Sign in with that account to
+              accept it. If you have none, ask an administrator of this server for an account. The
+              person who invited you cannot create one.
+            </T>
+          }
+        />
+        <div className="mt-6 space-y-4">
+          <AuthError>{refusal}</AuthError>
+          <AuthError>{submit.error}</AuthError>
+          <Button disabled={submit.pending} onClick={() => void openSignIn()}>
+            <T>Sign in</T>
+          </Button>
+        </div>
+        <ProviderSignInButtons submit={submit} />
+      </StandalonePage>
+    );
+  }
+
   if (userEmail === null || (signingUp && submit.pending)) {
     return (
       <StandalonePage>

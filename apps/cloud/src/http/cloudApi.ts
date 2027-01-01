@@ -309,6 +309,7 @@ const layerAccount = HttpApiBuilder.group(
           ),
         ),
       )
+      .handle("getProfile", () => asAccount(account.getProfile))
       .handle("updateProfile", ({ payload }) =>
         asAccount((caller) => account.updateProfile(caller, payload)),
       )

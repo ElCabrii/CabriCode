@@ -1,11 +1,13 @@
 /** Where a notification leads: written by the cloud, opened by every app. */
 export const HANDOFFS_PATH = "/cabricode/handoffs";
+/** Who may use the person's own machines. */
+export const MACHINE_ACCESS_PATH = "/cabricode/access";
 export const issuePath = (issueKey: string) => `/cabricode/issue/${issueKey}`;
 export const threadPath = (environmentId: string, threadId: string) =>
   `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
 
-const OWN_PATH = /^\/cabricode\/(?:handoffs|issue\/[A-Z][A-Z0-9_]*-[1-9][0-9]*)$/;
-/** Whether it is one of the two above that are not threads. */
+const OWN_PATH = /^\/cabricode\/(?:handoffs|access|issue\/[A-Z][A-Z0-9_]*-[1-9][0-9]*)$/;
+/** Whether it is one of those above that are not threads. */
 export const isCabriCodePath = (path: string) => OWN_PATH.test(path);
 
 /**

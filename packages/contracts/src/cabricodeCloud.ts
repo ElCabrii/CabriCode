@@ -305,6 +305,9 @@ export const CabriCodeChangePasswordResult = Schema.Struct({
 });
 export type CabriCodeChangePasswordResult = typeof CabriCodeChangePasswordResult.Type;
 
+export const CabriCodeProfile = Schema.Struct({ name: Schema.String, email: Schema.String });
+export type CabriCodeProfile = typeof CabriCodeProfile.Type;
+
 export const CabriCodeProfileInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
 });
@@ -1407,6 +1410,7 @@ const AccountGroup = HttpApiGroup.make("account")
         error: ReadErrors,
       },
     ),
+    HttpApiEndpoint.get("getProfile", "/v1/account/profile", { success: CabriCodeProfile }),
     HttpApiEndpoint.put("updateProfile", "/v1/account/profile", {
       payload: CabriCodeProfileInput,
       success: HttpApiSchema.NoContent,

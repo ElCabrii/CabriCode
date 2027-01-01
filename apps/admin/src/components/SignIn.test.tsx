@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { makeQueryClient } from "../lib/queries";
 import { finishSso, forgetSsoProblem, ssoProblem, startSso } from "../lib/sso";
-import { SignIn, TwoFactorStep } from "./SignIn";
+import { ForgotPassword, SignIn, TwoFactorStep } from "./SignIn";
 
 const CLOUD = "https://cloud.example.test";
 const PROVIDERS = "GET /v1/auth/sso-providers";
@@ -18,14 +18,12 @@ beforeEach(() => {
   forgetSsoProblem();
 });
 
-const signInPage = () => {
+const signInPage = (page = <SignIn />) => {
   const queryClient = makeQueryClient();
   queryClient.setDefaultOptions({ queries: { retry: false, retryOnMount: false } });
   return settle(queryClient, () =>
     renderToString(
-      <QueryClientProvider client={queryClient}>
-        <SignIn />
-      </QueryClientProvider>,
+      <QueryClientProvider client={queryClient}>{page}</QueryClientProvider>,
     ).replaceAll("<!-- -->", ""),
   );
 };
@@ -53,6 +51,23 @@ describe("the sign-in page", () => {
     const html = await signInPage();
     expect(html).toContain('type="password"');
     expect(html).not.toContain("single sign-on");
+  });
+});
+
+describe("a forgotten password", () => {
+  const RESET = "GET /v1/auth/password-reset";
+
+  it("is asked about by email when the server sends any", async () => {
+    fakeCloud({ [RESET]: () => Response.json({ email: true }) });
+    const html = await signInPage(<ForgotPassword onBack={() => {}} />);
+    expect(html).toContain("Send link");
+  });
+
+  it("is a superadmin's to reset otherwise", async () => {
+    fakeCloud({ [RESET]: () => Response.json({ email: false }) });
+    const html = await signInPage(<ForgotPassword onBack={() => {}} />);
+    expect(html).toContain("Ask a superadmin to set a new password");
+    expect(html).not.toContain("Send link");
   });
 });
 

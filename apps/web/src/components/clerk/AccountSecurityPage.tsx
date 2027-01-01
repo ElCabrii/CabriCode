@@ -19,6 +19,7 @@ import {
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { ApiKeysSection } from "./ApiKeysSection";
 import { ProviderCredentialsSection } from "./ProviderCredentialsSection";
 import { TwoFactorSection } from "./TwoFactorSection";
 import {
@@ -35,11 +36,13 @@ export function AccountSecurityPage() {
   return (
     <ClerkUserProfilePage
       title={gt`Security`}
-      description={gt`Your password, two-factor authentication, AI provider keys, and where you are signed in.`}
+      description={gt`Your name, password, two-factor authentication, keys, and where you are signed in.`}
       action={<ClerkUserProfileRefreshButton isPending={sessions.waiting} onClick={refresh} />}
     >
+      <DisplayName />
       <ChangePassword />
       <TwoFactorSection />
+      <ApiKeysSection />
       <ProviderCredentialsSection />
       <section className="border-t py-4">
         <h3 className="text-sm leading-4.5 font-medium">
@@ -72,6 +75,59 @@ export function AccountSecurityPage() {
         )}
       </section>
     </ClerkUserProfilePage>
+  );
+}
+
+function DisplayName() {
+  const gt = useGT();
+  const profile = Option.getOrNull(AsyncResult.value(useAtomValue(cabricodeAccount.profileAtom)));
+  const [draft, setDraft] = useState<string | null>(null);
+  const submit = useAuthSubmit();
+  if (profile === null) return null;
+  const save = async () => {
+    await runAccountCommand(cabricodeAccount.updateProfile, (draft ?? "").trim());
+    setDraft(null);
+    toastManager.add({ type: "success", title: gt`Name changed` });
+  };
+  return (
+    <section className="border-t py-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 className="text-sm leading-4.5 font-medium">
+            <T context="what people call you">Name</T>
+          </h3>
+          <p className="mt-1 text-xs leading-4.5 break-words text-muted-foreground">
+            {profile.name}
+          </p>
+        </div>
+        {draft === null ? (
+          <Button size="sm" variant="outline" onClick={() => setDraft(profile.name)}>
+            <T>Change name</T>
+          </Button>
+        ) : null}
+      </div>
+      {draft === null ? null : (
+        <AuthForm
+          submit={submit}
+          submitLabel={submit.pending ? gt`Saving…` : gt`Save name`}
+          onSubmit={save}
+          secondaryAction={
+            <Button variant="outline" disabled={submit.pending} onClick={() => setDraft(null)}>
+              <T>Cancel</T>
+            </Button>
+          }
+        >
+          <AuthField
+            label={gt`Your name, as your teammates see it`}
+            autoComplete="name"
+            autoFocus
+            maxLength={120}
+            value={draft}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+          />
+        </AuthForm>
+      )}
+    </section>
   );
 }
 

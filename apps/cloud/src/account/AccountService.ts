@@ -10,6 +10,7 @@ import {
   type CabriCodeLeaveOrgResult,
   type CabriCodeNotFoundError,
   type CabriCodeOrgId,
+  type CabriCodeProfile,
   type CabriCodeProfileInput,
   type CabriCodeRateLimitError,
 } from "@t3tools/contracts/cabricodeCloud";
@@ -77,6 +78,9 @@ export class AccountService extends Context.Service<
       | CabriCodeRateLimitError
       | CloudDb.CloudDbError
     >;
+    readonly getProfile: (
+      caller: AccountCaller,
+    ) => Effect.Effect<CabriCodeProfile, CloudDb.CloudDbError>;
     readonly updateProfile: (
       caller: AccountCaller,
       input: CabriCodeProfileInput,
@@ -252,6 +256,17 @@ export const layer = Layer.effect(
           revokedApiKeys: ended.revokedApiKeys,
         };
       }, EnvironmentSessions.finishAfterHangup),
+
+      getProfile: Effect.fn("AccountService.getProfile")(({ userId }) =>
+        db.run("account-profile", async (tx) => {
+          const [found] = await tx
+            .select({ name: user.name, email: user.email })
+            .from(user)
+            .where(eq(user.id, userId));
+          // The session behind the request names the account, and ends with it.
+          return found!;
+        }),
+      ),
 
       updateProfile: Effect.fn("AccountService.updateProfile")(({ userId, headers }, { name }) =>
         db.transaction("account-update-profile", async (tx) => {

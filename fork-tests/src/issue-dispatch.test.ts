@@ -1283,6 +1283,17 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
       200,
       ...Array.from({ length: 19 }, () => 409),
     ]);
+    // A machine has four places, and that one took the first.
+    const more = await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        const target = { targetEnvironmentId: machine.environmentId };
+        const sent = await done(boss.api("POST", `${issues}/RACE-1/dispatch`, target));
+        return sent.json.id as string;
+      }),
+    );
+    const crowd = await Promise.all(more.map((waiting) => machine.claim(waiting)));
+    expect(crowd.map(({ status }) => status).toSorted()).toEqual([200, 200, 200, 409, 409, 409]);
+    await rows("update cabricode_issue_dispatches set status = 'finished'");
 
     const rule = {
       scopeKey: "RACE",
@@ -1314,6 +1325,14 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
         }),
       )
     ).json;
+    // Of any number of workers, one runs what is due.
+    await rows(
+      "update cabricode_issue_dispatch_rules set next_run_at = now() where schedule_json is not null",
+    );
+    await Promise.all(Array.from({ length: 6 }, () => cloud.run(runScheduledRules)));
+    expect(
+      await rows(`select status from cabricode_issue_dispatches where rule_id = '${scheduled.id}'`),
+    ).toEqual([{ status: "queued" }]);
     // At once, one rule still puts one agent on an issue.
     await Promise.all(
       Array.from({ length: 12 }, (_, index) =>

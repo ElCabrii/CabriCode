@@ -132,8 +132,14 @@ const connectRpc = async (openSocket: () => WebSocket) => {
 };
 export type Rpc = Awaited<ReturnType<typeof connectRpc>>;
 
-/** A server with its own home and nothing in it. It is this process's child until `stop`. */
-export const startHost = async ({ publicOrigin, directory, certPath }: SecureCloud) => {
+/**
+ * A server with its own home and nothing in it. It is this process's child until `stop`. With
+ * `sandboxEnv`, it starts the way a sandbox does, and redeems the token in it first.
+ */
+export const startHost = async (
+  { publicOrigin, directory, certPath }: SecureCloud,
+  sandboxEnv?: Readonly<Record<string, string>>,
+) => {
   const home = await NodeFSP.mkdtemp(NodePath.join(directory, "home-"));
   const bin = NodePath.join(home, "bin");
   const workspace = NodePath.join(home, "workspace");
@@ -147,12 +153,17 @@ export const startHost = async ({ publicOrigin, directory, certPath }: SecureClo
     SHELL: "/bin/sh",
     NODE_EXTRA_CA_CERTS: certPath,
     T3CODE_TELEMETRY_ENABLED: "false",
+    ...(sandboxEnv && { ...sandboxEnv, T3CODE_RELAY_URL: publicOrigin }),
   };
   const port = await freePort();
   const local = `http://127.0.0.1:${port}`;
   const place = ["--base-dir", NodePath.join(home, "data"), "--dev-url", DEV_URL];
 
   let child: NodeChildProcess.ChildProcess | undefined;
+  const redeem = (launched: Readonly<Record<string, string>>) =>
+    execFile(process.execPath, [SERVER, "connect", "redeem", ...place.slice(0, 2)], {
+      env: { ...env, ...launched },
+    });
   const start = async () => {
     const args = [SERVER, "serve", "--host", "127.0.0.1", "--port", String(port), ...place];
     const running = NodeChildProcess.spawn(process.execPath, args, {
@@ -182,6 +193,7 @@ export const startHost = async ({ publicOrigin, directory, certPath }: SecureClo
     clearTimeout(forced);
   };
 
+  if (sandboxEnv) await redeem(sandboxEnv);
   const { environmentId } = await start();
   const scopes = [
     "orchestration:read",
@@ -252,7 +264,7 @@ export const startHost = async ({ publicOrigin, directory, certPath }: SecureClo
     return connectRpc(() => new WebSocket(`ws://127.0.0.1:${port}${socketPath(ticket)}`));
   };
 
-  return { environmentId, workspace, asLocalUser, openLocalRpc, link, start, goOffline };
+  return { environmentId, workspace, asLocalUser, openLocalRpc, link, redeem, start, goOffline };
 };
 export type Host = Awaited<ReturnType<typeof startHost>>;
 

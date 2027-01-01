@@ -30,6 +30,8 @@ export interface Options {
   readonly orgId?: string | undefined;
   readonly defaultImage?: string | undefined;
   readonly network?: string | undefined;
+  /** What runs `proxy.ts`. Without it, templates that limit the network are refused. */
+  readonly proxyImage?: string | undefined;
   readonly runner?: Runner;
   readonly fetch?: typeof globalThis.fetch;
   /** In milliseconds. */
@@ -80,6 +82,8 @@ const IMAGE =
   /^[a-z0-9][a-z0-9._-]*(?::\d{1,5})?(?:\/[a-z0-9._-]+)*(?::\w[\w.-]{0,127})?(?:@sha256:[a-f0-9]{64})?$/;
 /** No option of git, no name that git refuses, and nothing that a careless script would expand. */
 const BRANCH = /^(?![-/.])(?!.*\.\.)[^\s~^:?*[\\\p{Cc}$`;|&<>'"]{1,120}$/u;
+/** As CabriCode writes them: exact, or `*.` and then the domain whose subdomains it means. */
+const DOMAIN = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 const HIDDEN_PATH = /%(?:2e|2f|5c|25|0)/i;
 
 const isObject = (value: unknown): value is Json =>
@@ -135,6 +139,19 @@ const optionalFlag = (from: Json, key: string) => {
   return value;
 };
 
+const optionalDomains = (from: Json, key: string): ReadonlyArray<string> | undefined => {
+  const value = from[key];
+  if (value === undefined || value === null) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.length > 200 ||
+    !value.every((each) => typeof each === "string" && each.length <= 255 && DOMAIN.test(each))
+  ) {
+    throw new Refusal(400, `config.${key} has to be a list of domains.`);
+  }
+  return value;
+};
+
 /** Names that make a shell, the linker, an interpreter, or Docker run or trust something else. */
 const REFUSED_ENV =
   /^(?:PATH|HOME|SHELL|ENV|IFS|BASH_ENV|BASH_FUNC.*|PROMPT_COMMAND|SHELLOPTS|BASHOPTS|PS4|LD_.*|DYLD_.*|GCONV_PATH|DOCKER_.*|NODE_(?:OPTIONS|PATH|EXTRA_CA_CERTS|TLS_REJECT_UNAUTHORIZED)|PYTHON(?:PATH|HOME|STARTUP)|PERL5?(?:OPT|LIB)|RUBY(?:OPT|LIB)|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|GIT_(?:SSH|SSH_COMMAND|ASKPASS|EXEC_PATH|EXTERNAL_DIFF|CONFIG.*)|CABRICODE_SANDBOX_.*)$/i;
@@ -160,12 +177,30 @@ interface CreateRequest {
   readonly image: string;
   readonly args: ReadonlyArray<string>;
   readonly env: ReadonlyMap<string, string>;
+  /** The only domains it may reach, or undefined for any. */
+  readonly domains: ReadonlyArray<string> | undefined;
 }
+
+/** A proxy and a network for each sandbox whose template limits what it may reach. */
+const proxyName = (instanceId: string) => `cabricode-sbxproxy-${instanceId}`;
+const networkName = (instanceId: string) => `cabricode-sbxnet-${instanceId}`;
+const PROXY_HOST = "cabricode-proxy";
+const PROXY_PORT = 3128;
+const PROXY_ENV: ReadonlyArray<readonly [string, string]> = [
+  ...["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"].map(
+    (name) => [name, `http://${PROXY_HOST}:${PROXY_PORT}`] as const,
+  ),
+  ...["NO_PROXY", "no_proxy"].map((name) => [name, "localhost,127.0.0.1,::1"] as const),
+  // Node reads the others only with this.
+  ["NODE_USE_ENV_PROXY", "1"],
+];
 
 const containerName = (instanceId: string) => `cabricode-sbx-${instanceId}`;
 
 export const userVolumeName = (orgId: string, userId: string) =>
   `cabricode-sbx-user-${NodeCrypto.createHash("sha256").update(`${orgId}:${userId}`).digest("hex").slice(0, 16)}`;
+
+const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 
 const parseCreate = (body: Json, options: Options): CreateRequest => {
   const instanceId = text(body, "instanceId", ID, 128);
@@ -192,20 +227,43 @@ const parseCreate = (body: Json, options: Options): CreateRequest => {
   );
   const keepsHome = optionalFlag(config, "persistentUserVolume") !== false;
   const injects = optionalFlag(config, "injectRequesterCredentials") !== false;
-  const credentials = environment(body, "providerEnv", /^[A-Z][A-Z0-9_]{1,63}$/);
+  const credentials = environment(body, "providerEnv", SECRET_NAME);
+  const shares = optionalFlag(config, "injectOrganizationSecrets") === true;
+  const shared = environment(body, "organizationEnv", SECRET_NAME);
+  const enrollment = body["enrollment"];
+  const token = isObject(enrollment) ? text(enrollment, "token", /^[\w-]+$/, 200) : undefined;
+  const cloudUrl = isObject(enrollment) ? url(enrollment, "cloudUrl", true) : undefined;
+  const domains = optionalDomains(config, "allowedDomains");
+  if (domains && options.proxyImage === undefined) {
+    throw new Refusal(
+      400,
+      "The template limits the network, and SANDBOX_PROXY_IMAGE, which enforces that, is not set.",
+    );
+  }
 
   return {
     instanceId,
     callbackUrl,
     image,
+    // The cloud's own port too, or a sandbox of a cloud on another port could not link itself.
+    domains: domains && [
+      ...domains,
+      ...(cloudUrl && new URL(cloudUrl).port ? [new URL(cloudUrl).host] : []),
+    ],
     env: new Map([
       ...environment(config, "envDefaults", /^[A-Za-z_][A-Za-z0-9_]{0,127}$/),
+      ...(shares ? shared : []),
       ...(injects ? credentials : []),
       ["CABRICODE_SANDBOX_INSTANCE_ID", instanceId],
       ["CABRICODE_SANDBOX_LABEL", label],
       ...(repoUrl === undefined ? [] : [["CABRICODE_SANDBOX_REPO_URL", repoUrl] as const]),
       ...(branch === undefined ? [] : [["CABRICODE_SANDBOX_BRANCH", branch] as const]),
+      ...(token === undefined ? [] : [["CABRICODE_SANDBOX_ENROLLMENT_TOKEN", token] as const]),
+      ...(cloudUrl === undefined
+        ? []
+        : [["CABRICODE_SANDBOX_CLOUD_URL", new URL(cloudUrl).origin] as const]),
       ...(keepsHome ? [["HOME", HOME] as const] : []),
+      ...(domains ? PROXY_ENV : []),
     ]),
     args: [
       `--name=${containerName(instanceId)}`,
@@ -218,7 +276,11 @@ const parseCreate = (body: Json, options: Options): CreateRequest => {
       `--label=cabricode.sandbox.instance_id=${instanceId}`,
       `--label=cabricode.sandbox.org_id=${orgId}`,
       `--label=cabricode.sandbox.user_id=${userId}`,
-      ...(options.network === undefined ? [] : [`--network=${options.network}`]),
+      ...(domains
+        ? [`--network=${networkName(instanceId)}`]
+        : options.network === undefined
+          ? []
+          : [`--network=${options.network}`]),
       ...(keepsHome ? [`--volume=${userVolumeName(orgId, userId)}:${HOME}`] : []),
     ],
   };
@@ -290,12 +352,72 @@ const makeProvisioner = (options: Options) => {
     throw new Refusal(500, "Docker did not answer. See the provisioner's log.");
   };
 
-  /** Leaves the user's volume alone: only `docker volume rm` deletes that. */
-  const remove = async (name: string) => {
+  const removeContainer = async (name: string) => {
     const { ok, stderr } = await docker("rm", "-f", name);
     if (ok || /no such container/i.test(stderr)) return;
     log(`docker rm of ${name} failed: ${stderr}`);
     throw new Refusal(500, "The container could not be removed. See the provisioner's log.");
+  };
+
+  /** Leaves the user's volume alone: only `docker volume rm` deletes that. */
+  const remove = async (instanceId: string) => {
+    await removeContainer(containerName(instanceId));
+    await removeContainer(proxyName(instanceId));
+    const { ok, stderr } = await docker("network", "rm", networkName(instanceId));
+    if (ok || /not found|no such network/i.test(stderr)) return;
+    log(`docker network rm of ${networkName(instanceId)} failed: ${stderr}`);
+    throw new Refusal(
+      500,
+      "The sandbox's network could not be removed. See the provisioner's log.",
+    );
+  };
+
+  /**
+   * A network without a way out, and on it a proxy that lets the allowed domains through. Whatever
+   * in the sandbox ignores the proxy reaches nothing at all.
+   */
+  const limitNetwork = async (instanceId: string, domains: ReadonlyArray<string>) => {
+    const [network, proxy] = [networkName(instanceId), proxyName(instanceId)];
+    for (const args of [
+      [
+        "network",
+        "create",
+        "--internal",
+        // Not even the host has an address on it.
+        "--opt=com.docker.network.bridge.gateway_mode_ipv4=isolated",
+        `--label=cabricode.sandbox.instance_id=${instanceId}`,
+        network,
+      ],
+      [
+        "run",
+        "-d",
+        "--pull=never",
+        `--name=${proxy}`,
+        "--init",
+        "--read-only",
+        "--restart=on-failure",
+        "--user=65534:65534",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges:true",
+        "--pids-limit=64",
+        "--memory=256m",
+        "--cpus=1",
+        `--label=cabricode.sandbox.instance_id=${instanceId}`,
+        ...(options.network === undefined ? [] : [`--network=${options.network}`]),
+        `--env=ALLOWED_DOMAINS=${domains.join(",")}`,
+        `--env=PORT=${PROXY_PORT}`,
+        options.proxyImage!,
+        "node",
+        "proxy.ts",
+      ],
+      ["network", "connect", `--alias=${PROXY_HOST}`, network, proxy],
+    ]) {
+      const { ok, stderr } = await docker(...args);
+      if (ok) continue;
+      log(`docker ${args[0]} ${args[1]} for ${network} failed: ${stderr}`);
+      return false;
+    }
+    return true;
   };
 
   const start = async (request: CreateRequest, signal: AbortSignal): Promise<string | null> => {
@@ -316,6 +438,10 @@ const makeProvisioner = (options: Options) => {
         }
       }
       if (signal.aborted) return "The sandbox was stopped before it ran.";
+      if (request.domains && !(await limitNetwork(request.instanceId, request.domains))) {
+        await remove(request.instanceId);
+        return "The sandbox's network limits could not be set up.";
+      }
       const ran = await withEnvFile(request.env, (path) =>
         // `-it` keeps an image alive whose command is a shell.
         docker("run", "-dit", "--pull=never", ...request.args, `--env-file=${path}`, request.image),
@@ -326,19 +452,24 @@ const makeProvisioner = (options: Options) => {
       }
       log(`docker run of ${name} failed: ${ran.stderr}`);
       // Docker may have created it all the same, for example when its network is missing.
-      await remove(name);
+      await remove(request.instanceId);
     } catch (error) {
       log(`${name} could not be started: ${error instanceof Error ? error.message : "unknown"}`);
     }
     return "The sandbox's container could not be started.";
   };
 
-  const report = async (callbackUrl: string, instanceId: string, error: string | null) => {
+  const report = async (
+    callbackUrl: string,
+    { instanceId, domains }: CreateRequest,
+    error: string | null,
+  ) => {
     const externalId = containerName(instanceId);
     const body = JSON.stringify({
       instanceId,
       externalId,
       status: error === null ? "running" : "failed",
+      ...(domains && { networkEnforced: true }),
       ...(error !== null && { errorMessage: error }),
     });
     for (const delay of [0, ...callbackRetryDelaysMs]) {
@@ -365,7 +496,7 @@ const makeProvisioner = (options: Options) => {
       if (status >= 200 && status < 300) return;
       log(`The callback about ${externalId} got ${status === 0 ? "no answer" : `HTTP ${status}`}`);
       // CabriCode has given the sandbox up, and will not ask to stop it.
-      if (status === 409) return remove(externalId);
+      if (status === 409) return remove(instanceId);
       if (status !== 0 && status < 500) return;
     }
   };
@@ -374,9 +505,10 @@ const makeProvisioner = (options: Options) => {
     const request = parseCreate(body, options);
     const { instanceId, callbackUrl } = request;
     const externalId = containerName(instanceId);
-    if (starting.has(instanceId)) return { externalId, status: "provisioning" };
+    const answer = { externalId, ...(request.domains && { networkEnforced: true }) };
+    if (starting.has(instanceId)) return { ...answer, status: "provisioning" };
     if ((handled.get(instanceId) ?? 0) >= now()) {
-      if (await exists(externalId)) return { externalId, status: "running" };
+      if (await exists(externalId)) return { ...answer, status: "running" };
       // A copy of the request must not start it again: nobody would ever stop it.
       throw new Refusal(409, "This sandbox has ended already.");
     }
@@ -389,17 +521,17 @@ const makeProvisioner = (options: Options) => {
       done,
       NodeTimersPromises.setTimeout(answerAfterMs, undefined, { ref: false }),
     ]);
-    if (outcome === null) return { externalId, status: "running" };
+    if (outcome === null) return { ...answer, status: "running" };
     if (outcome !== undefined) throw new Refusal(500, `${outcome} See the provisioner's log.`);
 
     void done
       .then((error) =>
         callbackUrl === undefined || controller.signal.aborted
           ? undefined
-          : report(callbackUrl, instanceId, error),
+          : report(callbackUrl, request, error),
       )
       .catch(() => log(`The report about ${externalId} did not finish`));
-    return { externalId, status: "provisioning" };
+    return { ...answer, status: "provisioning" };
   };
 
   const stop = async (body: Json) => {
@@ -411,12 +543,11 @@ const makeProvisioner = (options: Options) => {
     const pending = starting.get(instanceId);
     pending?.controller.abort();
     await pending?.done;
-    if (await exists(name)) {
-      await remove(name);
-      log(`${name} is removed`);
-    } else if (!pending) {
-      throw new Refusal(404, "There is no such sandbox.");
-    }
+    const isThere = await exists(name);
+    // Also when it is gone, in case its network stayed behind.
+    await remove(instanceId);
+    if (isThere) log(`${name} is removed`);
+    else if (!pending) throw new Refusal(404, "There is no such sandbox.");
     return { stopped: true };
   };
 
@@ -460,6 +591,9 @@ export const createProvisionerServer = (options: Options): NodeHttp.Server => {
   }
   if (options.defaultImage !== undefined && !IMAGE.test(options.defaultImage)) {
     throw new Error("SANDBOX_DEFAULT_IMAGE is not the name of an image.");
+  }
+  if (options.proxyImage !== undefined && !IMAGE.test(options.proxyImage)) {
+    throw new Error("SANDBOX_PROXY_IMAGE is not the name of an image.");
   }
   // `host` and `container:…` would undo the isolation.
   if (
@@ -507,13 +641,20 @@ export const createProvisionerServer = (options: Options): NodeHttp.Server => {
 };
 
 if (import.meta.main) {
-  const { SANDBOX_WEBHOOK_SECRET, SANDBOX_ORG_ID, SANDBOX_DEFAULT_IMAGE, SANDBOX_NETWORK, PORT } =
-    process.env;
+  const {
+    SANDBOX_WEBHOOK_SECRET,
+    SANDBOX_ORG_ID,
+    SANDBOX_DEFAULT_IMAGE,
+    SANDBOX_NETWORK,
+    SANDBOX_PROXY_IMAGE,
+    PORT,
+  } = process.env;
   const port = Number(PORT || 8787);
   createProvisionerServer({
     secret: SANDBOX_WEBHOOK_SECRET ?? "",
     orgId: SANDBOX_ORG_ID || undefined,
     defaultImage: SANDBOX_DEFAULT_IMAGE || undefined,
     network: SANDBOX_NETWORK || undefined,
+    proxyImage: SANDBOX_PROXY_IMAGE || undefined,
   }).listen(port, () => console.log(`Listening on port ${port}`));
 }

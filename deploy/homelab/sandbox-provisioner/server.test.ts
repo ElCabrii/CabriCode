@@ -3,9 +3,11 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
-import type * as NodeNet from "node:net";
+import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import * as NodeTest from "node:test";
 
+import { createProxyServer, isAllowed } from "./proxy.ts";
 import {
   createProvisionerServer,
   type DockerResult,
@@ -53,6 +55,7 @@ const setup = async (
 ) => {
   const calls: Array<ReadonlyArray<string>> = [];
   const containers = new Set<string>();
+  const networks = new Set<string>();
   const images = new Set(["node:26"]);
   const envFiles: Array<EnvFile> = [];
   const logs: Array<string> = [];
@@ -61,12 +64,15 @@ const setup = async (
   const runner: Runner = async (args, runOptions) => {
     calls.push(args);
     if (args[0] === "run") {
-      const path = args.find((arg) => arg.startsWith("--env-file="))!.slice("--env-file=".length);
-      envFiles.push({
-        path,
-        mode: NodeFS.statSync(path).mode & 0o777,
-        text: NodeFS.readFileSync(path, "utf8"),
-      });
+      const file = args.find((arg) => arg.startsWith("--env-file="));
+      if (file) {
+        const path = file.slice("--env-file=".length);
+        envFiles.push({
+          path,
+          mode: NodeFS.statSync(path).mode & 0o777,
+          text: NodeFS.readFileSync(path, "utf8"),
+        });
+      }
       containers.add(args.find((arg) => arg.startsWith("--name="))!.slice("--name=".length));
     }
     const name = args.at(-1)!;
@@ -77,7 +83,11 @@ const setup = async (
     }
     if (args[0] === "image") return images.has(name) ? OK : failure("No such image");
     if (args[0] === "pull") images.add(name);
-    if (args[0] === "rm") containers.delete(name);
+    if (args[0] === "rm" && !containers.delete(name)) return failure("No such container");
+    if (args[0] === "network" && args[1] === "create") networks.add(name);
+    if (args[0] === "network" && args[1] === "rm" && !networks.delete(name)) {
+      return failure(`Error response from daemon: network ${name} not found`);
+    }
     return OK;
   };
 
@@ -113,7 +123,7 @@ const setup = async (
     return post(body, signed(body));
   };
   const runs = () => calls.filter(([command]) => command === "run");
-  return { origin, post, send, calls, runs, containers, envFiles, logs, reports };
+  return { origin, post, send, calls, runs, containers, networks, envFiles, logs, reports };
 };
 
 /** Signs as `signWebhook` of apps/cloud does, apart from the code under test. */
@@ -286,6 +296,170 @@ NodeTest.test("a template can keep credentials out", async (t) => {
   NodeAssert.ok(!envFiles[0]!.text.includes(API_KEY));
 });
 
+NodeTest.test(
+  "the org's secrets and the token to link itself reach the sandbox alone",
+  async (t) => {
+    const { send, calls, envFiles, logs } = await setup(t);
+    const enrollment = {
+      token: "sbxenr_once",
+      cloudUrl: "https://cloud.example.com",
+      expiresAt: "",
+    };
+    const given = {
+      enrollment,
+      providerEnv: { SHARED: "own" },
+      organizationEnv: { SHARED: "org", NPM_TOKEN: "npm-secret" },
+    };
+    const config = { image: "node:26", envDefaults: { SHARED: "default", NPM_TOKEN: "default" } };
+    const { json } = await send(
+      createBody({ ...given, config: { ...config, injectOrganizationSecrets: true } }),
+    );
+    const lines = envFiles[0]!.text.split("\n");
+    for (const line of [
+      "SHARED=own",
+      "NPM_TOKEN=npm-secret",
+      "CABRICODE_SANDBOX_ENROLLMENT_TOKEN=sbxenr_once",
+      "CABRICODE_SANDBOX_CLOUD_URL=https://cloud.example.com",
+    ]) {
+      NodeAssert.ok(lines.includes(line), line);
+    }
+    NodeAssert.ok(!/sbxenr_once|npm-secret/.test(JSON.stringify([calls, logs, json])));
+    // A template that does not ask for them gets none.
+    await send(createBody({ ...given, instanceId: "sbx-2", config }));
+    NodeAssert.ok(envFiles[1]!.text.includes("NPM_TOKEN=default"));
+    for (const bad of [
+      { token: "a\nB=1" },
+      { cloudUrl: "http://cloud.example.com" },
+      { token: 1 },
+    ]) {
+      const changes = { instanceId: "sbx-3", enrollment: { ...enrollment, ...bad } };
+      NodeAssert.equal((await send(createBody(changes))).status, 400, JSON.stringify(bad));
+    }
+  },
+);
+
+const limited = (changes: object = {}) =>
+  createBody({
+    config: { image: "node:26", allowedDomains: ["github.com", "*.npmjs.org"] },
+    enrollment: { token: "sbxenr_once", cloudUrl: "https://cloud.example.com:8443" },
+    ...changes,
+  });
+
+NodeTest.test("a sandbox with limits has a proxy as its only way out", async (t) => {
+  const { send, calls, runs, containers, networks, envFiles } = await setup(t, {
+    network: "cabricode-sandboxes",
+    proxyImage: "provisioner",
+  });
+  const { json } = await send(limited());
+  NodeAssert.deepEqual(json, {
+    externalId: "cabricode-sbx-sbx-1",
+    status: "running",
+    networkEnforced: true,
+  });
+  const create = calls.find(([command, verb]) => command === "network" && verb === "create")!;
+  NodeAssert.ok(create.includes("--internal"));
+  const [proxy, sandbox] = runs();
+  NodeAssert.ok(proxy!.includes("--network=cabricode-sandboxes"));
+  NodeAssert.ok(
+    proxy!.includes("--env=ALLOWED_DOMAINS=github.com,*.npmjs.org,cloud.example.com:8443"),
+  );
+  NodeAssert.deepEqual(
+    sandbox!.filter((arg) => arg.startsWith("--network")),
+    ["--network=cabricode-sbxnet-sbx-1"],
+  );
+  NodeAssert.match(envFiles[0]!.text, /^HTTPS_PROXY=http:\/\/cabricode-proxy:3128$/m);
+  NodeAssert.deepEqual([containers.size, networks.size], [2, 1]);
+  await send(stopBody);
+  NodeAssert.deepEqual([containers.size, networks.size], [0, 0]);
+});
+
+NodeTest.test("limits that cannot be enforced stop the launch", async (t) => {
+  const without = await setup(t);
+  NodeAssert.equal((await without.send(limited())).status, 400);
+  NodeAssert.deepEqual(without.calls, []);
+  for (const broken of ["create", "connect"]) {
+    const { send, containers, networks, envFiles } = await setup(t, {
+      proxyImage: "provisioner",
+      respond: async (args) => (args[1] === broken ? failure("no") : undefined),
+    });
+    NodeAssert.equal((await send(limited())).status, 500);
+    NodeAssert.deepEqual([containers.size, networks.size, envFiles.length], [0, 0, 0]);
+  }
+  const { send, calls } = await setup(t, { proxyImage: "provisioner" });
+  for (const domain of ["a,b", "*", "https://x.y", "x y", "--x", "X.com", 1]) {
+    const config = { image: "node:26", allowedDomains: [domain] };
+    NodeAssert.equal((await send(createBody({ config }))).status, 400, String(domain));
+  }
+  NodeAssert.deepEqual(calls, []);
+  NodeAssert.throws(() => createProvisionerServer({ secret: SECRET, proxyImage: "--privileged" }));
+});
+
+NodeTest.test("the proxy lets through the domains of its list, and nothing else", async (t) => {
+  const domains = ["github.com", "*.npmjs.org", "cloud.example.com:8443"];
+  for (const [host, port, expected] of [
+    ["github.com", 443, true],
+    ["GitHub.com.", 80, true],
+    ["github.com", 22, false],
+    ["api.github.com", 443, false],
+    ["evilgithub.com", 443, false],
+    ["github.com.evil.test", 443, false],
+    ["registry.npmjs.org", 443, true],
+    ["npmjs.org", 443, false],
+    ["evilnpmjs.org", 443, false],
+    ["cloud.example.com", 8443, true],
+    ["cloud.example.com", 443, false],
+    ["140.82.121.4", 443, false],
+  ] as const) {
+    NodeAssert.equal(isAllowed(domains, host, port), expected, `${host}:${port}`);
+  }
+
+  const listen = async (server: NodeNet.Server) => {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => void server.close());
+    return (server.address() as NodeNet.AddressInfo).port;
+  };
+  const site = await listen(
+    NodeHttp.createServer((request, response) => response.end(`hello ${request.headers.host}`)),
+  );
+  const refused: Array<string> = [];
+  const proxy = await listen(
+    createProxyServer([`127.0.0.1:${site}`], (message) => refused.push(message)),
+  );
+  const get = (path: string) =>
+    new Promise<[number, string]>((resolve, reject) => {
+      const headers = { host: "other.test", connection: "close" };
+      NodeHttp.get({ host: "127.0.0.1", port: proxy, path, headers }, async (response) => {
+        let text = "";
+        for await (const chunk of response) text += String(chunk);
+        resolve([response.statusCode ?? 0, text]);
+      }).on("error", reject);
+    });
+  NodeAssert.deepEqual(await get(`http://127.0.0.1:${site}/`), [200, `hello 127.0.0.1:${site}`]);
+  NodeAssert.equal((await get("http://elsewhere.test/"))[0], 403);
+  NodeAssert.equal((await get("/"))[0], 400);
+
+  const tunnel = (target: string) =>
+    new Promise<string>((resolve) => {
+      let text = "";
+      const socket = NodeNet.connect(proxy, "127.0.0.1", () =>
+        socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+      );
+      let asked = false;
+      socket.on("data", (data) => {
+        text += String(data);
+        if (!asked && text.startsWith("HTTP/1.1 200")) {
+          asked = true;
+          socket.write("GET / HTTP/1.1\r\nHost: inside\r\nConnection: close\r\n\r\n");
+        }
+      });
+      socket.on("close", () => resolve(text));
+    });
+  NodeAssert.match(await tunnel(`127.0.0.1:${site}`), /hello inside/);
+  NodeAssert.match(await tunnel(`localhost:${site}`), /^HTTP\/1\.1 403/);
+  NodeAssert.match(await tunnel("not a host"), /^HTTP\/1\.1 40[03]/);
+  NodeAssert.ok(refused.some((line) => line.includes("elsewhere.test")));
+});
+
 NodeTest.test("nothing unexpected reaches the command line", async (t) => {
   const { send, calls } = await setup(t);
   const config = { image: "node:26" };
@@ -343,9 +517,10 @@ NodeTest.test("stop removes the container, keeps the volume, and is 404 afterwar
   NodeAssert.deepEqual(stopped, { status: 200, json: { stopped: true } });
   NodeAssert.equal(containers.size, 0);
   NodeAssert.equal((await send(stopBody)).status, 404);
+  const removed = calls.filter(([command]) => command !== "container").map((call) => call.at(-1));
   NodeAssert.deepEqual(
-    calls.filter(([command]) => command !== "container"),
-    [["rm", "-f", "cabricode-sbx-sbx-1"]],
+    [...new Set(removed)],
+    ["cabricode-sbx-sbx-1", "cabricode-sbxproxy-sbx-1", "cabricode-sbxnet-sbx-1"],
   );
 });
 

@@ -297,6 +297,7 @@ Members then find **Cloud sandboxes** in the web and desktop app under **Setting
 - With **Allowed repositories**, members can only start from repositories at or under those addresses.
 - **Keep each person's files from one sandbox to the next** asks the provisioner to give each person a home that outlasts their sandboxes, logins included. It is on by default.
 - **Give it the provider keys of whoever launches it** sends the AI provider keys that the person saved in their account to the provisioner. It is on by default. Turn it off for a provisioner that you don't trust with your team's keys. People save these keys [in their account](./team.md#save-ai-provider-keys-for-sandboxes). Before they start a sandbox they see which keys go along, and can leave them out. The audit log names the keys that went.
+- To let sandboxes clone private repositories, save a git token as `GIT_TOKEN` or `GITHUB_TOKEN`, either [for everyone](#give-sandboxes-your-organizations-secrets) or [in each person's account](./team.md#save-ai-provider-keys-for-sandboxes). CabriCode's own image uses it for the host of the chosen repository. If it can't clone the repository, the member sees that beside the sandbox.
 - **Active instances** lists every sandbox of the organization. **Force stop** ends one that isn't yours.
 - A sandbox is the machine of whoever started it, and nobody else has access. They can share it under **Environments**, like any machine. It is unlinked when it stops.
 - A sandbox from another image may not link itself. Then link it like [any other machine](#6-link-your-machines), or add [these steps](#let-a-sandbox-link-itself) to the image.
@@ -429,7 +430,9 @@ unset CABRICODE_SANDBOX_ENROLLMENT_TOKEN
 cabricode serve
 ```
 
-The machine is then linked to whoever started the sandbox, in the template's organization. The token works once, for this sandbox alone, and for 30 minutes at most. It stops working when the sandbox ends.
+The machine is then linked to whoever started the sandbox, in the template's organization. The token works for this sandbox and the first machine that uses it, and for 30 minutes at most. That machine can run `redeem` again until it is linked. The token stops working when the sandbox ends, and it can't take over a machine that somebody else has linked.
+
+If your start script also clones the repository, do that before `redeem`, and set `CABRICODE_SANDBOX_REPO_PROBLEM` when it went wrong, so that the member sees it: `not_cloned`, `branch_missing`, or `kept` for a clone from an earlier sandbox that you left as it was.
 
 ## Keep shared machines when people leave
 
@@ -722,6 +725,7 @@ docker compose up -d
 ```
 
 - `git pull` updates the Compose file and the Caddyfile, and the other two commands the images. If you build from source, run `docker compose up -d --build` instead of the last two.
+- If you run sandboxes with the Docker provisioner, run `git pull`, `docker compose up -d --build` in its folder, and `docker pull ghcr.io/elcabrii/cabricode-sandbox:latest` on its host too. Otherwise new sandboxes keep the old version of CabriCode and of the agents.
 - The database is updated before the new version starts. Machines and apps reconnect by themselves.
 - To go back to an older version, set it in `CABRICODE_VERSION` and [restore the backup](#backups) you made with it. An older version can't read a database that a newer one updated.
 

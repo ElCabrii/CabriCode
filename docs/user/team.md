@@ -56,6 +56,7 @@ A [sandbox](./self-hosting.md#let-your-team-launch-sandboxes) is a short-lived m
 - Save only keys that you are willing to use there, and give them a spending limit at the provider.
 - To start, open, extend, or stop a sandbox on a phone, go to **Settings → Environments**. On the web and desktop it is under **Settings → Sharing & access**.
 - A sandbox can also get [secrets of your organization](./self-hosting.md#give-sandboxes-your-organizations-secrets). Your own key of the same name wins.
+- To clone a **private repository** into a sandbox, save a git token here too: choose the custom environment variable and name it `GIT_TOKEN`. Your organization may have shared one already. If a sandbox could not clone the repository, or could not switch to your branch, its entry in the list says why.
 - If a key may have leaked, replace it at the provider first, then here. Deleting it here doesn't take it out of sandboxes that are running.
 
 ## More for teams

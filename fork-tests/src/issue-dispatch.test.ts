@@ -12,7 +12,7 @@ import {
 } from "@cabricode/cloud/testkit/cloudServer";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { failAbandonedDispatches } from "../../apps/cloud/src/issues/dispatches.ts";
+import { failAbandonedDispatches } from "../../apps/cloud/src/issues/dispatchReports.ts";
 import { runScheduledRules } from "../../apps/cloud/src/issues/scheduledRules.ts";
 import { reencryptSecrets } from "../../apps/cloud/src/reencryptSecrets.ts";
 import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
@@ -1412,6 +1412,9 @@ describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
               : made;
           }
           case 7:
+            await rows(
+              "update cabricode_issue_dispatches set last_reported_at = now() - interval '25 hours' where status in ('running', 'waiting')",
+            );
             await cloud.db.transaction((tx) => failAbandonedDispatches(tx));
             return { status: 200 };
           case 8:

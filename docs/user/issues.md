@@ -41,7 +41,7 @@ The app needs a connection to a machine that has a project connected to the scop
 
 Sign in to the cloud in your app, and open an issue of that cloud. Under **Agents**, choose **Hand to an agent** and pick a rule. An administrator [sets up the rules](./self-hosting.md#hand-issues-to-agents). You see only those that you may start. A rule is greyed out while its machine takes up no issues.
 
-**Agents** then shows each run: whether it waits for a machine, works, waits for a person, finished, or failed. It also shows what the agent said last and the pull requests it made. The list can be half a minute behind. One comment on the issue says the same and changes as the run goes on.
+**Agents** then shows each run: whether it waits for a machine, works, waits for a person, finished, or failed. It also shows what the agent said last and the pull requests it made before it ended. The list can be half a minute behind. One comment on the issue says the same and changes as the run goes on.
 
 - Everyone who can read the issue can read that text.
 - When a run waits for a person, answer the agent in its thread, on the machine.
@@ -51,7 +51,7 @@ Sign in to the cloud in your app, and open an issue of that cloud. Under **Agent
 
 You can delete what you wrote, in every app. Owners and admins of the organization can delete everything. You have to be signed in to the cloud of the issue.
 
-Deleting is for good and for everyone. It also works in an archived scope. Deleting an issue deletes its comments and its runs, but doesn't stop an agent that already works on it: stop its thread on the machine. Deleting the comment of a run also deletes what the agent said from the run.
+Deleting is for good and for everyone. It also works in an archived scope. Deleting an issue deletes its comments and its runs, but doesn't stop an agent that already works on it: stop its thread on the machine. Deleting the comment of a run also deletes what the agent said from the run, and nothing that it says later appears there.
 
 If you wrote a secret into an issue, delete it and then replace the secret. Backups, and agents that read it, still have it.
 

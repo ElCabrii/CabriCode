@@ -1665,6 +1665,8 @@ export const issueDispatches = pgTable(
     commentId: uuid("comment_id").references(() => issueComments.id, { onDelete: "set null" }),
     /** Where Slack takes the answer to the command that asked for it. Null once it was sent. */
     replyUrlEncrypted: text("reply_url_encrypted"),
+    /** The public key of the machine that took it, which stays the same when it is linked again. */
+    machineKey: text("machine_key"),
     /** When its machine last said anything about it. */
     lastReportedAt: instant("last_reported_at"),
     dispatchedAt: instant("dispatched_at"),

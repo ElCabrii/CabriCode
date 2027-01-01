@@ -8,6 +8,7 @@ ALTER TABLE "cabricode_issue_dispatches" ADD COLUMN "result_text" text;--> state
 ALTER TABLE "cabricode_issue_dispatches" ADD COLUMN "pull_request_urls_json" jsonb DEFAULT '[]' NOT NULL;--> statement-breakpoint
 ALTER TABLE "cabricode_issue_dispatches" ADD COLUMN "comment_id" uuid;--> statement-breakpoint
 ALTER TABLE "cabricode_issue_dispatches" ADD COLUMN "reply_url_encrypted" text;--> statement-breakpoint
+ALTER TABLE "cabricode_issue_dispatches" ADD COLUMN "machine_key" text;--> statement-breakpoint
 ALTER TABLE "cabricode_issue_dispatches" ADD COLUMN "last_reported_at" timestamp(3) with time zone;--> statement-breakpoint
 ALTER TABLE "cabricode_org_budgets" ADD COLUMN "pause_automation" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 CREATE INDEX "cabricode_issue_dispatch_rules_due" ON "cabricode_issue_dispatch_rules" ("next_run_at") WHERE "next_run_at" is not null;--> statement-breakpoint

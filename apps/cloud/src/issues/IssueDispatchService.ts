@@ -234,18 +234,25 @@ export const layer = Layer.effect(
         gte(issueDispatches.createdAt, machine.createdAt),
       )!;
 
-    const findDispatch = async (
-      tx: CloudDb.CloudDatabase,
-      machine: Machine,
-      dispatchId: string,
-    ) => {
+    /** What it took, under an earlier link too. Without a key it was taken from an older cloud. */
+    const isHeldBy = (machine: Machine) =>
+      or(
+        and(
+          eq(issueDispatches.environmentId, machine.environmentId as EnvironmentId),
+          eq(issueDispatches.orgId, machine.orgId),
+          eq(issueDispatches.machineKey, machine.publicKey),
+        ),
+        and(isFor(machine), isNull(issueDispatches.machineKey)),
+      )!;
+
+    const findDispatch = async (tx: CloudDb.CloudDatabase, ofMachine: SQL, dispatchId: string) => {
       const [found] = isUuid(dispatchId)
         ? await tx
             .select({ issue: issues, scopeKey: issueScopes.key })
             .from(issueDispatches)
             .innerJoin(issues, eq(issues.id, issueDispatches.issueId))
             .innerJoin(issueScopes, eq(issueScopes.id, issues.scopeId))
-            .where(and(eq(issueDispatches.id, dispatchId), isFor(machine)))
+            .where(and(eq(issueDispatches.id, dispatchId), ofMachine))
         : [];
       if (!found) throw dispatchNotFound();
       return found;
@@ -260,7 +267,7 @@ export const layer = Layer.effect(
     ) {
       const machine = yield* requireMachine(principal, environmentId);
       const taken = yield* machineTransaction("report-dispatch", async (tx) => {
-        const { issue, scopeKey } = await findDispatch(tx, machine, dispatchId);
+        const { issue, scopeKey } = await findDispatch(tx, isHeldBy(machine), dispatchId);
         const issueKey = `${scopeKey}-${issue.number}` as CabriCodeIssueKey;
         const applied = await applyReport(
           tx,
@@ -368,7 +375,7 @@ export const layer = Layer.effect(
             );
           }
           const rows = yield* db.run("list-queued-dispatches", async (tx) => {
-            const { total, byRule, fullRuleIds } = await occupancyOf(tx, isFor(machine));
+            const { total, byRule, fullRuleIds } = await occupancyOf(tx, isHeldBy(machine));
             const pause = await automationPause(tx, {
               orgId: machine.orgId,
               userId: machine.ownerUserId,
@@ -425,7 +432,7 @@ export const layer = Layer.effect(
             .from(environmentLinks)
             .where(eq(environmentLinks.id, machine.id))
             .for("no key update");
-          const { issue, scopeKey } = await findDispatch(tx, machine, dispatchId);
+          const { issue, scopeKey } = await findDispatch(tx, isFor(machine), dispatchId);
           const isWaiting = and(
             eq(issueDispatches.id, dispatchId),
             eq(issueDispatches.status, "queued"),
@@ -448,7 +455,7 @@ export const layer = Layer.effect(
             (await fullness(
               tx,
               {
-                onMachine: isFor(machine),
+                onMachine: isHeldBy(machine),
                 max: limits?.max ?? 0,
                 orgId: machine.orgId,
                 userId: machine.ownerUserId,
@@ -460,6 +467,7 @@ export const layer = Layer.effect(
             .update(issueDispatches)
             .set({
               status: "running",
+              machineKey: machine.publicKey,
               dispatchedAt: sql`now()`,
               lastReportedAt: sql`now()`,
               updatedAt: sql`now()`,
@@ -491,7 +499,7 @@ export const layer = Layer.effect(
         function* (principal, environmentId) {
           const machine = yield* requireMachine(principal, environmentId);
           return yield* db.transaction("list-active-dispatches", async (tx) => {
-            const onMachine = and(isFor(machine), inArray(issueDispatches.status, ON_MACHINE));
+            const onMachine = and(isHeldBy(machine), inArray(issueDispatches.status, ON_MACHINE));
             // Rarely, as the machine asks every minute.
             const unheard = await tx
               .select({ id: issueDispatches.id })
@@ -524,7 +532,7 @@ export const layer = Layer.effect(
                 or(
                   onMachine,
                   and(
-                    isFor(machine),
+                    isHeldBy(machine),
                     eq(issueDispatches.status, "lost"),
                     gte(issueDispatches.updatedAt, sql`now() - interval '30 days'`),
                   ),
@@ -538,6 +546,7 @@ export const layer = Layer.effect(
               issueKey: `${scopeKey}-${number}` as CabriCodeIssueKey,
               status: row.status,
               threadId: row.threadId,
+              pullRequestUrls: row.pullRequestUrls,
             }));
           });
         },

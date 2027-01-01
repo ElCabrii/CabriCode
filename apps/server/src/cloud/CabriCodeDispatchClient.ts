@@ -92,7 +92,12 @@ const followActive = Effect.fn("CabriCodeDispatchClient.followActive")(function*
     Effect.fnUntraced(
       function* (dispatch) {
         const payload = yield* look(dispatch);
-        if (payload.status === dispatch.status && dispatch.threadId !== null) {
+        const { pullRequestUrls = dispatch.pullRequestUrls } = payload;
+        if (
+          payload.status === dispatch.status &&
+          dispatch.threadId !== null &&
+          pullRequestUrls.join("\n") === dispatch.pullRequestUrls.join("\n")
+        ) {
           unsettled.delete(dispatch.id);
           return;
         }

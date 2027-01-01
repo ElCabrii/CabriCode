@@ -4,7 +4,7 @@ import type {
   CabriCodeIssueDispatch,
   CabriCodeIssueKey,
 } from "@t3tools/contracts/cabricodeCloud";
-import { and, asc, count, eq, inArray, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
 
 import { automationPause } from "../analytics/BudgetService.ts";
 import { type AuditEvent, type AuditHeaders, recordAudit } from "../auth/audit.ts";
@@ -76,6 +76,13 @@ export const findTarget = async (tx: CloudDatabase, orgId: string, environmentId
   return link;
 };
 type Target = NonNullable<Awaited<ReturnType<typeof findTarget>>>;
+
+/** The latest name the machine of a dispatch was linked under, also after it was unlinked. */
+export const machineLabel = sql<string | null>`(
+  select link.environment_label from ${environmentLinks} link
+  where link.org_id = ${issueDispatches.orgId}
+    and link.environment_id = ${issueDispatches.environmentId}
+  order by link.created_at desc limit 1)`;
 
 /** Whether someone may have agents work on a machine: their own, or one they hold a grant for. */
 export const mayOperate = async (tx: CloudDatabase, userId: string | null, target: Target) => {
@@ -164,7 +171,7 @@ export const dispatchProblem = async (
     : "Whoever asked for this may not use this machine any more.";
 };
 
-const STOPPED = { completedAt: sql`now()`, updatedAt: sql`now()` } as const;
+export const STOPPED = { completedAt: sql`now()`, updatedAt: sql`now()` } as const;
 
 export const cancelLocked = async (tx: CloudDatabase, id: string, errorMessage: string) =>
   tx
@@ -476,77 +483,4 @@ export const occupancyOf = async (tx: CloudDatabase, onMachine: SQL) => {
       ruleId !== null && maxConcurrent !== null && total >= maxConcurrent ? [ruleId] : [],
     ),
   };
-};
-
-/** How long a machine may say nothing about its work before nobody counts on it. */
-const SILENCE = sql`interval '24 hours'`;
-
-/**
- * Ends what no machine will finish, or a rule would wait for it and never run on the issue again.
- * A `lost` run comes back when its machine does.
- */
-export const failAbandonedDispatches = async (tx: CloudDatabase): Promise<void> => {
-  const isUnlinked = sql`not exists (
-    select 1 from ${environmentLinks} where ${environmentLinks.revokedAt} is null
-      and ${environmentLinks.orgId} = ${issueDispatches.orgId}
-      and ${environmentLinks.environmentId} = ${issueDispatches.environmentId}
-      and ${environmentLinks.createdAt} <= ${issueDispatches.createdAt})`;
-  const isSilent = sql`coalesce(${issueDispatches.lastReportedAt}, ${issueDispatches.dispatchedAt}) < now() - ${SILENCE}`;
-  const abandoned = await tx
-    .select({
-      id: issueDispatches.id,
-      status: issueDispatches.status,
-      isUnlinked: sql<boolean>`${isUnlinked}`,
-      orgId: issueDispatches.orgId,
-      environmentId: issueDispatches.environmentId,
-      threadId: issueDispatches.threadId,
-      scopeKey: issueScopes.key,
-      number: issues.number,
-    })
-    .from(issueDispatches)
-    .innerJoin(issues, eq(issues.id, issueDispatches.issueId))
-    .innerJoin(issueScopes, eq(issueScopes.id, issues.scopeId))
-    .where(
-      or(
-        and(inArray(issueDispatches.status, ON_MACHINE), or(isSilent, isUnlinked)),
-        and(eq(issueDispatches.status, "queued"), isUnlinked),
-      ),
-    )
-    .orderBy(asc(issueDispatches.id))
-    .for("update", { of: issueDispatches, skipLocked: true });
-  for (const row of abandoned) {
-    const status = row.status === "queued" ? "failed" : "lost";
-    await tx
-      .update(issueDispatches)
-      .set({
-        ...STOPPED,
-        status,
-        errorMessage: !row.isUnlinked
-          ? "Nobody has heard from the machine for 24 hours."
-          : row.status === "queued"
-            ? "The machine was unlinked before it took this."
-            : "The machine was unlinked while it worked on this.",
-      })
-      .where(eq(issueDispatches.id, row.id));
-  }
-  // Apart from the updates, as every audit entry comes after the other locks.
-  for (const { id, status, orgId, environmentId, threadId, scopeKey, number } of abandoned) {
-    await recordAudit(tx, {
-      action: status === "queued" ? "issue.dispatch_failed" : "issue.dispatch_lost",
-      orgId,
-      targetType: "issue",
-      targetId: `${scopeKey}-${number}`,
-      metadata: { dispatchId: id, environmentId, threadId },
-    });
-    // NOTIFY: a run nobody hears of any more may matter to whoever asked for it.
-  }
-  // A skip only explains a day that someone still remembers.
-  await tx
-    .delete(issueDispatches)
-    .where(
-      and(
-        eq(issueDispatches.status, "skipped"),
-        lt(issueDispatches.createdAt, sql`now() - interval '30 days'`),
-      ),
-    );
 };

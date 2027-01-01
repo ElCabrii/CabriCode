@@ -51,7 +51,7 @@ import * as HostRequests from "./environments/HostRequests.ts";
 import { isTunnelHost } from "./environments/TunnelAllocations.ts";
 import * as App from "./http/app.ts";
 import * as ChatOps from "./issues/ChatOps.ts";
-import { failAbandonedDispatches } from "./issues/dispatches.ts";
+import { failAbandonedDispatches } from "./issues/dispatchReports.ts";
 import * as IssueAccess from "./issues/IssueAccess.ts";
 import * as IssueAutomation from "./issues/IssueAutomation.ts";
 import * as IssueDispatchService from "./issues/IssueDispatchService.ts";
@@ -151,6 +151,7 @@ const prune = Effect.gen(function* () {
   const proofs = yield* DpopProofs.DpopProofs;
   const hostRequests = yield* HostRequests.HostRequests;
   const sharedThreads = yield* SharedThreads.SharedThreads;
+  const issues = yield* IssueStream.IssueStream;
   const jobs = [
     proofs.pruneExpired,
     hostRequests.pruneExpired,
@@ -164,7 +165,16 @@ const prune = Effect.gen(function* () {
     db.run("prune-saml-assertions", pruneSamlAssertions),
     db.run("prune-pending-revocations", EnvironmentSessions.pruneRevocations),
     db.run("prune-held-webhooks", HeldWebhooks.pruneHeldWebhooks),
-    db.transaction("fail-abandoned-dispatches", failAbandonedDispatches),
+    db.transaction("fail-abandoned-dispatches", failAbandonedDispatches).pipe(
+      Effect.flatMap(
+        Effect.forEach(
+          ({ orgId, ...issue }) => issues.publish(orgId, [{ type: "issue", ...issue }]),
+          {
+            discard: true,
+          },
+        ),
+      ),
+    ),
   ];
   yield* Effect.forEach(
     jobs,

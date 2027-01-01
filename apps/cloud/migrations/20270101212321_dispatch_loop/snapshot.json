@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "d12a2fb4-050c-40cc-a856-aeb2944e9fb6",
+  "id": "570fdd68-81fc-4e43-af36-a481a8d5eef3",
   "prevIds": ["73eedc23-438c-4100-940d-f8624511173f"],
   "footprints": [
     {
@@ -117,6 +117,16 @@
         "s|col|public.cabricode_issue_dispatches.reply_url_encrypted",
         "n|col|public.cabricode_issue_dispatches.reply_url_encrypted",
         "e|col|public.cabricode_issue_dispatches.reply_url_encrypted"
+      ],
+      "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "cabricode_issue_dispatches", "machine_key"],
+      "writes": [
+        "s|col|public.cabricode_issue_dispatches.machine_key",
+        "n|col|public.cabricode_issue_dispatches.machine_key",
+        "e|col|public.cabricode_issue_dispatches.machine_key"
       ],
       "reads": ["n|tbl|public.cabricode_issue_dispatches", "n|sch|public"]
     },
@@ -509,6 +519,22 @@
         "schema": "public",
         "table": "cabricode_issue_dispatches",
         "name": "reply_url_encrypted",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "cabricode_issue_dispatches",
+        "name": "machine_key",
         "type": "text",
         "typeSchema": null,
         "notNull": false,

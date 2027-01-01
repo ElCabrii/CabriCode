@@ -14,7 +14,7 @@ import {
 import { startWebhookReceiver } from "@cabricode/cloud/testkit/webhookReceiver";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { failAbandonedDispatches } from "../../apps/cloud/src/issues/dispatches.ts";
+import { failAbandonedDispatches } from "../../apps/cloud/src/issues/dispatchReports.ts";
 import { runScheduledRules } from "../../apps/cloud/src/issues/scheduledRules.ts";
 import { sendSlackReplies } from "../../apps/cloud/src/issues/slackReplies.ts";
 import { done, type Instance, startInstance } from "./instance.ts";
@@ -32,8 +32,12 @@ let outsider: CloudUser;
 const admin = (path: string) => `/v1/admin/orgs/${owner.orgId}/${path}`;
 const issuePath = (key: string) => `/v1/issue-scopes/${key.split("-")[0]}/issues/${key}`;
 
-const linkMachine = async (who: CloudUser = owner) => {
-  const machine = makeMachine(undefined, PUBLIC_ORIGIN);
+const sweep = () => instance.cloud.db.transaction((tx) => failAbandonedDispatches(tx));
+
+const linkMachine = async (
+  who: CloudUser = owner,
+  machine = makeMachine(undefined, PUBLIC_ORIGIN),
+) => {
   const { environmentId } = machine;
   const { environmentCredential } = await instance.cloud.link(who, machine);
   const send = instance.cloud.client({ authorization: `Bearer ${environmentCredential}` });
@@ -42,6 +46,8 @@ const linkMachine = async (who: CloudUser = owner) => {
   return {
     environmentId,
     label: machine.descriptor.label,
+    relink: () => linkMachine(who, machine),
+    unlink: () => done(who.api("DELETE", `/v1/client/environment-links/${environmentId}`)),
     send,
     queued: async (): Promise<Array<string>> =>
       (await done(send("GET", at))).json.dispatches.map(({ id }: { id: string }) => id),
@@ -222,7 +228,6 @@ describe("a run", () => {
       instance.rows(
         `update cabricode_issue_dispatches set last_reported_at = now() - interval '${hours} hours' where id = '${id}'`,
       );
-    const sweep = () => instance.cloud.db.transaction((tx) => failAbandonedDispatches(tx));
     // Asking what it works on is a sign of life.
     await silence(23);
     await machine.active();
@@ -234,13 +239,73 @@ describe("a run", () => {
     await sweep();
     expect((await dispatchesOf(scopeKey))[0]).toMatchObject({ status: "lost" });
     expect((await instance.audit("issue.dispatch_lost"))[0]).toMatchObject({ targetId: issueKey });
+    expect((await commentsOf(issueKey))[0]!.body).toContain("went silent");
     expect(await machine.active()).toMatchObject([{ id, status: "lost", threadId: "thread-2" }]);
     await done(machine.report(id, { ...running, status: "finished" }));
     expect((await dispatchesOf(scopeKey))[0]).toMatchObject({
       status: "finished",
       errorMessage: null,
     });
-    expect(await commentsOf(issueKey)).toHaveLength(1);
+    expect(await commentsOf(issueKey)).toMatchObject([
+      { body: `An agent on ${machine.label} finished its work on this issue.` },
+    ]);
+  });
+
+  it("stays with its machine when that is unlinked and linked again, and with no other", async () => {
+    const machine = await linkMachine();
+    await done(machine.limit(1));
+    const scopeKey = await newScope();
+    const { id: ruleId } = await newRule(scopeKey, machine);
+    const issueKey = await newIssue(scopeKey);
+    const { id } = (await done(start(issueKey, { ruleId }))).json;
+    await done(machine.claim(id));
+    const running = { status: "running", threadId: "thread-3" };
+    await done(machine.report(id, running));
+
+    // Before anyone noticed: it still counts for the limit, which outlives the link too.
+    await machine.unlink();
+    const again = await machine.relink();
+    await sweep();
+    expect(await again.active()).toMatchObject([{ id, status: "running" }]);
+    const waiting = await startOn(issueKey, again);
+    expect(await again.queued()).toEqual([]);
+    expect((await again.claim(waiting)).status).toBe(409);
+    expect((await start(issueKey, { ruleId })).status).toBe(409);
+
+    await again.unlink();
+    await sweep();
+    expect((await automationOf(issueKey)).runs).toMatchObject([
+      { id: waiting, status: "failed" },
+      { id, status: "lost" },
+    ]);
+    // Another computer under the same id, as a copied folder makes one.
+    const copy = await linkMachine(owner, makeMachine(machine.environmentId, PUBLIC_ORIGIN));
+    expect(await copy.active()).toEqual([]);
+    expect((await copy.report(id, { status: "finished" })).status).toBe(404);
+    await copy.unlink();
+
+    const back = await machine.relink();
+    expect(await back.active()).toMatchObject([{ id, status: "lost" }]);
+    await done(back.report(id, running));
+    expect((await start(issueKey, { ruleId })).status).toBe(409);
+    await done(back.report(id, { ...running, status: "finished" }));
+    await done(start(issueKey, { ruleId }));
+  });
+
+  it("is not hidden by the times that were skipped because of it", async () => {
+    const machine = await linkMachine();
+    const scopeKey = await newScope();
+    const rule = { triggerType: "label_added", triggerLabel: "agent" };
+    await newRule(scopeKey, machine, rule);
+    const issueKey = await newIssue(scopeKey);
+    for (let index = 0; index < 22; index++) {
+      await done(owner.api("PATCH", issuePath(issueKey), { labels: ["agent"] }));
+      await done(owner.api("PATCH", issuePath(issueKey), { labels: [] }));
+    }
+    const statuses = (await automationOf(issueKey)).runs.map(
+      ({ status }: { status: string }) => status,
+    );
+    expect(statuses).toEqual([...Array.from({ length: 5 }, () => "skipped"), "queued"]);
   });
 });
 
@@ -719,14 +784,18 @@ describe("what was written", () => {
     const [told] = await commentsOf(issueKey);
     await done(remove(owner, `${issuePath(issueKey)}/comments/${told!.id}`));
     expect((await automationOf(issueKey)).runs[0].resultText).toBeNull();
-    expect(
-      await instance.rows(
-        `select id from cabricode_issue_dispatches where result_text like '%hunter3%'`,
-      ),
-    ).toEqual([]);
+    const saidSecret = () =>
+      instance.rows(`select id from cabricode_issue_dispatches where result_text like '%hunter3%'`);
+    expect(await saidSecret()).toEqual([]);
     // Nobody gets back a comment they deleted.
-    await done(machine.report(id, { status: "finished", threadId: "t-d" }));
+    await done(
+      machine.report(id, { status: "finished", threadId: "t-d", resultText: "Still hunter3" }),
+    );
     expect(await commentsOf(issueKey)).toEqual([]);
+    expect((await automationOf(issueKey)).runs).toMatchObject([
+      { status: "finished", resultText: null },
+    ]);
+    expect(await saidSecret()).toEqual([]);
     await done(remove(owner, issuePath(issueKey)));
     expect((await machine.report(id, { status: "finished" })).status).toBe(404);
     expect(await machine.active()).toEqual([]);

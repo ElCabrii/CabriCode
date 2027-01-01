@@ -66,7 +66,14 @@ const start = Effect.fnUntraced(function* (
     readonly asked?: object;
     readonly cancelled?: string;
     /** What the cloud believes runs here. */
-    readonly active?: "old cloud" | Array<{ id: string; status: string; threadId: string | null }>;
+    readonly active?:
+      | "old cloud"
+      | Array<{
+          id: string;
+          status: string;
+          threadId: string | null;
+          pullRequestUrls?: ReadonlyArray<string>;
+        }>;
     readonly threads?: Record<string, object>;
     /** The run that is over for the cloud when the machine reports it. */
     readonly ended?: string;
@@ -89,7 +96,12 @@ const start = Effect.fnUntraced(function* (
         return active === "old cloud"
           ? HttpClientResponse.fromWeb(request, new Response("Not Found", { status: 404 }))
           : answer({
-              dispatches: active.map((run) => ({ scopeKey: "WEB", issueKey: "WEB-1", ...run })),
+              dispatches: active.map((run) => ({
+                scopeKey: "WEB",
+                issueKey: "WEB-1",
+                pullRequestUrls: [],
+                ...run,
+              })),
             });
       }
       if (action === undefined) return answer({ dispatches });
@@ -105,7 +117,7 @@ const start = Effect.fnUntraced(function* (
         }
         if (action === "report") {
           const run = active !== "old cloud" && active.find((candidate) => candidate.id === id);
-          if (run) Object.assign(run, { status: report.status, threadId: report.threadId });
+          if (run) Object.assign(run, report);
           return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
         }
       }
@@ -323,6 +335,21 @@ describe("the agents that work on them", () => {
         ["d-1", { status: "waiting" }],
         ["d-1", { status: "running" }],
         ["d-1", { status: "failed", errorMessage: expect.not.stringContaining("ana") }],
+      ]);
+    }),
+  );
+
+  it.effect("show their pull requests as soon as there are any", () =>
+    Effect.gen(function* () {
+      const url = "https://git.test/web/pull/1";
+      const threads: Record<string, object> = { "thread-1": thread("running") };
+      const active = [{ id: "d-1", status: "running", threadId: "thread-1" }];
+      const machine = yield* start([], { active, threads });
+      yield* pass(30);
+      threads["thread-1"] = thread("running", { pullRequests: [{ url, source: "agent" }] });
+      yield* pass(60);
+      expect(yield* Queue.takeAll(machine.reports)).toEqual([
+        ["d-1", { status: "running", threadId: "thread-1", pullRequestUrls: [url] }],
       ]);
     }),
   );

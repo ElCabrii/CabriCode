@@ -666,6 +666,8 @@ export const CabriCodeActiveDispatch = Schema.Struct({
   status: CabriCodeDispatchStatus,
   /** Null until the machine has said which one it started. */
   threadId: Schema.NullOr(ThreadId),
+  /** As the machine last said, so it can tell when there are others. */
+  pullRequestUrls: Schema.Array(Schema.String),
 });
 export type CabriCodeActiveDispatch = typeof CabriCodeActiveDispatch.Type;
 

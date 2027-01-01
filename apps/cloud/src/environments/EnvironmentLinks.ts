@@ -10,7 +10,7 @@ import type {
   RelayManagedEndpointOrigin,
   RelayManagedEndpointRuntimeConfig,
 } from "@t3tools/contracts/relay";
-import { and, asc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -508,6 +508,21 @@ export const layer = Layer.effect(
               ),
               updatedAt: sql`now()`,
             };
+            // What the org's administrators set for this machine outlives a link.
+            const [before] = existing
+              ? []
+              : await tx
+                  .select({ maxConcurrentDispatches: environmentLinks.maxConcurrentDispatches })
+                  .from(environmentLinks)
+                  .where(
+                    and(
+                      eq(environmentLinks.orgId, orgId),
+                      eq(environmentLinks.environmentId, environmentId),
+                      eq(environmentLinks.environmentPublicKey, input.publicKey),
+                    ),
+                  )
+                  .orderBy(desc(environmentLinks.revokedAt))
+                  .limit(1);
             const [link] = existing
               ? await tx
                   .update(environmentLinks)
@@ -516,7 +531,7 @@ export const layer = Layer.effect(
                   .returning({ id: environmentLinks.id })
               : await tx
                   .insert(environmentLinks)
-                  .values(row)
+                  .values({ ...row, ...before })
                   .returning({ id: environmentLinks.id });
             const linkId = link!.id;
 

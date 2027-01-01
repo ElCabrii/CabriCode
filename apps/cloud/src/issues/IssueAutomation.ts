@@ -6,7 +6,7 @@ import {
   type CabriCodeIssueScopeKey,
   CabriCodeNotFoundError,
 } from "@t3tools/contracts/cabricodeCloud";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,14 +16,13 @@ import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
 import * as CloudDb from "../db.ts";
 import { Uuid } from "../persistence/paging.ts";
 import {
-  environmentLinks,
   issueComments,
   issueDispatches,
   issueDispatchRules,
   issues,
   issueScopes,
 } from "../persistence/schema.ts";
-import { findTarget, mayRuleReach, mayStart } from "./dispatches.ts";
+import { ACTIVE, findTarget, machineLabel, mayRuleReach, mayStart } from "./dispatches.ts";
 import * as IssueAccess from "./IssueAccess.ts";
 import { findIssue } from "./Issues.ts";
 import * as IssueStream from "./IssueStream.ts";
@@ -34,6 +33,7 @@ interface IssueParams {
 }
 
 const MAX_RUNS = 20;
+const MAX_SKIPS = 5;
 const MAX_RULES = 50;
 
 /** What only a person may do to an issue, and what agents did to it. */
@@ -114,22 +114,28 @@ export const layer = Layer.effect(
         return yield* db
           .run("read-issue-automation", async (tx): Promise<CabriCodeIssueAutomation> => {
             const issue = await findIssue(tx, scope, issueKey);
-            const runs = await tx
-              .select({
-                row: issueDispatches,
-                ruleName: issueDispatchRules.name,
-                // The latest name the machine linked under, also after it was unlinked.
-                environmentLabel: sql<string | null>`(
-                  select link.environment_label from ${environmentLinks} link
-                  where link.org_id = ${issueDispatches.orgId}
-                    and link.environment_id = ${issueDispatches.environmentId}
-                  order by link.created_at desc limit 1)`,
-              })
-              .from(issueDispatches)
-              .leftJoin(issueDispatchRules, eq(issueDispatchRules.id, issueDispatches.ruleId))
-              .where(eq(issueDispatches.issueId, issue.id))
-              .orderBy(desc(issueDispatches.createdAt), desc(issueDispatches.id))
-              .limit(MAX_RUNS);
+            const newest = (match: SQL, limit: number) =>
+              tx
+                .select({
+                  row: issueDispatches,
+                  ruleName: issueDispatchRules.name,
+                  environmentLabel: machineLabel,
+                })
+                .from(issueDispatches)
+                .leftJoin(issueDispatchRules, eq(issueDispatchRules.id, issueDispatches.ruleId))
+                .where(and(eq(issueDispatches.issueId, issue.id), match))
+                .orderBy(
+                  // What has not ended is never left out for what has.
+                  desc(inArray(issueDispatches.status, ACTIVE)),
+                  desc(issueDispatches.createdAt),
+                  desc(issueDispatches.id),
+                )
+                .limit(limit);
+            // Apart, or a rule that is skipped every day would hide the run that it waits for.
+            const runs = [
+              ...(await newest(ne(issueDispatches.status, "skipped"), MAX_RUNS)),
+              ...(await newest(eq(issueDispatches.status, "skipped"), MAX_SKIPS)),
+            ].toSorted((a, b) => b.row.createdAt.getTime() - a.row.createdAt.getTime());
             const rules =
               writes && scope.archivedAt === null
                 ? await tx

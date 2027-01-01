@@ -437,7 +437,7 @@ The agent works in a new worktree, and its thread is linked to the issue. **Rece
 
 - For a machine that belongs to one person, only they and people with operate access can make or start a rule. To let everyone's rules use it, make it [org-owned](#keep-shared-machines-when-people-leave). **Enforce sandbox-only sharing** undoes that: then only whoever the machine belongs to can make and start a rule for it, and messages from Slack or a script start none.
 - The issue's text becomes part of the prompt. Be careful with rules that run on every new issue if people you don't trust can file them.
-- A rule has at most 3 agents at work at once, and a machine 4. The rest waits in order. Change the first in the rule, and the second under **Environments → Agents**. An agent that waits for a person keeps its place.
+- A rule has at most 3 agents at work at once, and a machine 4. The rest waits in order. Change the first in the rule, and the second under **Environments → Agents**. It stays when the machine is linked again. An agent that waits for a person keeps its place.
 - A rule works on an issue with one agent at a time. By itself, it starts at most 60 agents an hour.
 - The result is the last message of the agent, cut to 2,000 characters, without home folders and the secrets we recognize. Everyone who can read the issue sees it, so tell agents in the prompt what not to write.
 
@@ -445,7 +445,7 @@ If no agent comes:
 
 - **Recent dispatches** lists each time a rule was skipped and why, for 30 days.
 - **Machine has not opted in** on a rule means that step 1 is missing on its machine.
-- **Machine went silent** means that nobody has heard from the machine for a day, or that it was unlinked. The rule can then run on the issue again. If the machine comes back, so does the run.
+- **Machine went silent** means that nobody has heard from the machine for a day, or that it was unlinked. The rule can then run on the issue again. If the same machine comes back or is linked again, so does the run.
 - A machine with an older CabriCode only reports that it started. Update it to see how its runs end.
 
 ### File issues from Slack or a script

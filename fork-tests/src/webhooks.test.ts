@@ -10,6 +10,9 @@ import { CommandId, ProjectId, ScheduledTaskId } from "@t3tools/contracts/baseSc
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { reencryptSecrets } from "../../apps/cloud/src/reencryptSecrets.ts";
+import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
+import { pruneHeldWebhooks } from "../../apps/cloud/src/tunnel/HeldWebhooks.ts";
 import {
   type Host,
   type Rpc,
@@ -21,6 +24,7 @@ import {
 type Cloud = SecureCloud["cloud"];
 /** Starting a server takes a few seconds, and the tunnel a few more. */
 const SLOW = 60_000;
+const SERVER = process.env.CABRICODE_TEST_POSTGRES_URL ?? "";
 
 const rowsOf = async (cloud: Cloud, query: string) =>
   ((await cloud.db.execute(query)) as unknown as { rows: Array<Record<string, unknown>> }).rows;
@@ -228,40 +232,40 @@ describe("a webhook task on a linked machine", () => {
   );
 });
 
+/** A linked machine that has never been online. */
+const offline = async (cloud: Cloud, name: string) => {
+  const owner = await cloud.signUp(name);
+  const machine = makeMachine();
+  const linked = await cloud.link(owner, machine);
+  const api = cloud.client({ authorization: `Bearer ${linked.environmentCredential}` });
+  return {
+    owner,
+    machine,
+    hold: (enabled: boolean, environmentId = machine.environmentId) =>
+      api("POST", `/v1/environments/${environmentId}/link-preferences`, {
+        holdWebhooksWhileOffline: enabled,
+      }),
+    isPending: async () =>
+      (await api("POST", `/v1/environments/${machine.environmentId}/hooks/wake`)).json.pending,
+    call: async (hook: string) =>
+      (
+        await cloud.send("POST", `/api/hooks/${hook}/token`, {
+          host: new URL(linked.endpoint.httpBaseUrl).host,
+          body: {},
+        })
+      ).status,
+  };
+};
+
 describe("holding webhooks", () => {
-  let cloud: Awaited<ReturnType<typeof startCloud>>;
+  let cloud: Cloud;
   beforeAll(async () => {
     cloud = await startCloud({ allowPublicSignup: true });
   });
   afterAll(() => cloud.stop());
 
-  /** A linked machine that has never been online. */
-  const offline = async (name: string) => {
-    const owner = await cloud.signUp(name);
-    const machine = makeMachine();
-    const linked = await cloud.link(owner, machine);
-    const api = cloud.client({ authorization: `Bearer ${linked.environmentCredential}` });
-    return {
-      owner,
-      machine,
-      hold: (enabled: boolean, environmentId = machine.environmentId) =>
-        api("POST", `/v1/environments/${environmentId}/link-preferences`, {
-          holdWebhooksWhileOffline: enabled,
-        }),
-      isPending: async () =>
-        (await api("POST", `/v1/environments/${machine.environmentId}/hooks/wake`)).json.pending,
-      call: async (hook: string) =>
-        (
-          await cloud.send("POST", `/api/hooks/${hook}/token`, {
-            host: new URL(linked.endpoint.httpBaseUrl).host,
-            body: {},
-          })
-        ).status,
-    };
-  };
-
   it("is for the machine that asked, and for none that anyone else names", async () => {
-    const [mine, theirs] = [await offline("Ada"), await offline("Eve")];
+    const [mine, theirs] = [await offline(cloud, "Ada"), await offline(cloud, "Eve")];
     expect(await mine.call("a")).toBe(530);
     expect((await theirs.hold(true, mine.machine.environmentId)).status).toBe(401);
     expect(await mine.call("a")).toBe(530);
@@ -280,7 +284,7 @@ describe("holding webhooks", () => {
   });
 
   it("has room for so many of one hook, of one machine, and of one day", async () => {
-    const machine = await offline("Grace");
+    const machine = await offline(cloud, "Grace");
     await machine.hold(true);
     for (let sent = 0; sent < 100; sent += 1) expect(await machine.call("noisy")).toBe(202);
     expect(await machine.call("noisy")).toBe(503);
@@ -300,4 +304,32 @@ describe("holding webhooks", () => {
     expect(await machine.isPending()).toBe(false);
     expect(await machine.call("noisy")).toBe(202);
   });
+});
+
+describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
+  it(
+    "takes no more than there is room for, however many come at once, without a deadlock",
+    async () => {
+      const database = await createDatabase(SERVER);
+      await database.upgrade();
+      const cloud = await startCloud({ allowPublicSignup: true }, database.db);
+      const machine = await offline(cloud, "Ada");
+      await machine.hold(true);
+      const answers: Array<number> = [];
+      for (let wave = 0; wave < 2; wave += 1) {
+        await Promise.all([
+          ...Array.from({ length: 60 }, async () => answers.push(await machine.call("noisy"))),
+          ...Array.from({ length: 10 }, () => cloud.run(reencryptSecrets)),
+          ...Array.from({ length: 10 }, () => pruneHeldWebhooks(database.db)),
+          ...Array.from({ length: 10 }, () => machine.hold(true)),
+        ]);
+      }
+      expect(answers.filter((status) => status === 202)).toHaveLength(100);
+      expect(answers.filter((status) => status === 503)).toHaveLength(20);
+      expect(await heldRows(cloud)).toHaveLength(100);
+      await cloud.stop();
+      expect(await database.drop()).toBe(0);
+    },
+    SLOW,
+  );
 });

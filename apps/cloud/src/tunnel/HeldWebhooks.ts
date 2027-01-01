@@ -30,13 +30,10 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 
 import { type AuditHeaders, recordAudit } from "../auth/audit.ts";
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
@@ -45,6 +42,7 @@ import * as CloudConfig from "../config.ts";
 import * as CloudDb from "../db.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import { environmentLinks, heldWebhooks } from "../persistence/schema.ts";
+import { type Tunnel, TunnelStreamError } from "./Tunnel.ts";
 import * as TunnelRegistry from "./TunnelRegistry.ts";
 
 /** What the hook route of a machine takes. */
@@ -58,9 +56,9 @@ const ATTEMPT_TIMEOUT = "8 seconds";
 const MAX_REPLY_BYTES = 64 * 1024;
 /** Outlives the hold, so a machine with a fast clock still accepts the proof of a fresh attempt. */
 const PROOF_SECONDS = 25 * 60 * 60;
-/** From the tunnel, or from a machine that cannot check a proof yet. It did not take the request. */
-const UNREACHABLE: ReadonlySet<number> = new Set([502, 503, 504, 530]);
-const KEPT_REPLY_HEADERS = ["content-type", "retry-after"];
+/** The machine cannot check a proof yet, or something in front of its server answered instead. */
+const UNREACHABLE: ReadonlySet<number> = new Set([502, 503, 504]);
+const KEPT_REPLY_HEADERS = new Set(["content-type", "retry-after"]);
 
 const RELAY_HEADER_PREFIX = "x-t3-relay-";
 const DROPPED_HEADERS = new Set(["host", "content-length", "cookie"]);
@@ -85,6 +83,7 @@ export const heldWebhookUse = (rowId: string): SecretUse => ({
   rowId,
 });
 
+const isTunnelStreamError = Schema.is(TunnelStreamError);
 const isMethod = Schema.is(Schema.Literals(METHODS));
 
 /** The webhook that a request to a tunnel hostname calls, or null for anything else. */
@@ -116,6 +115,32 @@ const reply = (status: number, body: object): WebhookReply => ({
   body: Buffer.from(JSON.stringify(body)),
 });
 export const TOO_LARGE = reply(413, { error: "payload_too_large" });
+
+/** As a visitor, because they ask for it: the cloud's own requests keep the streams left for them. */
+const send = (tunnel: Tunnel, request: Parameters<Tunnel["openHttp"]>[0], body: Uint8Array) =>
+  Effect.tryPromise({
+    try: async (signal): Promise<WebhookReply> => {
+      const stream = tunnel.openHttp(request);
+      signal.addEventListener("abort", () => stream.destroy(), { once: true });
+      stream.end(body);
+      const { status, headers } = await stream.response;
+      const chunks: Array<Uint8Array> = [];
+      let size = 0;
+      try {
+        for await (const chunk of stream) {
+          size += chunk.byteLength;
+          if (size > MAX_REPLY_BYTES) break;
+          chunks.push(chunk);
+        }
+      } catch {
+        // It has the request by now, whatever became of the rest of its answer.
+      }
+      const kept = headers.filter(([name]) => KEPT_REPLY_HEADERS.has(name.toLowerCase()));
+      return { status, headers: Object.fromEntries(kept), body: Buffer.concat(chunks) };
+    },
+    catch: (cause) =>
+      isTunnelStreamError(cause) ? cause : new TunnelStreamError({ code: "internal_error" }),
+  });
 
 // Not past the age that the machine accepts, whenever the row is pruned.
 const unexpired = gt(heldWebhooks.receivedAt, sql`now() - interval '24 hours'`);
@@ -172,7 +197,6 @@ export const layer = Layer.effect(
     const links = yield* EnvironmentLinks.EnvironmentLinks;
     const registry = yield* TunnelRegistry.TunnelRegistry;
     const mint = yield* CloudMintSigner.CloudMintSigner;
-    const httpClient = yield* HttpClient.HttpClient;
     const runFork = yield* FiberSet.makeRuntime();
 
     /** Null when the machine did not take it. The same id lets it drop one that it did take. */
@@ -200,43 +224,25 @@ export const layer = Layer.effect(
             hookId: held.hookId,
           },
         });
-        const url = new URL(held.path, link.endpoint.httpBaseUrl);
-        const request = HttpClientRequest.make(held.method)(url, {
-          headers: {
-            ...held.headers,
-            [RELAY_HOOK_DELIVERY_HEADER]: proof,
-            [`${RELAY_HEADER_PREFIX}delivery-id`]: deliveryId,
-            [`${RELAY_HEADER_PREFIX}received-at`]: held.receivedAt,
-          },
-        });
         const body = Buffer.from(held.bodyBase64, "base64");
-        const response = yield* httpClient.execute(
-          body.byteLength === 0
-            ? request
-            : HttpClientRequest.bodyUint8Array(request, body, held.headers["content-type"]),
-        );
-        if (UNREACHABLE.has(response.status)) return null;
-        const chunks: Array<Uint8Array> = [];
-        let size = 0;
-        yield* response.stream.pipe(
-          Stream.takeWhile((chunk) => (size += chunk.byteLength) <= MAX_REPLY_BYTES),
-          Stream.runForEach((chunk) => Effect.sync(() => void chunks.push(chunk))),
-          // It has the request by now, whatever became of the rest of its answer.
-          Effect.ignore,
-        );
-        return {
-          status: response.status,
-          headers: Object.fromEntries(
-            KEPT_REPLY_HEADERS.flatMap((name) => {
-              const value = response.headers[name];
-              return value === undefined ? [] : [[name, value]];
+        const answer = yield* send(
+          tunnel,
+          {
+            method: held.method,
+            path: held.path,
+            headers: Object.entries({
+              ...held.headers,
+              host: new URL(link.endpoint.httpBaseUrl).host,
+              "content-length": String(body.byteLength),
+              [RELAY_HOOK_DELIVERY_HEADER]: proof,
+              [`${RELAY_HEADER_PREFIX}delivery-id`]: deliveryId,
+              [`${RELAY_HEADER_PREFIX}received-at`]: held.receivedAt,
             }),
-          ),
-          body: Buffer.concat(chunks),
-        } satisfies WebhookReply;
+          },
+          body,
+        );
+        return UNREACHABLE.has(answer.status) ? null : answer;
       },
-      // A span or an error of the client would name the address, and with it the token.
-      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       Effect.timeoutOption(ATTEMPT_TIMEOUT),
       Effect.map(Option.getOrNull),
       Effect.catch((error) =>

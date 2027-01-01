@@ -96,8 +96,10 @@ export const linkOrgSkills = Effect.fn("CabriCodeOrgSkillLinks.link")(function* 
     if (!SAFE_SLUG.test(org) || (yield* typeOf(path.join(root, org))) !== "Directory") continue;
     for (const slug of (yield* list(path.join(root, org))).toSorted()) {
       const folder = path.join(root, org, slug);
+      // The sync's own manifest is a file beside them.
+      if (!SAFE_SLUG.test(slug) || (yield* typeOf(folder)) !== "Directory") continue;
       // Prompts and agent profiles have another file, and no agent loads those.
-      if (SAFE_SLUG.test(slug) && (yield* typeOf(path.join(folder, "SKILL.md"))) === "File") {
+      if ((yield* typeOf(path.join(folder, "SKILL.md"))) === "File") {
         skills.set(slug, folder);
       }
     }

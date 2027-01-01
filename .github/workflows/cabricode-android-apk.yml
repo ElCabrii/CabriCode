@@ -1,6 +1,47 @@
 name: CabriCode Android APK
 
+# By hand, it builds an APK for testing, signed with Android's public debug key. release.yml calls
+# it for stable releases, and then it builds nothing without the key that all releases share:
+# Android installs an update only over an app with the same signature.
 on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version, which also gives the version code that Android compares.
+        required: true
+        type: string
+      ref:
+        required: true
+        type: string
+      relay_url:
+        required: false
+        default: ""
+        type: string
+      hosted_app_url:
+        required: false
+        default: ""
+        type: string
+      variant:
+        required: false
+        default: production
+        type: string
+      abi:
+        required: false
+        default: arm64-v8a
+        type: string
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+    outputs:
+      apk:
+        description: "`true` when the release has an APK, in the `android-apk` artifact."
+        value: ${{ jobs.sign.outputs.apk }}
   workflow_dispatch:
     inputs:
       relay_url:
@@ -30,10 +71,40 @@ permissions:
   contents: read
 
 jobs:
+  signing:
+    name: Check the Android signing key
+    if: inputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      configured: ${{ steps.key.outputs.configured }}
+    steps:
+      - id: key
+        name: Check the Android signing key
+        env:
+          SETTINGS: >-
+            ANDROID_KEYSTORE_BASE64=${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+            ANDROID_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+            ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS != '' }}
+            ANDROID_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          missing="$(tr ' ' '\n' <<< "$SETTINGS" | sed -n 's/=false$//p' | paste -sd ' ' -)"
+          if [[ "$SETTINGS" != *=true* ]]; then
+            echo "::warning::No Android signing key is configured, so this release has no Android app. See docs/operations/03_release.md."
+          elif [[ -n "$missing" ]]; then
+            echo "::error::The Android signing key is only partly configured. Missing: $missing. See docs/operations/03_release.md."
+            exit 1
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build-apk:
     name: Build Android APK (${{ inputs.variant }} / ${{ inputs.abi }})
+    needs: [signing]
+    if: ${{ !failure() && !cancelled() && (inputs.version == '' || needs.signing.outputs.configured == 'true') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       APP_VARIANT: ${{ inputs.variant }}
       ANDROID_ABI: ${{ inputs.abi }}
@@ -43,6 +114,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Use the release version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "T3CODE_MOBILE_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Setup Java 17
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
@@ -64,6 +144,18 @@ jobs:
       - name: Expo prebuild (Android)
         working-directory: apps/mobile
         run: EXPO_NO_GIT_STATUS=1 pnpm exec expo prebuild --clean --platform android --no-install
+
+      # Android refuses an update whose version code is not higher. 1.2.3 becomes 1002003.
+      - name: Set the version code
+        if: inputs.version != ''
+        working-directory: apps/mobile/android
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          IFS=. read -r major minor patch <<< "${VERSION%%-*}"
+          code=$((major * 1000000 + minor * 1000 + patch))
+          sed -i -E "s/^( *versionCode) [0-9]+$/\1 $code/" app/build.gradle
+          grep -E "^ *versionCode $code$" app/build.gradle
 
       - name: Build Release APK
         working-directory: apps/mobile/android
@@ -88,3 +180,55 @@ jobs:
           name: cabricode-android-${{ inputs.variant }}-${{ inputs.abi }}
           path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
+
+  # A runner of its own, which runs no project code: the key never meets a dependency.
+  sign:
+    name: Sign the release APK
+    needs: [build-apk]
+    if: ${{ !failure() && !cancelled() && inputs.version != '' && needs.build-apk.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      apk: ${{ steps.sign.outputs.apk }}
+    steps:
+      - name: Download the APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cabricode-android-${{ inputs.variant }}-${{ inputs.abi }}
+          path: unsigned
+
+      # This replaces the debug signature that Gradle gave it.
+      - id: sign
+        name: Sign the APK
+        env:
+          VERSION: ${{ inputs.version }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          keystore="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          (umask 077 && base64 --decode <<< "$KEYSTORE" > "$keystore")
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          apk="signed/cabricode-android-$VERSION.apk"
+          mkdir signed
+          "$apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --out "$apk" unsigned/app-release.apk
+          certificates="$("$apksigner" verify --print-certs "$apk")"
+          if grep -q "CN=Android Debug" <<< "$certificates"; then
+            echo "::error::This keystore holds Android's public debug key, which anyone can sign with."
+            exit 1
+          fi
+          grep "SHA-256" <<< "$certificates" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
+          echo "apk=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the signed APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-apk
+          path: signed/*.apk
+          if-no-files-found: error
+          retention-days: 7

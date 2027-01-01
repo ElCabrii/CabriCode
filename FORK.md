@@ -33,6 +33,7 @@ Build new CabriCode functionality here instead of editing upstream modules inlin
 - `fork-tests/` — Dedicated fork guardrail test suite (auth/RBAC, admin RBAC and grants, org suspension, settings and leaving, temporary access, accounts, single sign-on (to the dashboard too, and over SAML), two-factor authentication and the orgs' sign-in policy, managed policies, audit export, webhooks and compliance tokens, SCIM provisioning, teams, fleet posture and org-owned machines, usage analytics, budgets and their alerts, the MCP catalog, sandboxes, issue dispatch and ChatOps webhooks, org themes and defaults, org skills, changing the secrets and mint keys, what survives a restart, tunnel, issue tracker and its configuration, shared conversations, handoffs and presence, multi-user access and guest link policies against a real host, branding hygiene).
 - `apps/server/testkit/CabriCodeHost.ts` — Runs a real server and tunnel against a test cloud, for `fork-tests/`.
 - `apps/server/testkit/CabriCodePolicyMachine.ts` — Reads a hosted policy as a starting server does, for `fork-tests/`.
+- `.github/workflows/cabricode-android-apk.yml`, `.github/scripts/release-notice.cjs` — The Android app, and what release notes say about unsigned files.
 - `TRD.md`, `FORK.md`.
 
 ### Yellow Zone — Surgical upstream seams (keep diffs tiny and delegated)

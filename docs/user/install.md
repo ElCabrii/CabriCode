@@ -88,6 +88,8 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 CabriCode's mobile app isn't in the App Store or Google Play, and the T3 Code apps there can't sign in to your CabriCode Cloud. Open your cloud's web app in the phone's browser, or [build the mobile app](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) with [the address of your cloud](./self-hosting.md#point-your-apps-at-the-cloud).
 
+**Android:** a release that has an Android app lists `cabricode-android-<version>.apk` among its files, for phones with a 64-bit ARM processor. Download it on the phone and open it, and allow your browser to install apps when Android asks. It doesn't update itself: install the next release's file over it. If you have an app that you built yourself, uninstall it first. Releases without this file have no Android app.
+
 The mobile app connects to a server on another machine via [remote access](./remote-access.md). If it crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
 ## Providers

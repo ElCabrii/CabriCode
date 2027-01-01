@@ -585,6 +585,7 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 
 - **Signing:** macOS and Windows files are signed when their certificates are configured. Without any, they ship unsigned and the release notes say so. A half-set configuration fails the release.
 - **Container images:** a stable release pushes `ghcr.io/elcabrii/cabricode-{cloud,web,admin}` for amd64 and arm64, by version before the release is public, and as `latest` after it. Previews and nightlies push none. One image serves every hostname and organization.
+- **Android:** `cabricode-android-apk.yml` builds and signs the APK of a stable release, in separate jobs. Without the signing key the release has no APK and its notes say so. The version code comes from the version (`1.2.3` is `1002003`).
 - **Updates of unsigned apps:** macOS refuses to update an app in place without an Apple certificate, so an unsigned macOS app offers the download page instead. An unsigned Windows app updates itself: it has no publisher to compare. Once a signed Windows version has shipped, its installs refuse an unsigned one.
 
 ## Non-functional reqs
@@ -744,6 +745,7 @@ Self-hosted via Docker Compose (`deploy/docker-compose.yml`), started with one c
 - `2027-01-01` — A pushed tag must match the version in the manifests — servers, apps, and updaters then agree on it, and nothing has to push to `main` after a release — rejected a version bump by a GitHub App, which needs a secret.
 - `2027-01-01` — The cloud tells the dashboard where the web app is — a published image then fits every server — rejected baking the address in, which meant building the image on each one.
 - `2027-01-01` — The Compose file names the published images and keeps `build` — one file serves both, and Compose builds when it can't pull — rejected a second Compose file.
+- `2027-01-01` — Leave the Android app out of a release until there is a signing key — Android updates an app only under the same signature, and anyone can sign with the debug key — rejected shipping a debug-signed APK, which could never be updated.
 
 ## Open questions
 

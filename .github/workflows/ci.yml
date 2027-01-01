@@ -557,12 +557,21 @@ jobs:
           elif [[ "${{ strategy.job-total }}" == 2 ]]; then
             filters+=(--filter '!@t3tools/mobile')
           fi
+          # Cursor's tests run its real SDK, whose own timeouts expire beside other suites here.
+          filters+=(--filter '!@t3tools/provider-cursor')
           # The runner's trace writer can crash on surrogate pairs in test output.
           vp run --parallel --concurrency-limit 4 "${filters[@]}" test 2>&1 | python3 -u -c '
           import sys
           for line in sys.stdin:
               sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
           '
+
+      - name: Test the Cursor provider on its own
+        if: >-
+          !cancelled() && matrix.suite == 'packages' &&
+          (needs.changes.outputs.test_packages == '' ||
+          contains(format(' {0} ', needs.changes.outputs.test_packages), ' @t3tools/provider-cursor '))
+        run: vp run --filter @t3tools/provider-cursor test
 
       - name: Save fork test results
         uses: ./.github/actions/fork-test-results

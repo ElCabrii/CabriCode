@@ -1747,10 +1747,8 @@ const SETTINGS_ROWS = [
   {
     id: "cloud-address",
     title: msg("CabriCode Cloud address"),
-    to: "/settings/access",
-    targetId: "access-settings",
+    to: "/settings/connections",
     searchTerms: [msg("organization server url sign in change cloud host")],
-    localEnvironmentOnly: true,
     desktopOnly: true,
   },
   {
@@ -2094,7 +2092,7 @@ const SETTINGS_SUBSECTIONS = {
       "speech-correction-word",
     ],
   },
-  "this-app": { title: msg("This app"), rows: ["local-environment"] },
+  "this-app": { title: msg("This app"), rows: ["local-environment", "cloud-address"] },
   beta: {
     title: msg("Beta"),
     rows: [

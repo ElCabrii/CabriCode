@@ -7,6 +7,7 @@ import { hasCloudPublicConfig, resolveCloudPublicConfig } from "../../cloud/publ
 import { isElectron } from "../../env";
 import { AuthError } from "../auth/CloudAuthForm";
 import { SettingsRow } from "../settings/settingsLayout";
+import { useSearchableSetting } from "../settings/settingsSearch";
 import { Button, InlineButton } from "../ui/button";
 import {
   Dialog,
@@ -168,6 +169,7 @@ export function CloudAddressLine() {
 /** Settings row of the desktop app, signed in or not. */
 export function CloudAddressRow() {
   const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const [open, setOpen] = useState(false);
   const organization = managedBy();
   if (window.desktopBridge?.cloudAuth?.setAddress === undefined) return null;
@@ -175,7 +177,7 @@ export function CloudAddressRow() {
   const enterAddress = gt`Enter your organization's address to sign in.`;
   return (
     <SettingsRow
-      title={gt`CabriCode Cloud address`}
+      {...searchableSetting("cloud-address")}
       description={host ?? (organization === undefined ? enterAddress : undefined)}
       managed={
         organization === undefined

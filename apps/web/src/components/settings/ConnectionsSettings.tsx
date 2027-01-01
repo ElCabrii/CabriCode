@@ -1332,7 +1332,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : canManageLocalBackend ? (
               renderDisabledNetworkAccessRow()
             ) : null}
-            {isPrimaryAccess ? <CloudAddressRow /> : null}
             {canReadRelay || canManageRelay ? (
               <CloudLinkRow
                 environmentId={accessEnvironmentId}
@@ -1684,6 +1683,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {desktopBridge ? (
         <SettingsSection {...subsection("this-app")}>
           <LocalEnvironmentSetting />
+          <CloudAddressRow />
         </SettingsSection>
       ) : null}
       <SettingsSection

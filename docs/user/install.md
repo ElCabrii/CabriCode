@@ -54,6 +54,18 @@ node apps/server/dist/bin.mjs
 
 Where these guides say `cabricode <command>`, run `node apps/server/dist/bin.mjs <command>` from that folder. The [development runbook](https://github.com/ElCabrii/CabriCode/blob/main/docs/operations/00_development.md) covers desktop installers and mobile builds.
 
+### Connect it to your cloud
+
+`cabricode connect`, `cabricode up`, and `cabricode service install` set up the background service, which downloads the release with the same version as your checkout. Without that release they fail. Link the machine and keep the server running yourself instead:
+
+```bash
+export T3CODE_RELAY_URL=https://cloud.example.com
+cabricode connect link
+cabricode serve
+```
+
+The machine is reachable while `cabricode serve` runs. Only the background service reads `~/.cabricode/service.env`, so set what you need from it in this shell.
+
 ## Desktop app
 
 Download the installer for macOS, Windows, or Linux from the [releases page](https://github.com/ElCabrii/CabriCode/releases).

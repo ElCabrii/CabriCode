@@ -101,14 +101,29 @@ instead.
 T3CODE_RELAY_URL=https://cloud.example.com bash deploy/homelab/t3os-postinstall-cabricode.sh
 ```
 
-Open a new terminal, so that it finds the command, and link the machine:
+Open a new terminal, so that it finds the command, and link the machine. The server runs
+inside `tmux`, so that it keeps running when you log out:
 
 ```bash
 export T3CODE_RELAY_URL=https://cloud.example.com
-cabricode connect
+cabricode connect link
 # Edit ~/.cabricode/harness/AGENTS.md and ~/.cabricode/harness/mcp.json
 cabricode harness sync
+tmux new -s cabricode
 ```
+
+In the `tmux` session:
+
+```bash
+export T3CODE_RELAY_URL=https://cloud.example.com
+export CABRICODE_ACCEPT_ISSUE_DISPATCH=true   # only if it may take issues from your dispatch rules
+cabricode serve
+```
+
+Leave `tmux` with `Ctrl+B`, then `D`. Start the server again after a reboot. Don't run `cabricode connect`
+on its own: it sets up the background service, which needs a release with the same version and
+[fails without one](../../docs/user/install.md#connect-it-to-your-cloud). Once you run a release, use it
+instead of `tmux`: it starts with the machine, and reads both settings from `~/.cabricode/service.env`.
 
 `cabricode` automatically keeps your installed harnesses (Claude Code, Codex, Antigravity,
 OpenCode, Cursor, Copilot, Kiro, fx) synced every minute while running—and you can run
@@ -129,6 +144,8 @@ and `.mcp.json` while keeping `git status` clean via `.git/info/exclude`.
 T3CODE_RELAY_URL=https://cloud.example.com \
   bash t3os-postinstall-cabricode.sh
 ```
+
+Link it and keep the server running as in [step 2](#step-2--primary-agent-box-rog-ally--dedicated-linux).
 
 5. Take a clean Proxmox snapshot (`qm snapshot <VMID> clean-base`). Anytime an agent trashes the
    box, roll back in seconds (`qm rollback <VMID> clean-base`).

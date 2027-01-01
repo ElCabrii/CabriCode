@@ -52,5 +52,7 @@ cabricode harness sync
 
 echo ""
 echo "CabriCode is ready on this T3OS node."
-echo "Link it to your cloud (prints a device code to approve from your phone/laptop):"
-echo "  T3CODE_RELAY_URL=${T3CODE_RELAY_URL} cabricode connect"
+echo "Link it to your cloud (prints a device code to approve from your phone/laptop), and keep the server running:"
+echo "  export T3CODE_RELAY_URL=${T3CODE_RELAY_URL}"
+echo "  cabricode connect link"
+echo "  cabricode serve"

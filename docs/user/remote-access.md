@@ -42,7 +42,9 @@ By default, any device signed into your CabriCode Cloud account can connect. Tur
 
 ### Give other people access
 
-An owner or admin of your organization can let others in it use one machine. In the administration dashboard, open **Environments**, choose the machine, and add a grant for one person, everyone with a role, or a team:
+**Once you link a machine to your cloud, the owners and admins of your organization can share it with its members.** You don't have to agree first, but you hear about it and can end it.
+
+An owner or admin does this for one machine. In the administration dashboard, open **Environments**, choose the machine, and add a grant for one person, everyone with a role, or a team:
 
 - **Connect**: read the machine's threads.
 - **Operate**: also run turns, terminals, and commands, and change files. Give it only to people you would let use the computer itself.
@@ -53,6 +55,10 @@ To show someone one conversation instead, see [Choose how to share a conversatio
 Each grant lasts until you revoke it, or for the **Duration** you pick. Your organization can set a maximum.
 
 To share with the same people more than once, make a team in **Organizations → Teams**. Whoever you add to it later gets the team's machines too, and whoever you remove loses them.
+
+#### See who can use your machines
+
+You get a notification when someone else gives access to a machine of yours, and a mail if your cloud sends any. Open **Settings → Sharing & access → People with access to your machines** to see each grant: who it is for, what they may do, when it ends, and who gave it. Choose **Remove** to end one.
 
 Revoking a grant ends the sessions it gave on the machine, or as soon as it is online again. If your organization is suspended, none of its machines can be reached through the cloud until the suspension ends. Agents keep running, and LAN and Tailscale pairings keep working.
 
@@ -189,7 +195,7 @@ Share one thread with someone who has no account. They follow it live in their b
 
 ## Mobile notifications
 
-Your cloud can tell you when an agent needs you, finishes, or fails, when a teammate hands you a thread, when an issue is assigned to you or gets a comment, and when a budget runs out. It works while CabriCode is closed. Tap a notification to open what it is about.
+Your cloud can tell you when an agent needs you, finishes, or fails, when a teammate hands you a thread, when an issue is assigned to you or gets a comment, when someone gives access to your machine, and when a budget runs out. It works while CabriCode is closed. Tap a notification to open what it is about.
 
 1. On the computer that runs your agents, turn on **Publish agent activity** under **Settings → Sharing & access**. Without it you hear about handoffs, issues, and budgets, but not about agents. Only the person who linked the machine hears about its agents.
 2. Turn on push on each device:

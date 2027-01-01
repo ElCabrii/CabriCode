@@ -9,6 +9,7 @@ import * as Redacted from "effect/Redacted";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createSuperadminResetLink } from "../../apps/cloud/src/auth/PasswordResets.ts";
+import { createDatabase } from "../../apps/cloud/src/testkit/realPostgres.ts";
 import { done, type Instance, PASSWORD, startInstance } from "./instance.ts";
 
 const NEW_PASSWORD = "another horse battery";
@@ -379,5 +380,43 @@ describe("the link to the dashboard", () => {
       DASHBOARD,
       undefined,
     ]);
+  });
+});
+
+const SERVER = process.env.CABRICODE_TEST_POSTGRES_URL ?? "";
+
+// PGlite has one connection, so nothing ever happens at once there.
+describe.skipIf(SERVER === "")("on a real PostgreSQL", () => {
+  it("takes a reset link once, and never deadlocks with other changes of the account", async () => {
+    const database = await createDatabase(SERVER);
+    await database.upgrade();
+    const own = await startInstance({}, database.db);
+    try {
+      for (let round = 0; round < 5; round++) {
+        const who = await own.cloud.signUp(`Racer${round}`);
+        await done(own.root.api("PATCH", `/v1/admin/users/${who.id}/role`, { role: "superadmin" }));
+        const link = await own.cloud.run(createSuperadminResetLink(who.email));
+        const complete = () =>
+          own.cloud.client()("POST", `${RESET}/complete`, {
+            token: tokenIn(link),
+            newPassword: NEW_PASSWORD,
+          });
+        const [profile, renamed, ...resets] = await Promise.all([
+          who.api("PUT", "/v1/account/profile", { name: "Renamed" }),
+          own.root.api("PATCH", `/v1/admin/users/${who.id}`, { name: "By an admin" }),
+          complete(),
+          complete(),
+          complete(),
+        ]);
+        expect(resets.map(({ status }) => status).sort()).toEqual([204, 400, 400]);
+        expect(renamed.status).toBe(200);
+        // Their session may have ended first.
+        expect([200, 204, 401]).toContain(profile.status);
+        expect((await own.trySignIn(who.email, NEW_PASSWORD)).status).toBe(200);
+      }
+    } finally {
+      await own.cloud.stop();
+      expect(await database.drop()).toBe(0);
+    }
   });
 });

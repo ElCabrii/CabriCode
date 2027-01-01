@@ -178,7 +178,7 @@ function Actions({ user }: { readonly user: CabriCodeAdminUser }) {
           label="Edit"
           accessibleLabel={`Edit ${user.email}`}
           title={`Edit ${user.email}`}
-          description={`A new email address is the one they sign in with from then on. It signs them out everywhere, deletes their API keys and disconnects their single sign-on. If a directory (SCIM) manages this account, change it there: its next sync sets these back. ${OPEN_CONNECTIONS}`}
+          description={`A new email address is the one they sign in with from then on. It signs them out everywhere and deletes their API keys. If a directory (SCIM) manages this account, change it there: its next sync sets these back. ${OPEN_CONNECTIONS}`}
           successMessage="User updated"
           onConfirm={(fields) => updateUser(user, fields)}
         >

@@ -576,6 +576,11 @@ const connectLinkCommand = Command.make("link", {
             ? `Start CabriCode to ${purpose}.`
             : `Start the server with \`${yield* resolveHostCliHint("serve", flags.baseDir)}\` to ${purpose}.`;
         yield* Console.log(`✓ Authorized${connectedAs(linked.identity)}\n\nNext\n  ${next}`);
+        if (!flags.publishOnly) {
+          yield* Console.log(
+            "\nOwners and admins of your organization can also share this machine with its members. See and remove that access in Settings > Sharing & access.",
+          );
+        }
       }),
     ),
   ),

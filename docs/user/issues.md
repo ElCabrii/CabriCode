@@ -34,7 +34,7 @@ The app needs a connection to a machine that has a project connected to the scop
 
 - Open the **Issues** page with **Open issues** in the command palette. Open an issue to read it, comment, and change its state, labels, and who it is assigned to.
 - Choose **Link to this thread** to keep an issue with the thread that works on it. The issue then shows its threads on every linked machine, not only yours.
-- Nobody gets a message when you assign an issue or comment on it. Tell them, or [hand off the thread](./team.md#hand-off-a-thread).
+- People hear of it when you assign them an issue or comment on theirs, if they [turned notifications on](./remote-access.md#mobile-notifications).
 - Issues and comments can't be deleted, and comments can't be edited. You can edit an issue's title and description, or close it. Don't put secrets in them.
 
 ## What agents can do
@@ -42,3 +42,5 @@ The app needs a connection to a machine that has a project connected to the scop
 An agent in a connected project can list, read, and create issues, comment on them, change their state, and link them to its thread. Ask for it in your own words, such as "file an issue for the flaky test" or "take WEB-12".
 
 Everything written through a machine, by an agent or by someone who uses it, appears under the name of whoever the machine belongs to.
+
+To use issues from a script, see [Use the cloud's API](./api.md).

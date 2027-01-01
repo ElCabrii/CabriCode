@@ -64,7 +64,7 @@ Make a second person superadmin under **Users** as soon as you can. They can the
 
 Only people you invite can create an account. In the dashboard, open **Organizations**, invite an email address, and send that person the link it shows. It works for 7 days. If you [set up a mail server](#send-email), the cloud also mails the link.
 
-For someone without an account, a superadmin has to send the invitation. Invitations from an organization's owners and admins only add people who already have one.
+For someone without an account, a superadmin has to send the invitation. Invitations from an organization's owners and admins only add people who already have one. CabriCode tells both sides when that is so: the sender, and the person who opens the link.
 
 You can also create an account with a temporary password in **Users**. Pass the password on privately, and ask the person to change it. Pick an organization for them, or invite them to one later.
 
@@ -165,7 +165,7 @@ Under **Group mappings**, choose which group of your provider gives which role i
 
 ## Ask for a second factor
 
-People who sign in with a password can protect their account with an authenticator app. In the web, desktop, or mobile app they open their account's **Security** page (**Password and sessions** on a phone) and choose to set up **Two-factor authentication**. They get ten backup codes, which are shown once. Each signs them in once without the app.
+People who sign in with a password can protect their account with an authenticator app. In the web, desktop, or mobile app they open their account's **Security** page (**Name, password and keys** on a phone) and choose to set up **Two-factor authentication**. They get ten backup codes, which are shown once. Each signs them in once without the app.
 
 An organization can require it, and can ask for a new sign-in from time to time. Both are in the organization's settings in the dashboard:
 
@@ -186,24 +186,25 @@ Superadmins can always open the dashboard, so that they can take a setting back.
 
 ## When someone forgets their password
 
-A superadmin opens **Users** and chooses **Reset password**. Make sure it is really them who asks, and pass the new password on privately. This ends their sessions and API keys. People who only use your identity provider have no password here.
+If the cloud can [send email](#send-email), people choose **Forgot password?** on the sign-in page and get a link. It works once, for 30 minutes. The page says the same whether or not the address has an account. A new password ends their sessions, API keys, and command line sign-ins. It doesn't turn off their second factor.
 
-If you are the only superadmin and forgot your own, set a new one on the server, in the `deploy` folder. Replace the address in the second line:
+Without email, a superadmin opens **Users** and chooses **Reset password**. Make sure it is really them who asks, and pass the new password on privately. This ends the same things.
+
+People who only use your identity provider have no password here. Neither do people whose address is in a domain that [has to use single sign-on](#require-single-sign-on), except superadmins: they get no link.
+
+If you are the only superadmin and forgot your own password, print a link on the server, in the `deploy` folder:
 
 ```bash
-read -rsp 'New password: ' NEW_PASSWORD; export NEW_PASSWORD
-EMAIL=you@example.com
-HASH=$(docker compose exec -T -e NEW_PASSWORD cloud node --input-type=module -e \
-  'import { hashPassword } from "better-auth/crypto"; console.log(await hashPassword(process.env.NEW_PASSWORD))')
-docker compose exec -T postgres psql -U cabricode -d cabricode -v email="$EMAIL" -v hash="$HASH" <<'SQL'
-update account set password = :'hash'
-  where provider_id = 'credential' and user_id = (select id from "user" where email = :'email');
-delete from session where user_id = (select id from "user" where email = :'email');
-SQL
-unset NEW_PASSWORD HASH
+docker compose run --rm --no-deps cloud reset-link you@example.com
 ```
 
-Use at least 8 characters. It has to print `UPDATE 1`. On `UPDATE 0`, the address is wrong or the account has no password.
+Open it in a browser and choose a new password. Whoever has the link can do that, so don't share it. The audit log shows that someone made one. The command only works for superadmins. If you lost your second factor too, use a backup code, or ask another superadmin.
+
+## When someone's name or address changes
+
+People change their own name in their account. Only a superadmin can change an email address: open **Users** and choose **Edit**. Check the new address: invitations, password links, and single sign-on go by it. A new address signs the person out everywhere and deletes their API keys. An address that another account has is refused.
+
+If a [directory](#add-and-remove-people-automatically) manages the account, change it there. Its next sync sets the name and address back.
 
 ## Add and remove people automatically
 
@@ -454,7 +455,7 @@ Entries of the audit log are deleted after 365 days. To change that, set `CABRIC
 
 To keep entries for longer, [send them to your own tools](#send-audit-events-to-your-own-tools), or export them from time to time.
 
-An organization's owners and admins see only what happened in their organization. Sign-ins, password and two-factor changes, and changes to someone's account or AI provider keys belong to no organization. Only superadmins see those, in the audit log of the whole instance. To watch sign-ins in your own tools, a superadmin has to add the webhook or token for the whole instance.
+An organization's owners and admins see only what happened in their organization. Sign-ins, password and two-factor changes, and changes to someone's account or AI provider keys belong to no organization. Only superadmins see those, in the audit log of the whole instance. One person can be in several organizations, so an entry about their account would tell one organization's admins what they do in another. To watch sign-ins in your own tools, a superadmin has to add the webhook or token for the whole instance.
 
 ## Send audit events to your own tools
 
@@ -501,7 +502,7 @@ CABRICODE_SMTP_FROM="CabriCode <cabricode@example.com>"
 
 For port 587 write `smtp://`. Write special characters in the name or password as in a web address, such as `%40` for `@`.
 
-The cloud then mails invitations, and tells people about handoffs, assigned issues, and budgets. Everyone can change what they get. An address gets at most 5 invitations a day, and a person at most 30 mails an hour. Mails contain titles and names, no remote images, and nothing that tells you whether someone read them.
+The cloud then mails invitations and links for [forgotten passwords](#when-someone-forgets-their-password), and tells people about handoffs, assigned issues, budgets, and access to their machines. Everyone can change what they get. An address gets at most 5 invitations a day, and a person at most 30 mails an hour. Mails contain titles and names, no remote images, and nothing that tells you whether someone read them.
 
 ### Push to the mobile app
 

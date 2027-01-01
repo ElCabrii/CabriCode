@@ -21,10 +21,19 @@ This is everything since the fork began, compared with T3 Code. [What is differe
 - Issues, in every app and for agents, with rules that hand them to agents and webhooks for Slack and scripts.
 - Read-only copies of conversations, for your organization or by link.
 - Names on messages, who else has a thread open, and handoffs to a teammate.
-- Notifications while CabriCode is closed, about agents, handoffs, issues, and budgets. Browsers get them without any setup, also from the Home Screen of a phone. Email needs your mail server, and a mobile app that you build needs your own Apple or Google key.
+- Notifications while CabriCode is closed, about agents, handoffs, issues, budgets, and access to your machines. Browsers get them without any setup, also from the Home Screen of a phone. Email needs your mail server, and a mobile app that you build needs your own Apple or Google key.
 - A Slack channel can get handoffs, budget alerts, invitations, and changes of members.
 - Sandboxes: short-lived machines that members start, and a Docker provisioner to run them on your own hardware.
 - AI provider keys in your account, for your sandboxes.
+
+**Your account and your machines**
+
+- See who in your organization can use your machines, and end it. You are told when someone else gives access.
+- Forgotten passwords: a link by email where your cloud sends any. A command on the server prints one for a superadmin who is locked out.
+- API keys in your account, for scripts that use issues, and a description of the API in the OpenAPI format.
+- Change your own name. Superadmins change names and email addresses.
+- Owners and admins open the dashboard from their account menu.
+- An invitation that can't create an account says so, to whoever sends it and whoever opens it.
 
 **Security and administration**
 

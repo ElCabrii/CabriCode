@@ -8,18 +8,20 @@ The main difference is the cloud. T3 Code connects your devices through a servic
 
 ### For everyone with a cloud
 
-| What                      | In short                                                                                                               | Read more                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Your own cloud            | Accounts, sign-in, and access to your machines run on your server, from one Docker Compose file and published images.  | [Host your own](./self-hosting.md)                                      |
-| Access for other people   | Let a person, a role, or a team use one of your machines, with a level and an end date.                                | [Give other people access](./remote-access.md#give-other-people-access) |
-| Issues                    | Your organization has its own issue tracker, in every app and for your agents.                                         | [Issues](./issues.md)                                                   |
-| Shared conversations      | Publish a read-only copy of a thread, for your organization or for anyone with the link.                               | [Share a copy](./team.md#share-a-copy-of-a-conversation)                |
-| Names and presence        | See who sent each message, and who else has a thread open.                                                             | [Who else is in a thread](./team.md#see-who-else-is-in-a-thread)        |
-| Handoffs                  | Ask a teammate to take over a thread. It waits in their inbox.                                                         | [Hand off a thread](./team.md#hand-off-a-thread)                        |
-| Notifications             | Hear about agents, handoffs, issues, and budgets while CabriCode is closed: in the browser, by email, or on the phone. | [Mobile notifications](./remote-access.md#mobile-notifications)         |
-| Sandboxes                 | Start a short-lived machine when you need one. In the web and desktop apps only.                                       | [Sandboxes](./self-hosting.md#let-your-team-launch-sandboxes)           |
-| AI provider keys          | Save keys in your account, so that agents in your sandboxes can work.                                                  | [Save keys](./team.md#save-ai-provider-keys-for-sandboxes)              |
-| Two-factor authentication | Protect your password with an authenticator app and backup codes.                                                      | [Second factor](./self-hosting.md#ask-for-a-second-factor)              |
+| What                      | In short                                                                                                                        | Read more                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Your own cloud            | Accounts, sign-in, and access to your machines run on your server, from one Docker Compose file and published images.           | [Host your own](./self-hosting.md)                                           |
+| Access for other people   | Let a person, a role, or a team use one of your machines, with a level and an end date. You see who has access, and can end it. | [Give other people access](./remote-access.md#give-other-people-access)      |
+| Issues                    | Your organization has its own issue tracker, in every app and for your agents.                                                  | [Issues](./issues.md)                                                        |
+| Shared conversations      | Publish a read-only copy of a thread, for your organization or for anyone with the link.                                        | [Share a copy](./team.md#share-a-copy-of-a-conversation)                     |
+| Names and presence        | See who sent each message, and who else has a thread open.                                                                      | [Who else is in a thread](./team.md#see-who-else-is-in-a-thread)             |
+| Handoffs                  | Ask a teammate to take over a thread. It waits in their inbox.                                                                  | [Hand off a thread](./team.md#hand-off-a-thread)                             |
+| Notifications             | Hear about agents, handoffs, issues, and budgets while CabriCode is closed: in the browser, by email, or on the phone.          | [Mobile notifications](./remote-access.md#mobile-notifications)              |
+| Sandboxes                 | Start a short-lived machine when you need one. In the web and desktop apps only.                                                | [Sandboxes](./self-hosting.md#let-your-team-launch-sandboxes)                |
+| Forgotten passwords       | Get a link by email to choose a new one, if your cloud sends email.                                                             | [Forgotten passwords](./self-hosting.md#when-someone-forgets-their-password) |
+| API keys                  | Use the issue tracker from scripts and other tools.                                                                             | [Use the API](./api.md)                                                      |
+| AI provider keys          | Save keys in your account, so that agents in your sandboxes can work.                                                           | [Save keys](./team.md#save-ai-provider-keys-for-sandboxes)                   |
+| Two-factor authentication | Protect your password with an authenticator app and backup codes.                                                               | [Second factor](./self-hosting.md#ask-for-a-second-factor)                   |
 
 ### For everyone, also without a cloud
 

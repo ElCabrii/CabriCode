@@ -6,6 +6,7 @@ import * as NodeNet from "node:net";
 import * as NodeStreamConsumers from "node:stream/consumers";
 
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 
@@ -120,15 +121,23 @@ export interface ReceivedMail {
 /** Takes mail without a password or TLS. */
 export const startSmtpServer = async () => {
   const received: Array<ReceivedMail> = [];
-  /** What it answers to a recipient. */
-  const state = { recipientCode: 250 };
+  const state: {
+    /** What it answers to a recipient. */
+    recipientCode: number;
+    /** While set, it is called with each connection, which never gets an answer. */
+    hang: (() => void) | null;
+  } = { recipientCode: 250, hang: null };
+  const sockets = new Set<NodeNet.Socket>();
   const server = NodeNet.createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
     let buffered = "";
     let to = "";
     let isData = false;
     const say = (line: string) => socket.write(`${line}\r\n`);
     socket.setEncoding("utf8");
     socket.on("error", () => {});
+    if (state.hang) return state.hang();
     say("220 test");
     socket.on("data", (chunk: string) => {
       buffered += chunk;
@@ -162,7 +171,10 @@ export const startSmtpServer = async () => {
     url: `smtp://127.0.0.1:${port}`,
     received,
     state,
-    stop: () => new Promise((resolve) => server.close(resolve)),
+    stop: () => {
+      for (const socket of sockets) socket.destroy();
+      return new Promise((resolve) => server.close(resolve));
+    },
   };
 };
 
@@ -198,6 +210,11 @@ export const startNotifications = async (
     use: <A, E>(
       use: (service: Notifications.Notifications["Service"]) => Effect.Effect<A, E>,
     ): Promise<A> => runtime.runPromise(Effect.flatMap(Notifications.Notifications, use)),
+    /** Runs the worker of `server.ts` until the returned function is called. */
+    work: () => {
+      const worker = runtime.runFork(Notifications.deliverNotifications);
+      return () => runtime.runPromise(Fiber.interrupt(worker));
+    },
     stop: () => runtime.dispose(),
   };
 };

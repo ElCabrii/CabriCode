@@ -197,7 +197,7 @@ Your cloud can tell you when an agent needs you, finishes, or fails, when a team
    - **In the mobile app**: go to **Settings → Notifications** and turn on **Device Notifications**. If that switch is missing, your cloud has no push key for the app. Whoever runs the cloud can [add one](./self-hosting.md#push-to-the-mobile-app), or you can use the web app on your phone's Home Screen.
 3. In the same settings, choose what to be told about. The choices apply to all your devices. **Email** appears if your cloud [can send mail](./self-hosting.md#send-email).
 
-Signing out of a device ends its notifications. Live Activities on the iPhone and ongoing notifications on Android are not available. [What Apple, Google, and your browser's maker get to see](./telemetry.md#what-leaves-your-machine).
+Signing out of a device ends its notifications. So does a week without opening CabriCode there, because the sign-in ends: sign in again to get them back. Live Activities on the iPhone and ongoing notifications on Android are not available. [What Apple, Google, and your browser's maker get to see](./telemetry.md#what-leaves-your-machine).
 
 ## Desktop app as a remote only
 

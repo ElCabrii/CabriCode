@@ -29,6 +29,8 @@ export interface PushMessage {
   readonly title: string;
   readonly body: string;
   readonly path: string;
+  /** The same for everything about one thread, issue, handoff or budget: a newer one replaces it. */
+  readonly group: string;
   readonly thread: { readonly environmentId: string; readonly threadId: string } | null;
 }
 
@@ -249,7 +251,7 @@ const makeFcm = Effect.fnUntraced(function* (
               updated_at: String(now),
               active: "false",
               alert_id: message.id,
-              alert_group: message.path,
+              alert_group: message.group,
               alert_title: message.title,
               alert_body: message.body,
               alert_path: androidNotificationPath(message.path),

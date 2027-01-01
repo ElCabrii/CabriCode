@@ -195,11 +195,6 @@ const deliverWebhooks = WebhookService.deliverPendingWebhooks.pipe(
   Effect.repeat(Schedule.spaced("5 seconds")),
 );
 
-const deliverNotifications = Notifications.deliverPendingNotifications.pipe(
-  Effect.catchCause((cause) => Effect.logWarning("Delivering notifications failed", cause)),
-  Effect.repeat(Schedule.spaced("3 seconds")),
-);
-
 const deliverHeldWebhooks = Effect.gen(function* () {
   const { deliverPending } = yield* HeldWebhooks.HeldWebhooks;
   yield* deliverPending.pipe(
@@ -267,7 +262,7 @@ export const serve = Effect.gen(function* () {
   yield* Effect.forkScoped(sweepPresence);
   yield* Effect.forkScoped(deliverWebhooks);
   yield* Effect.forkScoped(deliverHeldWebhooks);
-  yield* Effect.forkScoped(deliverNotifications);
+  yield* Effect.forkScoped(Notifications.deliverNotifications);
   yield* Effect.forkScoped(reapSandboxes);
   const address = server.address();
   return typeof address === "object" && address ? address.port : config.port;

@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import { type Reach, sendRequest, webhookUrlProblem } from "../admin/webhookRequest.ts";
@@ -141,15 +142,24 @@ export class Notifications extends Context.Service<
       readonly threadId: string;
       readonly state: RelayAgentActivityState | null;
     }) => Effect.Effect<void, CloudDb.CloudDbError>;
-    /** Attempts what is due now, until nothing is. */
-    readonly deliverPending: Effect.Effect<void, CloudDb.CloudDbError>;
+    /** Attempts what is due now in one channel, until nothing is. */
+    readonly deliverPending: (
+      channel: CabriCodeNotificationChannel,
+    ) => Effect.Effect<void, CloudDb.CloudDbError>;
   }
 >()("@cabricode/cloud/notifications/Notifications") {}
 
-/** One round of the worker in `server.ts`, for tests to run when they want it. */
-export const deliverPendingNotifications = Effect.flatMap(
-  Notifications,
-  ({ deliverPending }) => deliverPending,
+/** Never ends. Each channel has rounds of its own, so a mail server that hangs holds up no push. */
+export const deliverNotifications = Effect.flatMap(Notifications, ({ deliverPending }) =>
+  Effect.forEach(
+    ["push", "email"] as const,
+    (channel) =>
+      deliverPending(channel).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Delivering notifications failed", cause)),
+        Effect.repeat(Schedule.spaced("3 seconds")),
+      ),
+    { concurrency: "unbounded", discard: true },
+  ),
 );
 
 export const pruneNotifications = async (db: CloudDb.CloudDatabase): Promise<void> => {
@@ -165,8 +175,8 @@ export const vapidKeyUse = (rowId: string): SecretUse => ({
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-const webDeviceId = (endpoint: string) =>
-  NodeCrypto.createHash("sha256").update(endpoint).digest("base64url");
+const hash = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("base64url");
+const webDeviceId = hash;
 
 type QueuedRow = typeof notifications.$inferSelect;
 type Recipient =
@@ -499,7 +509,7 @@ export const layer = Layer.effect(
           ttl: String(WEB_PUSH_TTL_SECONDS),
           urgency: "high",
           // A browser that was off gets the last one about each thing.
-          topic: webDeviceId(message.path).slice(0, 32),
+          topic: message.group.slice(0, 32),
         },
         body: prepared.body,
         reach,
@@ -591,6 +601,8 @@ export const layer = Layer.effect(
         title: row.title,
         body: row.body,
         path: row.path,
+        // Not the path, which all handoffs share.
+        group: hash(encodeJson(subject)),
         thread:
           subject.kind === "thread"
             ? { environmentId: subject.environmentId, threadId: subject.threadId }
@@ -616,7 +628,9 @@ export const layer = Layer.effect(
 
     // shortcut: a batch lasts as long as its slowest receiver, 12 s for a push. Give each receiver
     // a lane, as webhooks have, once an instance queues more than four pushes a second for long.
-    const deliverChannel = Effect.fnUntraced(function* (channel: CabriCodeNotificationChannel) {
+    const deliverPending = Effect.fn("Notifications.deliverPending")(function* (
+      channel: CabriCodeNotificationChannel,
+    ) {
       while (true) {
         const claimed = yield* claim(channel);
         yield* Effect.forEach(
@@ -790,10 +804,7 @@ export const layer = Layer.effect(
         });
       }),
 
-      deliverPending: Effect.all([deliverChannel("push"), deliverChannel("email")], {
-        concurrency: "unbounded",
-        discard: true,
-      }).pipe(Effect.withSpan("Notifications.deliverPending")),
+      deliverPending,
     });
   }),
 );

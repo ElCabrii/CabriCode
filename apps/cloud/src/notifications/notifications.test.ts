@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import { eq, sql } from "drizzle-orm";
+import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { decodeJwt, decodeProtectedHeader, jwtVerify } from "jose";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
@@ -136,9 +137,13 @@ beforeEach(async () => {
     path === "/token" ? { status: 200, body: '{"access_token":"google-token"}' } : { status: 200 };
   services.apple.state.answer = { status: 200 };
   services.mail.state.recipientCode = 250;
+  services.mail.state.hang = null;
 });
 
-const deliver = () => running.use(({ deliverPending }) => deliverPending);
+const deliver = () =>
+  running.use(({ deliverPending }) =>
+    Effect.all([deliverPending("push"), deliverPending("email")], { discard: true }),
+  );
 /** As if every wait between two attempts was over. */
 const hurry = () => db.update(notifications).set({ nextAttemptAt: sql`now()` });
 const subscribe = async (userId: string, name = userId) => {
@@ -169,17 +174,17 @@ const phoneOf = (
   ...overrides,
 });
 
-const insertIssue = async (assigneeIds: ReadonlyArray<string>) => {
+const insertIssue = async (assigneeIds: ReadonlyArray<string>, number = 1) => {
   const [scope] = await db
     .insert(issueScopes)
-    .values({ orgId: ORG, key: "ACME" as never, name: "Acme" })
+    .values({ orgId: ORG, key: `ACME${number}` as never, name: "Acme" })
     .returning();
   const [issue] = await db
     .insert(issues)
     .values({
       orgId: ORG,
       scopeId: scope!.id,
-      number: 1,
+      number,
       title: "It breaks",
       body: "A secret of ours",
       stateName: "Open",
@@ -316,6 +321,49 @@ describe("a browser", () => {
     await assigned(issueId, { key: "event-2" });
     await deliver();
     expect(services.browser.received).toHaveLength(2);
+  });
+
+  it("waits for no mail server that hangs", async () => {
+    const connected = new Promise<void>((resolve) => (services.mail.state.hang = resolve));
+    const pushed = new Promise<void>((resolve) => {
+      services.browser.state.answer = () => {
+        resolve();
+        return { status: 201 };
+      };
+    });
+    const issueId = await insertIssue(["ben"]);
+    await assigned(issueId);
+    const stopWorking = running.work();
+    try {
+      await connected;
+      await subscribe("ben");
+      await assigned(issueId, { key: "event-2" });
+      await pushed;
+      // The mail is still at its first attempt.
+      const mails = await db.select().from(notifications).where(eq(notifications.channel, "email"));
+      expect(mails.every(({ status, lastError }) => status === "pending" && !lastError)).toBe(true);
+    } finally {
+      await stopWorking();
+    }
+  });
+
+  it("gets the last one about each thing, and both of two things behind one path", async () => {
+    await subscribe("ben");
+    await running.use((all) => all.registerPhone(ownerOf("ben"), phoneOf("android")));
+    const [first, second] = [await insertIssue(["ben"]), await insertIssue(["ben"], 2)];
+    for (const issueId of [first, second, first]) {
+      await assigned(issueId, { key: NodeCrypto.randomUUID(), path: "/cabricode/handoffs" });
+      await deliver();
+    }
+    const topics = services.browser.received.map(({ headers }) => String(headers.topic));
+    expect(topics[0]).toMatch(/^[\w-]{32}$/);
+    expect(topics[2]).toBe(topics[0]);
+    expect(topics[1]).not.toBe(topics[0]);
+    const groups = services.google.received
+      .filter(({ path }) => path !== "/token")
+      .map(({ body }) => JSON.parse(body.toString()).message.data.alert_group);
+    expect(groups[2]).toBe(groups[0]);
+    expect(groups[1]).not.toBe(groups[0]);
   });
 
   it("cannot make the cloud post into its own network", async () => {

@@ -4,7 +4,7 @@ Scripts and other tools can read and file your organization's [issues](./issues.
 
 ## Create a key
 
-1. Open your account and go to **Security** (**Name, password and keys** on a phone).
+1. Open your account and go to **Security**. On a phone, everything is in your account.
 2. Under **API keys**, choose **Create API key**. Give it a name, and say how long it works.
 3. Copy the key. It is shown once.
 

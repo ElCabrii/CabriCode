@@ -46,7 +46,7 @@ A handoff doesn't give access to the machine. If your teammate can't open the th
 
 A [sandbox](./self-hosting.md#let-your-team-launch-sandboxes) is a short-lived machine that your organization lets you start. So that its agents can work, you can save API keys in your account. Your own computers never get these keys: there, agents use the sign-in you already have.
 
-1. Open your account menu and choose **Security**. On a phone, open your account and choose **Name, password and keys**.
+1. Open your account menu and choose **Security**. On a phone, open your account.
 2. Under **AI provider keys**, choose **Add or replace key**.
 3. Choose Anthropic, OpenAI, Google Gemini, OpenRouter, or a custom environment variable, and paste the key.
 

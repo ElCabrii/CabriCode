@@ -64,7 +64,7 @@ Make a second person superadmin under **Users** as soon as you can. They can the
 
 Only people you invite can create an account. In the dashboard, open **Organizations**, invite an email address, and send that person the link it shows. It works for 7 days. If you [set up a mail server](#send-email), the cloud also mails the link.
 
-For someone without an account, a superadmin has to send the invitation. Invitations from an organization's owners and admins only add people who already have one. CabriCode tells both sides when that is so: the sender, and the person who opens the link.
+For someone without an account, a superadmin has to send the invitation. Invitations from an organization's owners and admins only add people who already have one. CabriCode tells both sides when that is so: the sender, and the person who opens the link. Someone whose address [has to use single sign-on](#require-single-sign-on) is sent to your identity provider instead. If that adds new people to an organization by itself, anyone's invitation will do.
 
 You can also create an account with a temporary password in **Users**. Pass the password on privately, and ask the person to change it. Pick an organization for them, or invite them to one later.
 
@@ -165,7 +165,7 @@ Under **Group mappings**, choose which group of your provider gives which role i
 
 ## Ask for a second factor
 
-People who sign in with a password can protect their account with an authenticator app. In the web, desktop, or mobile app they open their account's **Security** page (**Name, password and keys** on a phone) and choose to set up **Two-factor authentication**. They get ten backup codes, which are shown once. Each signs them in once without the app.
+People who sign in with a password can protect their account with an authenticator app. In the web or desktop app they open their account's **Security** page, or on a phone their account, and choose to set up **Two-factor authentication**. They get ten backup codes, which are shown once. Each signs them in once without the app.
 
 An organization can require it, and can ask for a new sign-in from time to time. Both are in the organization's settings in the dashboard:
 

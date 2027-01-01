@@ -22,7 +22,7 @@ import { Label } from "../ui/label";
 
 const managedBy = () => window.desktopBridge?.connectConfig?.managedBy;
 
-/** The desktop app asks for its cloud's address, unless a managed policy fixes it. */
+/** The desktop app asks for its cloud's address, unless a managed policy fixes it or allows none. */
 export const canEnterCloudAddress = (): boolean =>
   window.desktopBridge?.cloudAuth?.setAddress !== undefined && managedBy() === undefined;
 
@@ -172,11 +172,18 @@ export function CloudAddressRow() {
   const organization = managedBy();
   if (window.desktopBridge?.cloudAuth?.setAddress === undefined) return null;
   const host = currentHost();
+  const enterAddress = gt`Enter your organization's address to sign in.`;
   return (
     <SettingsRow
       title={gt`CabriCode Cloud address`}
-      description={host ?? gt`Enter your organization's address to sign in.`}
-      managed={organization === undefined ? undefined : gt`${{ organization }} sets this address.`}
+      description={host ?? (organization === undefined ? enterAddress : undefined)}
+      managed={
+        organization === undefined
+          ? undefined
+          : host === null
+            ? gt`${{ organization }}'s policy does not allow CabriCode Cloud.`
+            : gt`${{ organization }} sets this address.`
+      }
       control={
         organization === undefined ? (
           <>

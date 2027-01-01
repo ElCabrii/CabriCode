@@ -3,6 +3,7 @@
   "c18d66ed52d37d70": "This CabriCode home is unavailable",
   "191e135f3a630beb": "Can't change the CabriCode address",
   "66da8580c2629a5e": [["organization"], " sets it for this computer."],
+  "d715c5944b8aed04": [["organization"], "'s policy does not allow CabriCode Cloud."],
   "8bcad7d561988718": ["Connect CabriCode to ", ["host"], "?"],
   "1524f82ca4603824": "A link asked for this. Continue only if it is your organization's address.",
   "150e2c508c7f10a7": ["A link asked for this. Continue only if it is your organization's address. You will be signed out of ", ["current"], "."],

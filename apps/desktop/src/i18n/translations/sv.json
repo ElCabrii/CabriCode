@@ -3,6 +3,7 @@
   "c18d66ed52d37d70": "Den här CabriCode-hemkatalogen är inte tillgänglig",
   "191e135f3a630beb": "Det går inte att ändra CabriCode-adressen",
   "66da8580c2629a5e": [["organization"], " anger den för den här datorn."],
+  "d715c5944b8aed04": ["Policyn för ", ["organization"], " tillåter inte CabriCode Cloud."],
   "8bcad7d561988718": ["Ansluta CabriCode till ", ["host"], "?"],
   "1524f82ca4603824": "En länk bad om detta. Fortsätt bara om det är din organisations adress.",
   "150e2c508c7f10a7": ["En länk bad om detta. Fortsätt bara om det är din organisations adress. Du loggas ut från ", ["current"], "."],

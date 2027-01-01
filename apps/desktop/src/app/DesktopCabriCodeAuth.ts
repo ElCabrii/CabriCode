@@ -145,10 +145,14 @@ export class DesktopCabriCodeAuth extends Context.Service<
 
 interface CloudAuthConfig {
   readonly relayUrl: string;
-  /** The web app that serves `/sign-in`. Undefined until the cloud a policy names was asked. */
+  /** The web app that serves `/sign-in`. Undefined until a cloud that someone else named was asked. */
   readonly appUrl: string | undefined;
-  /** The organization whose policy fixes the address. */
-  readonly managedBy?: string | undefined;
+}
+
+interface CloudAuthSetup {
+  readonly config: CloudAuthConfig | null;
+  /** The managed policy that fixes the address, or that allows no CabriCode Cloud at all. */
+  readonly policy?: { readonly organization: string; readonly allowsCloud: boolean };
 }
 
 type KeychainEntry = Pick<
@@ -160,6 +164,11 @@ type KeychainEntry = Pick<
 const openSystemKeychain = async (account: string): Promise<KeychainEntry> =>
   new (await import("@napi-rs/keyring")).AsyncEntry(KEYCHAIN_SERVICE, account);
 
+const listSystemKeychain = async (): Promise<readonly string[]> =>
+  (await (await import("@napi-rs/keyring")).findCredentialsAsync(KEYCHAIN_SERVICE)).map(
+    ({ account }) => account,
+  );
+
 interface PendingSignIn {
   readonly state: string;
   readonly verifier: string;
@@ -167,8 +176,9 @@ interface PendingSignIn {
 
 /** @public */
 export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
-  initialConfig: CloudAuthConfig | null,
+  { config: initialConfig, policy }: CloudAuthSetup,
   openKeychain = openSystemKeychain,
+  listKeychain: () => Promise<readonly string[]> = listSystemKeychain,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -388,7 +398,7 @@ export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
   ): Effect.fn.Return<DesktopCloudAddressResult> {
     const wanted = parseCloudAddress(address);
     if (wanted === null) return "invalid";
-    if (config?.managedBy !== undefined && wanted !== config.relayUrl) return "managed";
+    if (policy !== undefined && wanted !== config?.relayUrl) return "managed";
     const found = yield* check(wanted);
     if (found.status !== "ok") return found.status;
     if (found.relayUrl !== config?.relayUrl) {
@@ -412,16 +422,57 @@ export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
     return "ok";
   }, addressLock.withPermits(1));
 
+  /**
+   * An update from a build that had its address built in leaves only the keychain to tell which
+   * cloud this computer is signed in to.
+   */
+  const recoverAddress = Effect.gen(function* () {
+    const accounts = yield* Effect.tryPromise({
+      try: () => listKeychain(),
+      catch: (cause) => new DesktopCloudAuthError({ operation: "read-keychain", cause }),
+    });
+    const [relayUrl, ...others] = accounts.flatMap((account) =>
+      account.startsWith(`${scheme}:`)
+        ? (normalizeSecureRelayUrl(account.slice(scheme.length + 1)) ?? [])
+        : [],
+    );
+    // With two sessions, only the person can tell which cloud they use.
+    if (relayUrl === undefined || others.length > 0) return;
+    const found = yield* check(relayUrl);
+    yield* addressLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (config !== null) return;
+        if (found.status === "ok") {
+          useConfig({ relayUrl, appUrl: found.hostedAppUrl });
+          yield* saveAddress(found);
+        } else {
+          // Offline, or a cloud too old to say: the session still works, and sign-in asks again.
+          useConfig({ relayUrl, appUrl: undefined });
+        }
+        yield* reloadWindow;
+      }),
+    );
+  }).pipe(
+    Effect.catch((error) => Effect.logWarning("Could not look for an earlier sign-in", error)),
+  );
+  let lookedForAddress = false;
+
   return DesktopCabriCodeAuth.of({
-    connectConfig: Effect.sync(() =>
-      config === null
-        ? null
-        : {
-            relayUrl: config.relayUrl,
-            hostedAppUrl: config.appUrl ?? config.relayUrl,
-            ...(config.managedBy === undefined ? {} : { managedBy: config.managedBy }),
-          },
-    ),
+    connectConfig: Effect.suspend(() => {
+      const managedBy = policy === undefined ? {} : { managedBy: policy.organization };
+      if (config !== null) {
+        return Effect.succeed({
+          relayUrl: config.relayUrl,
+          hostedAppUrl: config.appUrl ?? config.relayUrl,
+          ...managedBy,
+        });
+      }
+      if (policy !== undefined) return Effect.succeed(managedBy);
+      if (lookedForAddress) return Effect.succeed(null);
+      lookedForAddress = true;
+      // The page asks for this, so the window is open and the keychain can't hold it back.
+      return Effect.as(Effect.forkDetach(recoverAddress), null);
+    }),
     setAddress,
     offerAddress: Effect.fn("DesktopCabriCodeAuth.offerAddress")(
       function* (relayUrl) {
@@ -430,11 +481,13 @@ export const make = Effect.fn("DesktopCabriCodeAuth.make")(function* (
         if (Option.isSome(mainWindow)) yield* electronWindow.reveal(mainWindow.value);
         if (config?.relayUrl === relayUrl) return;
         const host = cloudAddressHost(relayUrl);
-        if (config?.managedBy !== undefined) {
-          const organization = config.managedBy;
+        if (policy !== undefined) {
+          const { organization } = policy;
           return yield* electronDialog.showErrorBox(
             m(msg("Can't change the CabriCode address")),
-            m(msg`${{ organization }} sets it for this computer.`),
+            policy.allowsCloud
+              ? m(msg`${{ organization }} sets it for this computer.`)
+              : m(msg`${{ organization }}'s policy does not allow CabriCode Cloud.`),
           );
         }
         const current = config === null ? undefined : cloudAddressHost(config.relayUrl);
@@ -526,7 +579,12 @@ export const resolveConfig = Effect.gen(function* () {
   const policy = yield* (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
     Effect.orElseSucceed(() => undefined),
   );
-  const fixed = normalizeSecureRelayUrl(policy?.document.limits?.connectAddress ?? "");
+  const limits = policy?.document.limits;
+  const fixed = normalizeSecureRelayUrl(limits?.connectAddress ?? "");
+  // The server's `allowsConnect`: a policy without remote clients turns the cloud off too.
+  const allowsCloud =
+    limits?.connect !== false &&
+    (limits?.clients === undefined || limits.clients.includes("remote"));
   const builtInUrl =
     typeof __T3CODE_BUILD_CONNECT_CONFIG__ === "undefined"
       ? undefined
@@ -537,9 +595,17 @@ export const resolveConfig = Effect.gen(function* () {
   const entered = saved ? { relayUrl: saved.relayUrl, appUrl: saved.hostedAppUrl } : null;
   if (policy !== undefined && fixed !== null) {
     const known = [entered, builtIn].find((config) => config?.relayUrl === fixed);
-    return { relayUrl: fixed, appUrl: known?.appUrl, managedBy: policy.document.organization };
+    return {
+      config: { relayUrl: fixed, appUrl: known?.appUrl },
+      policy: { organization: policy.document.organization, allowsCloud },
+    };
   }
-  return entered ?? builtIn;
+  return {
+    config: entered ?? builtIn,
+    ...(policy !== undefined && !allowsCloud
+      ? { policy: { organization: policy.document.organization, allowsCloud } }
+      : {}),
+  };
 });
 
 export const layer = Layer.effect(

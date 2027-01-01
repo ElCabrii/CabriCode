@@ -42,6 +42,7 @@ const memoryKeychain = (value?: string, failure?: Error) => {
   };
   return {
     store,
+    list: async (): Promise<readonly string[]> => [],
     open: async (_account: string) => ({
       getPassword: () => run(() => store.value),
       setPassword: (next: string) => run(() => void (store.value = next)),
@@ -63,6 +64,7 @@ const setup = (
     readonly stateDir?: string;
     readonly policy?: ManagedPolicyDocument;
     readonly confirm?: boolean;
+    readonly onReload?: () => void;
   } = {},
 ) => {
   const requests: HttpClientRequest.HttpClientRequest[] = [];
@@ -72,11 +74,11 @@ const setup = (
   const auth = (
     options.stateDir === undefined
       ? DesktopCabriCodeAuth.make(
-          { relayUrl: "https://cloud.example.com", appUrl: "https://app.example.com" },
+          { config: { relayUrl: "https://cloud.example.com", appUrl: "https://app.example.com" } },
           keychain.open,
         )
       : Effect.flatMap(DesktopCabriCodeAuth.resolveConfig, (config) =>
-          DesktopCabriCodeAuth.make(config, keychain.open),
+          DesktopCabriCodeAuth.make(config, keychain.open, keychain.list),
         )
   ).pipe(
     Effect.provide(
@@ -112,7 +114,12 @@ const setup = (
           currentMainOrFirst: Effect.succeedSome(mainWindow),
           main: Effect.succeedSome({
             isDestroyed: () => false,
-            webContents: { reload: () => void sent.push("reload") },
+            webContents: {
+              reload: () => {
+                sent.push("reload");
+                options.onReload?.();
+              },
+            },
           }),
           reveal: () => Effect.sync(() => void sent.push("reveal")),
           sendAll: (channel: string) => Effect.sync(() => void sent.push(channel)),
@@ -224,6 +231,7 @@ describe("DesktopCabriCodeAuth", () => {
 
   const perAddressKeychain = (sessions: Map<string, string>) => ({
     store: { value: undefined },
+    list: async () => [...sessions.keys()],
     open: async (account: string) => ({
       getPassword: async () => sessions.get(account),
       setPassword: async (next: string) => void sessions.set(account, next),
@@ -273,6 +281,66 @@ describe("DesktopCabriCodeAuth", () => {
         .auth;
       assert.strictEqual((yield* restarted.connectConfig)?.relayUrl, "https://new.example.com");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps the session of a build that had its address built in", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped();
+      const keychain = perAddressKeychain(
+        new Map([
+          [OLD, "old-token"],
+          ["cabricode-dev:https://new.example.com", "of-another-app"],
+        ]),
+      );
+      const reloaded = Promise.withResolvers<void>();
+      const { auth, requests } = setup(
+        () => Response.json({ session: {}, user }),
+        keychain,
+        "darwin",
+        { stateDir, onReload: reloaded.resolve },
+      );
+      const cloudAuth = yield* auth;
+      // The window opens without waiting for the keychain.
+      assert.isNull(yield* cloudAuth.connectConfig);
+      yield* Effect.promise(() => reloaded.promise);
+      assert.deepStrictEqual(yield* cloudAuth.connectConfig, {
+        relayUrl: "https://cloud.example.com",
+        hostedAppUrl: "https://app.example.com",
+      });
+      assert.strictEqual((yield* cloudAuth.getSession)?.user.id, "user-1");
+      assert.strictEqual(requests[0]!.headers.authorization, "Bearer old-token");
+
+      const restarted = yield* setup(() => Response.json(null), keychain, "darwin", { stateDir })
+        .auth;
+      assert.strictEqual((yield* restarted.connectConfig)?.relayUrl, "https://cloud.example.com");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each([{ connect: false }, { clients: ["desktop"] as const }])(
+    "asks for no address where a managed policy allows no cloud: %j",
+    (limits) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const stateDir = yield* fs.makeTempDirectoryScoped();
+        const { auth, opened, dialogs, sent } = setup(
+          () => Response.json(null),
+          perAddressKeychain(new Map([[OLD, "old-token"]])),
+          "darwin",
+          {
+            stateDir,
+            confirm: true,
+            policy: { schemaVersion: 1, organization: "Example Corp", limits },
+          },
+        );
+        const cloudAuth = yield* auth;
+        assert.deepStrictEqual(yield* cloudAuth.connectConfig, { managedBy: "Example Corp" });
+        assert.strictEqual(yield* cloudAuth.setAddress("new.example.com"), "managed");
+        yield* cloudAuth.offerAddress("https://new.example.com");
+        assert.deepStrictEqual(dialogs, ["Can't change the CabriCode address"]);
+        assert.deepStrictEqual(yield* cloudAuth.connectConfig, { managedBy: "Example Corp" });
+        assert.deepStrictEqual([opened, sent], [[], ["reveal"]]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("asks before it uses an address from a link", () => {

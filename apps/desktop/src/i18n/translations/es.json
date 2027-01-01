@@ -3,6 +3,7 @@
   "c18d66ed52d37d70": "Este directorio de CabriCode no está disponible",
   "191e135f3a630beb": "No se puede cambiar la dirección de CabriCode",
   "66da8580c2629a5e": [["organization"], " la establece para este equipo."],
+  "d715c5944b8aed04": ["La política de ", ["organization"], " no permite CabriCode Cloud."],
   "8bcad7d561988718": ["¿Conectar CabriCode a ", ["host"], "?"],
   "1524f82ca4603824": "Un enlace lo ha solicitado. Continúa solo si es la dirección de tu organización.",
   "150e2c508c7f10a7": ["Un enlace lo ha solicitado. Continúa solo si es la dirección de tu organización. Se cerrará tu sesión en ", ["current"], "."],

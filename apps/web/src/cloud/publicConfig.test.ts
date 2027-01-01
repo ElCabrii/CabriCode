@@ -32,8 +32,11 @@ describe("hasCloudPublicConfig", () => {
     expect(configuredHostedAppUrl()).toBe("https://web.example.test");
     expect(hasCloudPublicConfig()).toBe(true);
 
-    vi.stubGlobal("window", { desktopBridge: { ...desktopBridge, connectConfig: null } });
-    expect(hasCloudPublicConfig()).toBe(false);
+    // Nobody entered an address, and a managed policy that allows no cloud.
+    for (const connectConfig of [null, { managedBy: "Example Corp" }]) {
+      vi.stubGlobal("window", { desktopBridge: { ...desktopBridge, connectConfig } });
+      expect(hasCloudPublicConfig()).toBe(false);
+    }
   });
 
   it.each([

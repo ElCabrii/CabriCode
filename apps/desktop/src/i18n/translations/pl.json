@@ -3,6 +3,7 @@
   "c18d66ed52d37d70": "Ten katalog domowy CabriCode jest niedostępny",
   "191e135f3a630beb": "Nie można zmienić adresu CabriCode",
   "66da8580c2629a5e": ["Na tym komputerze ustala go ", ["organization"], "."],
+  "d715c5944b8aed04": ["Zasady organizacji ", ["organization"], " nie zezwalają na CabriCode Cloud."],
   "8bcad7d561988718": ["Połączyć CabriCode z ", ["host"], "?"],
   "1524f82ca4603824": "Poprosił o to link. Kontynuuj tylko wtedy, gdy to adres Twojej organizacji.",
   "150e2c508c7f10a7": ["Poprosił o to link. Kontynuuj tylko wtedy, gdy to adres Twojej organizacji. Nastąpi wylogowanie z ", ["current"], "."],

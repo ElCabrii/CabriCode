@@ -135,7 +135,7 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 `clients` allows any subset of `desktop`, `local-browser`, and `remote` (keep `desktop` on desktop machines).
 
 - Omitting `remote` restricts the server to loopback, revokes paired devices, disables LAN/Tailscale Serve/CabriCode Cloud, and refuses startup if a Tailscale Serve route still forwards to CabriCode (or if a legacy service has LAN enabled—run `cabricode up --no-lan`).
-- Set `"connect": false` to disable CabriCode Cloud while allowing LAN/Tailscale remote access.
+- Set `"connect": false` to disable CabriCode Cloud while allowing LAN/Tailscale remote access. The desktop app then asks for no cloud address and accepts none.
 - Set `"connectAddress": "https://code.example.com"` to fix the machine to one CabriCode Cloud. The desktop app and `cabricode connect` then use it without asking, refuse any other address, and unlink a machine linked elsewhere. CabriCode versions before this key refuse to start with it, so update the machines first.
 
 ### Other capabilities

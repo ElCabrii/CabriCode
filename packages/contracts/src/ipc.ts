@@ -1143,10 +1143,11 @@ export interface DesktopCloudAuth {
 
 /** What the desktop app knows about its cloud. */
 export const DesktopConnectConfig = Schema.Struct({
-  relayUrl: Schema.String,
+  /** Missing when a managed policy allows no cloud, so nobody is asked for one. */
+  relayUrl: Schema.optionalKey(Schema.String),
   /** The web app that serves sign-in and thread links. */
   hostedAppUrl: Schema.optionalKey(Schema.String),
-  /** The organization whose managed policy fixes the address. */
+  /** The organization whose managed policy fixes the address, or allows no cloud. */
   managedBy: Schema.optionalKey(Schema.String),
 });
 export type DesktopConnectConfig = typeof DesktopConnectConfig.Type;
@@ -1156,7 +1157,7 @@ export const DesktopCloudAddressResult = Schema.Literals([
   "invalid",
   "unreachable",
   "not-cloud",
-  /** A managed policy names another address. */
+  /** A managed policy names another address, or allows no cloud. */
   "managed",
 ]);
 export type DesktopCloudAddressResult = typeof DesktopCloudAddressResult.Type;

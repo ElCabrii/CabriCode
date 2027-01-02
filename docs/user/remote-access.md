@@ -85,6 +85,7 @@ Routes CabriCode finds for a machine you added through CabriCode Cloud still sig
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
 
 - **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
+  It stays with the tailnet you turned it on for: on another one it pauses, and it comes back when you switch back. If you turned it on before CabriCode remembered the tailnet, the one in use when you first start the updated app counts. To use it on the other tailnet instead, turn it off and on there. The route on the first tailnet stays until you switch back and remove it with the command below.
 - **CLI**: Run `cabricode serve --tailscale-serve` or `cabricode pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
 ### Balance new threads across machines
@@ -161,7 +162,7 @@ Update CabriCode on both machines before moving a thread with Git LFS files or s
 
 Git LFS files arrive as pointers. To download their contents, the other machine needs Git LFS installed and a trusted LFS endpoint. If the agent cannot verify the endpoint, it will ask you to confirm it before downloading.
 
-Let subagents finish or stop them before moving. Their threads stay on the original machine. The conversation brings their tasks and last reports, with shorter summaries for older tasks when space is limited.
+Let subagents finish or stop them before moving. Their threads stay on the original machine. If one resumes after a usage limit, its result goes to the moved thread. When that machine is off, CabriCode keeps trying for about a week and then says so in the copy left behind. The conversation brings their tasks and last reports, with shorter summaries for older tasks when space is limited.
 
 If a subagent’s separate checkout has only pushed commits that the thread’s branch lacks, the report gives the remote commit. Unpushed work travels as a branch named `t3code/moved/…`. Its last commit includes any uncommitted changes. If the staged version differed, the preceding commit preserves it. These branches travel with the thread on later moves. The report lists work left behind, for example when a checkout contains unpushed LFS files or the bundle would exceed 50 MB.
 

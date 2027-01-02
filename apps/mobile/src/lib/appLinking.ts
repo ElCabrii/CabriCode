@@ -1,5 +1,11 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
 
+/** The URL prefixes of app links, besides this build's own scheme and its web app. */
+export const APP_LINK_PREFIXES = ["cabricode://", "cabricode-dev://", "cabricode-preview://"];
+
+/** The path of a link to the thread screen. */
+export const THREAD_LINK_PATH = "threads/:environmentId?/:threadId?";
+
 /**
  * The Expo dev client launches the app via
  * <scheme>://expo-development-client/?url=<packager> — that URL addresses

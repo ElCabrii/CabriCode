@@ -302,6 +302,7 @@ const GRANTEE_REQUIRED_SCOPES: Partial<Record<string, AuthEnvironmentScope>> = {
   [WS_METHODS.peerLinksSubscribeThread]: AuthAccessReadScope,
   [WS_METHODS.peerLinksThreadHistoryPage]: AuthAccessReadScope,
   [WS_METHODS.peerLinksThreadItem]: AuthAccessReadScope,
+  [WS_METHODS.captainsMoveLinkedThread]: AuthAccessReadScope,
   // Names the projects of linked environments, for a move that takes this scope anyway.
   [WS_METHODS.threadHandoffOptions]: AuthOrchestrationOperateScope,
   // Answers with the owner's account, which can see private repositories.

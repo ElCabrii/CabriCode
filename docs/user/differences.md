@@ -74,7 +74,7 @@ Some names stay as they are in T3 Code, so that projects and scripts work in bot
 
 | What                                       | Instead                                                                                                                                                 |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App Store and Google Play                  | [Build the mobile app](./install.md#mobile-app), or open your cloud in the phone's browser.                                                             |
+| App Store and Google Play                  | [Install the Android app from a release, or build the app yourself](./install.md#mobile-app), or open your cloud in the phone's browser.                |
 | npm, Homebrew, winget, and others          | [Install it from GitHub](./install.md).                                                                                                                 |
 | Live Activities                            | Your phone gets [notifications](./remote-access.md#mobile-notifications), but no card on the lock screen that follows an agent.                         |
 | Push to the released mobile app            | It needs [an app that you build with your own keys](./self-hosting.md#push-to-the-mobile-app). Browsers get push without that.                          |

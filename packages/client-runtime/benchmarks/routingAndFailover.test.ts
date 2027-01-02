@@ -59,6 +59,18 @@ function renderMarkdownReport(metrics: ReadonlyArray<RoutingBenchmarkMetric>): s
   return lines.join("\n");
 }
 
+function reportWithinCeilings(metrics: ReadonlyArray<RoutingBenchmarkMetric>): void {
+  process.stdout.write(`${renderMarkdownReport(metrics)}\n`);
+
+  const violations = metrics
+    .filter((m) => m.observed > m.ceiling)
+    .map(
+      (m) =>
+        `${m.id}: observed ${formatValue(m.observed, m.unit)} > ceiling ${formatValue(m.ceiling, m.unit)}`,
+    );
+  expect(violations).toEqual([]);
+}
+
 const countOpenSockets = (sockets: ReadonlyArray<FakeWebSocket>) =>
   sockets.filter(
     (s) => s.readyState === FakeWebSocket.OPEN || s.readyState === FakeWebSocket.CONNECTING,
@@ -699,10 +711,24 @@ const measureReconnectPastSilentLan = Effect.fn("routingBenchmark.reconnectPastS
 );
 
 describe("client multi-route failover, anti-flapping & connection hygiene benchmark", () => {
-  it.effect("measures routing failover, anti-flapping, resume, and disposal ceilings", () =>
+  // Apart from the others: its 1,500 steps take about as long as all of them together.
+  it.effect("measures anti-flapping ceilings", () =>
+    Effect.gen(function* () {
+      reportWithinCeilings([
+        {
+          id: "flapping-lan-drops-in-10m",
+          label: "Flapping LAN connect/drop cycles over 10m (with healthy Relay)",
+          unit: "count",
+          observed: yield* measureFlappingLanOver10m(),
+          ceiling: ROUTING_CEILINGS["flapping-lan-drops-in-10m"],
+        },
+      ]);
+    }),
+  );
+
+  it.effect("measures routing failover, resume, and disposal ceilings", () =>
     Effect.gen(function* () {
       const tier3 = yield* measureThreeTierFailover();
-      const flappingDrops = yield* measureFlappingLanOver10m();
       const refusedLanHttp = yield* measureRefusedLanProbesIn30m();
       const silentDirectProbes = yield* measureSilentDirectProbesIn30m();
       const relayRefused = yield* measureRelayRefusedDeadDirectAttempt();
@@ -732,13 +758,6 @@ describe("client multi-route failover, anti-flapping & connection hygiene benchm
           unit: "count",
           observed: tier3.maxOpenSockets,
           ceiling: ROUTING_CEILINGS["failover-open-sockets"],
-        },
-        {
-          id: "flapping-lan-drops-in-10m",
-          label: "Flapping LAN connect/drop cycles over 10m (with healthy Relay)",
-          unit: "count",
-          observed: flappingDrops,
-          ceiling: ROUTING_CEILINGS["flapping-lan-drops-in-10m"],
         },
         {
           id: "refused-lan-http-requests-in-30m",
@@ -819,15 +838,7 @@ describe("client multi-route failover, anti-flapping & connection hygiene benchm
         },
       ];
 
-      process.stdout.write(`${renderMarkdownReport(metrics)}\n`);
-
-      const violations = metrics
-        .filter((m) => m.observed > m.ceiling)
-        .map(
-          (m) =>
-            `${m.id}: observed ${formatValue(m.observed, m.unit)} > ceiling ${formatValue(m.ceiling, m.unit)}`,
-        );
-      expect(violations).toEqual([]);
+      reportWithinCeilings(metrics);
     }),
   );
 });

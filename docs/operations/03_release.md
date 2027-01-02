@@ -82,7 +82,7 @@ Each group is all or nothing. With some of its values missing, the release fails
 
 ### Android
 
-Every release must have the same key, or phones refuse the update. Create it once:
+Every release must have the same key, or phones refuse the update. CabriCode has its key since 1.0.1, so never make another. A fork creates its own once:
 
 ```sh
 keytool -genkeypair -v -keystore cabricode-android.jks -alias cabricode -keyalg RSA -keysize 4096 -validity 10000

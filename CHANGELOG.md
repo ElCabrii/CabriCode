@@ -2,6 +2,14 @@
 
 What changed in CabriCode, in words for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Changes that come from T3 Code are in [its release notes](https://github.com/pingdotgg/t3code/releases).
 
+## 1.0.1 - 2027-01-02
+
+### Added
+
+- The release has an Android app, for phones with a 64-bit ARM processor. [Install it](docs/user/install.md#mobile-app) from the release's files. If you have an app that you built yourself, uninstall it first. Notifications from your cloud don't reach this app: for those, open your cloud in the phone's browser.
+
+Nothing else changed since 1.0.0.
+
 ## 1.0.0 - 2027-01-02
 
 This is everything since the fork began, compared with T3 Code. [What is different from T3 Code](docs/user/differences.md) has the links to each guide.

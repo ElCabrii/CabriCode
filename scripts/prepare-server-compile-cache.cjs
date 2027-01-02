@@ -53,6 +53,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "t3-release-cache-"));
   env.T3CODE_HOME = state;
+  const started = Date.now();
   let result;
   try {
     // Run a script file, not -e: -e defines a global __filename of "[eval]", which
@@ -62,11 +63,15 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
       runner,
       `require(${JSON.stringify(helper)}).generatePreparedServerCache(${JSON.stringify(resources)}).then(()=>process.exit(0),e=>{console.error(e);process.exit(1)})`,
     );
-    result = spawnSync(executable, [runner], { env, encoding: "utf8", timeout: 120000 });
+    // Seconds natively, but 80 s to over 120 s for the Intel app under Rosetta on GitHub's runners.
+    result = spawnSync(executable, [runner], { env, encoding: "utf8", timeout: 300000 });
   } finally {
     fs.rmSync(state, { recursive: true, force: true });
   }
   if (result.status !== 0)
     throw new Error(`Server compile cache generation failed: ${result.error || result.stderr}`);
-  console.log("[server-compile-cache] Prepared server bytecode with packaged Electron");
+  const seconds = Math.round((Date.now() - started) / 1000);
+  console.log(
+    `[server-compile-cache] Prepared server bytecode with packaged Electron in ${seconds} s`,
+  );
 };

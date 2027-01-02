@@ -32,6 +32,7 @@ export type ModelOption = {
   readonly driver: string;
   readonly isDefault: boolean;
   readonly isLegacy: boolean;
+  readonly isHidden: boolean;
   readonly notice?: string;
   readonly supportsAudioInput?: boolean;
   readonly capabilities: ModelCapabilities | null;
@@ -182,6 +183,7 @@ function computeModelOptions(
         driver: provider.driver,
         isDefault: model.isDefault === true,
         isLegacy: model.isLegacy === true,
+        isHidden: !model.isCustom && hidden.has(model.slug),
         ...(model.notice ? { notice: model.notice } : {}),
         supportsAudioInput: model.supportsAudioInput === true,
         capabilities: model.capabilities,

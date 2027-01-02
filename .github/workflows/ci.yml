@@ -1059,7 +1059,7 @@ jobs:
     timeout-minutes: 15
     env:
       # The baseline documented in FORK.md. Update both in the same upstream sync.
-      UPSTREAM_BASELINE: f43e8aa5c9bae1ea7aca192f5253cf602f20a91b
+      UPSTREAM_BASELINE: 230e0969e20c54f820c35c2c14fbb8067d367b40
     # The version that deploy/docker-compose.yml runs. PGlite cannot show deadlocks.
     services:
       postgres:

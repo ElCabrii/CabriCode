@@ -2,6 +2,13 @@
 
 What changed in CabriCode, in words for the people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Changes that come from T3 Code are in [its release notes](https://github.com/pingdotgg/t3code/releases).
 
+## Unreleased
+
+### Changed
+
+- Includes T3 Code's changes up to January 1, 2027. One of them is an early test of captains: a thread that hands its work to other threads and reports back to you. It is off, and uses more tokens when on.
+- On macOS and Linux, servers update from one release to the next by downloading only what changed.
+
 ## 1.0.1 - 2027-01-02
 
 ### Added

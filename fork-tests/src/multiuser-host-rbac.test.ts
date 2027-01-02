@@ -179,6 +179,15 @@ const REACHING: Record<
         itemId: TurnItemId.make("item"),
       }),
   ],
+  "handing it to a captain here": [
+    "orchestration:operate access:read",
+    ({ client }) =>
+      client["captains.moveLinkedThread"]({
+        ...elsewhere,
+        captainThreadId: threadId,
+        move: "take",
+      }),
+  ],
   "the projects of linked machines": [
     "orchestration:operate",
     ({ client }) => client["threadHandoff.options"]({ threadId }),
@@ -342,7 +351,7 @@ describe("each grant level, on the machine itself", () => {
         Object.fromEntries(
           Object.entries(REACHING).map(([what, [scope]]) => [
             what,
-            allowed.includes(scope) ? "allowed" : scope,
+            scope.split(" ").find((needed) => !allowed.includes(needed)) ?? "allowed",
           ]),
         );
       for (const [level, allowed] of [

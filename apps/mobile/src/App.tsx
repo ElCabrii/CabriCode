@@ -78,6 +78,7 @@ import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { useControlTheme } from "./components/ui/useControlTheme";
 import { preloadWelcomeArt } from "./components/ui/WelcomeIntro";
 import {
+  APP_LINK_PREFIXES,
   consumeInitialAppURL,
   restoreDraftLinkState,
   shouldHandleAppLink,
@@ -207,9 +208,7 @@ async function readInitialURL(): Promise<string | null> {
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
-    "cabricode://",
-    "cabricode-dev://",
-    "cabricode-preview://",
+    ...APP_LINK_PREFIXES,
     ...(hostedAppOrigin === undefined ? [] : [hostedAppOrigin]),
   ],
   config: { initialRouteName: "Home" },
